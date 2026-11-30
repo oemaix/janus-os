@@ -395,11 +395,14 @@ prune_label_state() {
     mkdir -p "$state_dir"
     next=$(mktemp "$state_dir/.prune.XXXXXX")
     if [ "$state" = "$latency" ]; then
+      # $names is jq. Single quotes keep the shell from expanding it.
+      # shellcheck disable=SC2016
       program='
         ($names[0]) as $names
         | with_entries(select(.key as $k | $names | index($k)))
       '
     else
+      # shellcheck disable=SC2016
       program='
         ($names[0]) as $names
         | with_entries(
