@@ -375,30 +375,48 @@ picked_nodes() {
 
 # A node that left the subscription drops its latency sample and HTTP mark.
 # A failed probe still keeps the previous value of a node that is still present.
+# A cache that does not parse is the same as a missing file (T-0068).
+# jq -e is not that check: null and false exit 1. A parsed file whose
+# filter fails stays, and the render stops.
+# The replacement is created beside the cache. fsync, then mv, so the
+# replacement is a rename on the state filesystem (*05* §5). PrivateTmp
+# makes /tmp a different mount, and a copy truncates the destination first.
 prune_label_state() {
   list=$1
   names=$(mktemp)
   jq -c '[.[].name | select(. != null)]' "$list" > "$names"
   for state in "$latency" "$probes"; do
     [ -f "$state" ] || continue
-    next=$(mktemp)
+    if ! jq -c . "$state" >/dev/null 2>&1; then
+      rm -f "$state"
+      continue
+    fi
+    state_dir=$(dirname "$state")
+    mkdir -p "$state_dir"
+    next=$(mktemp "$state_dir/.prune.XXXXXX")
     if [ "$state" = "$latency" ]; then
-      jq --slurpfile names "$names" '
+      program='
         ($names[0]) as $names
         | with_entries(select(.key as $k | $names | index($k)))
-      ' "$state" > "$next"
+      '
     else
-      jq --slurpfile names "$names" '
+      program='
         ($names[0]) as $names
         | with_entries(
             if (.value | type) == "object"
             then .value |= with_entries(select(.key as $k | $names | index($k)))
             else empty
             end)
-      ' "$state" > "$next"
+      '
     fi
-    mv "$next" "$state"
-    chmod 0600 "$state"
+    if ! jq --slurpfile names "$names" "$program" "$state" > "$next"; then
+      rm -f "$next"
+      exit 1
+    fi
+    chmod 0600 "$next"
+    sync -- "$next"
+    mv -- "$next" "$state"
+    sync -- "$state_dir"
   done
   rm -f "$names"
 }
@@ -686,6 +704,8 @@ probe_labels() {
   hold_engine_lock
   ensure_dirs
   nodes=$(merge_nodes)
+  # Drop a cache Janet cannot parse before probe reads it (T-0068).
+  prune_label_state "$nodes"
   work=$(mktemp)
   selected=$(mktemp)
   carrier_model "$model" "$work"

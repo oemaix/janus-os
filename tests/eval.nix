@@ -8122,6 +8122,66 @@ in {
       test ${tri led.structuredExtraConfig.LEDS_TRIGGER_HEARTBEAT} = y
       echo ok > "$out"
     '';
+  eval-label-prune = pkgs.runCommand "eval-label-prune" {
+    nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils];
+  } ''
+    set -euo pipefail
+    root=$TMPDIR/state
+    mkdir -p "$root/engine"
+    latency=$root/engine/latency.json
+    probes=$root/engine/probes.json
+    sed -n '/^prune_label_state()/,/^}/p' ${../pkgs/janus-engine.sh} > fn.sh
+    if grep -q 'next=$(mktemp)$' fn.sh; then
+      echo "label prune still writes the replacement on /tmp" >&2
+      exit 1
+    fi
+    grep -q 'mktemp "$state_dir/.prune.' fn.sh
+    grep -q 'sync -- "$next"' fn.sh
+    grep -q 'sync -- "$state_dir"' fn.sh
+    awk '
+      /^probe_labels\(\)/ { on = 1; next }
+      on && /^}/ { exit }
+      on && /prune_label_state/ { pruned = 1 }
+      on && /JANUS_SCRIPT/ && /probe/ && !pruned {
+        print "probe reads the cache before prune" > "/dev/stderr"
+        exit 1
+      }
+    ' ${../pkgs/janus-engine.sh}
+    # shellcheck disable=SC1091
+    . ./fn.sh
+    printf '%s\n' '[{"name":"cnix/a"}]' > nodes.json
+    printf '%s' '{"cnix/a":12' > "$latency"
+    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+    prune_label_state nodes.json
+    if [ -f "$latency" ]; then
+      echo "a truncated latency cache still fails the render" >&2
+      exit 1
+    fi
+    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+    printf '%s' '{"cnix/a":12' > "$latency"
+    printf '%s' '{' > "$probes"
+    prune_label_state nodes.json
+    if [ -f "$latency" ] || [ -f "$probes" ]; then
+      echo "a truncated label cache still fails the render" >&2
+      exit 1
+    fi
+    printf '%s' '{"cnix/a":40,"gone":9}' > "$latency"
+    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+    prune_label_state nodes.json
+    jq -e '.["cnix/a"] == 40 and (has("gone") | not)' "$latency" >/dev/null
+    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+    test "$(stat -c %a "$latency")" = 600
+    test "$(stat -c %a "$probes")" = 600
+    printf '%s' '"keep"' > "$latency"
+    printf '%s' '{}' > "$probes"
+    if ( prune_label_state nodes.json ); then
+      echo "a parsed cache that the filter rejects was replaced" >&2
+      exit 1
+    fi
+    test "$(cat "$latency")" = '"keep"'
+    test "$(cat "$probes")" = '{}'
+    echo ok > "$out"
+  '';
   eval-engine-reentry = pkgs.runCommand "eval-engine-reentry" {} ''
     set -eu
     awk '

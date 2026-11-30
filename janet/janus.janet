@@ -56,6 +56,11 @@
 (var json-src "")
 (var json-i 0)
 
+# die is os/exit. try does not catch it. A cache read sets :json-keep
+# so a short file is missing instead of ending the probe (T-0068).
+(defn json-fail [msg]
+  (if (dyn :json-keep) (error msg) (die msg)))
+
 (defn j-peek []
   (if (< json-i (length json-src)) (json-src json-i) -1))
 
@@ -76,7 +81,7 @@
         (and (>= c 48) (<= c 57)) (- c 48)
         (and (>= c 97) (<= c 102)) (+ 10 (- c 97))
         (and (>= c 65) (<= c 70)) (+ 10 (- c 65))
-        (die "bad json hex")))
+        (json-fail "bad json hex")))
     (set v (+ (* v 16) d)))
   v)
 
@@ -88,13 +93,13 @@
     (string/from-bytes (bor 0xf0 (brshift cp 18)) (bor 0x80 (band (brshift cp 12) 0x3f)) (bor 0x80 (band (brshift cp 6) 0x3f)) (bor 0x80 (band cp 0x3f)))))
 
 (defn j-string []
-  (when (not= (j-bump) 34) (die "json string"))
+  (when (not= (j-bump) 34) (json-fail "json string"))
   (def out @"")
   (while true
     (def c (j-bump))
     (cond
       (= c 34) (break)
-      (= c -1) (die "unterminated json string")
+      (= c -1) (json-fail "unterminated json string")
       (= c 92)
       (let [e (j-bump)]
         (buffer/push out
@@ -108,7 +113,7 @@
             114 "\r"
             116 "\t"
             117 (utf8 (j-hex 4))
-            (die "bad json escape"))))
+            (json-fail "bad json escape"))))
       (buffer/push out (string/from-bytes c))))
   (string out))
 
@@ -143,7 +148,7 @@
         (j-skip)
         (def k (j-string))
         (j-skip)
-        (when (not= (j-bump) 58) (die "json colon"))
+        (when (not= (j-bump) 58) (json-fail "json colon"))
         (put out k (j-value)))))
   out)
 
@@ -159,14 +164,14 @@
       (= c 91) (j-array)
       (= c 123) (j-object)
       (or (= c 45) (and (>= c 48) (<= c 57))) (j-number)
-      (die (string "bad json at " json-i)))))
+      (json-fail (string "bad json at " json-i)))))
 
 (defn json-decode [text]
   (set json-src text)
   (set json-i 0)
   (def v (j-value))
   (j-skip)
-  (when (< json-i (length json-src)) (die "trailing json"))
+  (when (< json-i (length json-src)) (json-fail "trailing json"))
   v)
 
 (defn json-escape [s]

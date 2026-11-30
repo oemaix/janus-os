@@ -53,9 +53,14 @@
         "h" (* n 3600000)
         default))))
 
+# A file that does not parse is missing. json-decode exits unless
+# :json-keep is set, and try does not catch that exit (T-0068).
 (defn read-json-file [path]
   (when (and (string? path) (not= path "") (os/stat path))
-    (json-decode (slurp path))))
+    (def [ok value]
+      (with-dyns [:json-keep true]
+        (protect (json-decode (slurp path)))))
+    (if ok value nil)))
 
 (defn label-defs [model]
   (def raw (or (get model "labels") @{}))
@@ -1003,11 +1008,28 @@
     (++ i))
   (string (string/slice path 0 (+ slash 1)) name))
 
+(defn parent-dir [path]
+  (var slash -1)
+  (var i 0)
+  (each c path
+    (when (= c "/") (set slash i))
+    (++ i))
+  (if (< slash 1) "." (string/slice path 0 slash)))
+
+# write-temp, fsync, rename (*05* §5). A rename without fsync can come
+# back as a short file after power loss (T-0068).
+(defn fsync-path [path]
+  (def code (os/execute ["sync" "--" path] :p))
+  (unless (= code 0)
+    (error (string "janus: sync " path))))
+
 (defn spit-atomic [path text]
   (def tmp (string path ".tmp"))
   (spit tmp text)
   (os/chmod tmp 8r600)
-  (os/rename tmp path))
+  (fsync-path tmp)
+  (os/rename tmp path)
+  (fsync-path (parent-dir path)))
 
 (defn run-probes [model nodes engine latency-path probes-path]
   (def defs (label-defs model))
@@ -1149,6 +1171,14 @@
   (def many-bucket (get ((geoip-buckets many) :v4) 203))
   (label-expect (and (string? many-bucket) (= (length many-bucket) (* 32 7))) "ipv4 prefixes stay packed")
   (label-expect (= (geoip-lookup many "203.0.7.9") "jp") "packed table still matches")
+  (def bad (string "/tmp/janus-label-bad-" (os/time) ".json"))
+  (spit bad "{\"a\":12")
+  (label-expect (nil? (read-json-file bad)) "a cache that does not parse is missing")
+  (os/rm bad)
+  (def atomic (string "/tmp/janus-label-atomic-" (os/time) ".json"))
+  (spit-atomic atomic "{\"a\":1}")
+  (label-expect (= (get (read-json-file atomic) "a") 1) "atomic cache reads back")
+  (os/rm atomic)
   (os/rm v4-path)
   (os/rm v6-path)
   (os/rm longer)
