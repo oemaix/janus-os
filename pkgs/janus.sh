@@ -92,24 +92,66 @@ proxy_bin() {
 
 overrides_file=/var/lib/janus/overrides.json
 
+# Write temp beside destination, set mode, fsync file, rename, fsync dir (*05 §5).
+atomic_install() {
+  local src=$1 dest=$2 mode=$3
+  local dir tmp
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.tmp.XXXXXX")
+  if ! cp -- "$src" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  chmod "$mode" "$tmp"
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
+atomic_write() {
+  local dest=$1 mode=$2 text=$3
+  local dir tmp
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.tmp.XXXXXX")
+  if ! printf '%s\n' "$text" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  chmod "$mode" "$tmp"
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
 read_overrides() {
   if [ -f "$overrides_file" ]; then
-    cat "$overrides_file"
-  else
-    echo '{}'
+    if jq -e 'type == "object"' "$overrides_file" >/dev/null 2>&1; then
+      cat "$overrides_file"
+      return 0
+    fi
+    echo "janus: overrides file ${overrides_file} is corrupt" >&2
+    if [ -f "${overrides_file}.prev" ] && jq -e 'type == "object"' "${overrides_file}.prev" >/dev/null 2>&1; then
+      echo "janus: falling back to ${overrides_file}.prev" >&2
+      cat "${overrides_file}.prev"
+      return 0
+    fi
   fi
+  echo '{}'
 }
 
 write_overrides() {
-  install -d -m 0755 /var/lib/janus
-  printf '%s\n' "$1" > "${overrides_file}.new"
-  mv "${overrides_file}.new" "$overrides_file"
-  chmod 0600 "$overrides_file"
+  install -d -m 0755 "$(dirname "$overrides_file")"
+  if [ -f "$overrides_file" ] && jq -e 'type == "object"' "$overrides_file" >/dev/null 2>&1; then
+    atomic_install "$overrides_file" "${overrides_file}.prev" 0600
+  fi
+  atomic_write "$overrides_file" 0600 "$1"
 }
 
 restore_overrides() {
-  printf '%s\n' "$1" > "$overrides_file"
-  chmod 0600 "$overrides_file"
+  install -d -m 0755 "$(dirname "$overrides_file")"
+  atomic_write "$overrides_file" 0600 "$1"
 }
 
 merged_overrides() {
@@ -451,6 +493,7 @@ case "$cmd" in
     done < "$list"
     tar -C / -xf "$archive"
     rm -f "$archive" "$list"
+    sync || true
     ;;
   status)
     power_bin=""
@@ -640,7 +683,7 @@ case "$cmd" in
           exit 1
         fi
         install -d -m 0700 "$secrets_dir"
-        install -m 0600 "$work" "${secrets_dir}/age.key"
+        atomic_install "$work" "${secrets_dir}/age.key" 0600
         rm -f "$work"
         if systemctl cat sops-install-secrets.service >/dev/null 2>&1; then
           systemctl restart sops-install-secrets.service
@@ -703,8 +746,15 @@ case "$cmd" in
           usage
         fi
         install -d -m 0700 /var/lib/janus/secrets
-        cat > "/var/lib/janus/secrets/${name}"
-        chmod 0600 "/var/lib/janus/secrets/${name}"
+        tmp=$(mktemp "/var/lib/janus/secrets/.tmp.XXXXXX")
+        if ! cat > "$tmp"; then
+          rm -f -- "$tmp"
+          exit 1
+        fi
+        chmod 0600 "$tmp"
+        sync -- "$tmp"
+        mv -- "$tmp" "/var/lib/janus/secrets/${name}"
+        sync -- /var/lib/janus/secrets
         ;;
       *) usage ;;
     esac
@@ -815,14 +865,13 @@ case "$cmd" in
               had=1
             fi
             umask 077
-            printf '%s\n' "$value" > "$dest"
-            chmod 0600 "$dest"
+            atomic_write "$dest" 0600 "$value"
             if ! systemctl restart "janus-hostapd-${ap}"; then
               if [ "$had" = 1 ]; then
-                cp "$previous" "$dest"
-                chmod 0600 "$dest"
+                atomic_install "$previous" "$dest" 0600
               else
                 rm -f "$dest"
+                sync -- /var/lib/janus/secrets
               fi
               rm -f "$previous"
               exit 1

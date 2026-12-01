@@ -26,6 +26,7 @@ in {
         fi
         if [ -e "$confirmed" ]; then
           rm -f "$pending" "$confirmed" "$booted"
+          sync -- /var/lib/janus
           exit 0
         fi
         if [ -e "$booted" ]; then
@@ -38,10 +39,13 @@ in {
             ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --rollback
           fi
           rm -f "$pending" "$booted"
+          sync -- /var/lib/janus
           ${pkgs.systemd}/bin/systemctl reboot
           exit 0
         fi
         touch "$booted"
+        sync -- "$booted"
+        sync -- /var/lib/janus
       '';
     };
   };

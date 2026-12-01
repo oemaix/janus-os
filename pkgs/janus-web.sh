@@ -40,25 +40,48 @@ fingerprint_of() {
   printf '%s\n' "${line#*=}"
 }
 
+cert_pair_valid() {
+  cert=$1
+  key=$2
+  [ -s "$cert" ] && [ -s "$key" ] || return 1
+  cert_pub=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null) || return 1
+  key_pub=$(openssl pkey -in "$key" -pubout 2>/dev/null) || return 1
+  [ -n "$cert_pub" ] && [ "$cert_pub" = "$key_pub" ]
+}
+
 cmd_cert() {
   need_image
   cert=$(cert_path)
   key=$(key_path)
-  if [ -s "$cert" ] && [ -s "$key" ]; then
+  if cert_pair_valid "$cert" "$key"; then
     exit 0
   fi
-  install -d -m 0755 "$(dirname "$(dirname "$cert")")"
-  install -d -m 0751 "$(dirname "$cert")"
+  cert_dir=$(dirname "$cert")
+  key_dir=$(dirname "$key")
+  install -d -m 0755 "$(dirname "$cert_dir")"
+  install -d -m 0751 "$cert_dir" "$key_dir"
   host=$(field '.hostname')
   san=$(field '.san | join(",")')
+  key_tmp=$(mktemp "$key_dir/.key.XXXXXX")
+  cert_tmp=$(mktemp "$cert_dir/.cert.XXXXXX")
   umask 077
-  openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
-    -keyout "$key" -out "$cert" \
+  if ! openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    -keyout "$key_tmp" -out "$cert_tmp" \
     -subj "/CN=${host}" \
-    -addext "subjectAltName=${san}"
-  chmod 0640 "$key"
-  chmod 0644 "$cert"
-  chown root:janus-web-tls "$key" "$cert" 2>/dev/null || true
+    -addext "subjectAltName=${san}"; then
+    rm -f -- "$key_tmp" "$cert_tmp"
+    exit 1
+  fi
+  chmod 0640 "$key_tmp"
+  chmod 0644 "$cert_tmp"
+  chown root:janus-web-tls "$key_tmp" "$cert_tmp" 2>/dev/null || true
+  sync -- "$key_tmp" "$cert_tmp"
+  mv -- "$key_tmp" "$key"
+  mv -- "$cert_tmp" "$cert"
+  sync -- "$cert_dir"
+  if [ "$key_dir" != "$cert_dir" ]; then
+    sync -- "$key_dir"
+  fi
 }
 
 # A sops passphrase lives under /run, which is empty until this boot's
@@ -95,6 +118,9 @@ cmd_start() {
   fi
   paused=$(paused_path)
   rm -f "$paused"
+  if [ -d "$(dirname "$paused")" ]; then
+    sync -- "$(dirname "$paused")"
+  fi
   "$systemctl_bin" start janus-web-cert.service
   "$systemctl_bin" start janus-web.service
   "$systemctl_bin" start janus-web-tls.service
@@ -118,6 +144,8 @@ cmd_stop() {
   paused=$(paused_path)
   install -d -m 0751 "$(dirname "$paused")"
   touch "$paused"
+  sync -- "$paused"
+  sync -- "$(dirname "$paused")"
   "$systemctl_bin" stop janus-web-tls.service
   "$systemctl_bin" stop janus-web.service
 }

@@ -17,17 +17,49 @@ remount_boot() {
   fi
 }
 
+# Write temp beside destination, fsync file, rename, fsync dir (*05 §5).
+# Avoid chmod: /boot is FAT32 mounted with umask=0077.
+boot_install() {
+  src=$1
+  dest=$2
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.janus.XXXXXX")
+  if ! cp -L -- "$src" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
+boot_write() {
+  dest=$1
+  text=$2
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.janus.XXXXXX")
+  if ! printf '%s\n' "$text" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
 save_previous() {
   rm -rf "$prev"
   mkdir -p "$prev"
   for name in vmlinuz initrd cmdline.txt extlinux.conf limine.conf; do
     if [ -f "${boot}/${name}" ]; then
-      cp -a "${boot}/${name}" "${prev}/${name}"
+      boot_install "${boot}/${name}" "${prev}/${name}"
     fi
   done
   if [ -f "${boot}/extlinux/extlinux.conf" ]; then
     mkdir -p "${prev}/extlinux"
-    cp -a "${boot}/extlinux/extlinux.conf" "${prev}/extlinux/extlinux.conf"
+    boot_install "${boot}/extlinux/extlinux.conf" "${prev}/extlinux/extlinux.conf"
   fi
 }
 
@@ -35,14 +67,27 @@ write_pi_boot() {
   kern=$1
   initrd_name=$2
   if [ -f "${boot}/config.txt" ]; then
-    sed -i "s/^kernel=.*/kernel=${kern}/" "${boot}/config.txt"
-    sed -i "s/^initramfs .*/initramfs ${initrd_name} followkernel/" "${boot}/config.txt"
+    dir=$(dirname "${boot}/config.txt")
+    tmp=$(mktemp "$dir/.janus.XXXXXX")
+    if ! sed \
+      -e "s/^kernel=.*/kernel=${kern}/" \
+      -e "s/^initramfs .*/initramfs ${initrd_name} followkernel/" \
+      "${boot}/config.txt" > "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/config.txt"
+    sync -- "$dir"
   fi
 }
 
 write_extlinux() {
   dest=$1
-  {
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.janus.XXXXXX")
+  if ! {
     printf '%s\n' "DEFAULT janus" "LABEL janus" "  LINUX /vmlinuz" "  INITRD /initrd"
     printf '  APPEND %s\n' "$params"
     if [ -n "$fdt" ]; then
@@ -51,7 +96,13 @@ write_extlinux() {
     if [ -n "$fdtdir" ]; then
       printf '  FDTDIR %s\n' "$fdtdir"
     fi
-  } > "$dest"
+  } > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
 }
 
 install_closure() {
@@ -62,12 +113,12 @@ install_closure() {
   fi
   remount_boot
   save_previous
-  cp -L "${closure}/kernel" "${boot}/vmlinuz"
-  cp -L "${closure}/initrd" "${boot}/initrd"
+  boot_install "${closure}/kernel" "${boot}/vmlinuz"
+  boot_install "${closure}/initrd" "${boot}/initrd"
   params=$(tr '\n' ' ' < "${closure}/kernel-params")
   params=${params%" "}
   params="${params} init=${closure}/init"
-  printf '%s\n' "$params" > "${boot}/cmdline.txt"
+  boot_write "${boot}/cmdline.txt" "$params"
   fdt=""
   fdtdir=""
   src_ext=""
@@ -81,17 +132,25 @@ install_closure() {
     write_extlinux "${boot}/extlinux.conf"
     if [ -f "${prev}/extlinux/extlinux.conf" ] || [ -d "${boot}/extlinux" ]; then
       mkdir -p "${boot}/extlinux"
-      cp "${boot}/extlinux.conf" "${boot}/extlinux/extlinux.conf"
+      boot_install "${boot}/extlinux.conf" "${boot}/extlinux/extlinux.conf"
     fi
   fi
   if [ -f "${prev}/limine.conf" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
+    tmp=$(mktemp "${boot}/.janus.XXXXXX")
+    if ! while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in
         *cmdline:*) printf '    cmdline: %s\n' "$params" ;;
         *) printf '%s\n' "$line" ;;
       esac
-    done < "${prev}/limine.conf" > "${boot}/limine.conf"
+    done < "${prev}/limine.conf" > "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/limine.conf"
+    sync -- "$boot"
   fi
+  sync || true
 }
 
 restore_boot() {
@@ -101,13 +160,14 @@ restore_boot() {
   remount_boot
   for name in vmlinuz initrd cmdline.txt extlinux.conf limine.conf; do
     if [ -f "${prev}/${name}" ]; then
-      cp -a "${prev}/${name}" "${boot}/${name}"
+      boot_install "${prev}/${name}" "${boot}/${name}"
     fi
   done
   if [ -f "${prev}/extlinux/extlinux.conf" ]; then
     mkdir -p "${boot}/extlinux"
-    cp -a "${prev}/extlinux/extlinux.conf" "${boot}/extlinux/extlinux.conf"
+    boot_install "${prev}/extlinux/extlinux.conf" "${boot}/extlinux/extlinux.conf"
   fi
+  sync || true
 }
 
 rewrite_extlinux() {
@@ -261,40 +321,49 @@ install_slot() {
   remount_boot
   mkdir -p "$state"
   if [ -f "${boot}/slot" ]; then
-    cp -a "${boot}/slot" "${state}/slot-previous"
+    boot_install "${boot}/slot" "${state}/slot-previous"
   else
-    printf 'a\n' > "${state}/slot-previous"
+    boot_write "${state}/slot-previous" "a"
   fi
   params=$(tr '\n' ' ' < "${src}/kernel-params")
   params=${params%" "}
   params="${params} init=${closure}/init janus.slot=${slot}"
   if [ "$slot" = b ]; then
-    cp "$kern_file" "${boot}/vmlinuz-b"
-    cp "$initrd_file" "${boot}/initrd-b"
+    boot_install "$kern_file" "${boot}/vmlinuz-b"
+    boot_install "$initrd_file" "${boot}/initrd-b"
     kern=vmlinuz-b
     initrd_name=initrd-b
   else
-    cp "$kern_file" "${boot}/vmlinuz"
-    cp "$initrd_file" "${boot}/initrd"
+    boot_install "$kern_file" "${boot}/vmlinuz"
+    boot_install "$initrd_file" "${boot}/initrd"
     kern=vmlinuz
     initrd_name=initrd
   fi
-  printf '%s\n' "$params" > "${boot}/cmdline-${slot}.txt"
-  printf '%s\n' "$params" > "${boot}/cmdline.txt"
+  boot_write "${boot}/cmdline-${slot}.txt" "$params"
+  boot_write "${boot}/cmdline.txt" "$params"
   if [ -f "${boot}/extlinux.conf" ]; then
-    rewrite_extlinux "$slot" "$params" "${boot}/extlinux.conf" "${boot}/extlinux.conf.new"
-    mv "${boot}/extlinux.conf.new" "${boot}/extlinux.conf"
+    tmp=$(mktemp "${boot}/.janus.XXXXXX")
+    rewrite_extlinux "$slot" "$params" "${boot}/extlinux.conf" "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/extlinux.conf"
+    sync -- "$boot"
   fi
   if [ -f "${boot}/extlinux/extlinux.conf" ]; then
-    rewrite_extlinux "$slot" "$params" "${boot}/extlinux/extlinux.conf" "${boot}/extlinux/extlinux.conf.new"
-    mv "${boot}/extlinux/extlinux.conf.new" "${boot}/extlinux/extlinux.conf"
+    tmp=$(mktemp "${boot}/extlinux/.janus.XXXXXX")
+    rewrite_extlinux "$slot" "$params" "${boot}/extlinux/extlinux.conf" "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/extlinux/extlinux.conf"
+    sync -- "${boot}/extlinux"
   fi
   if [ -f "${boot}/limine.conf" ]; then
-    limine_prefer "$slot" "$params" "${boot}/limine.conf" "${boot}/limine.conf.new"
-    mv "${boot}/limine.conf.new" "${boot}/limine.conf"
+    tmp=$(mktemp "${boot}/.janus.XXXXXX")
+    limine_prefer "$slot" "$params" "${boot}/limine.conf" "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/limine.conf"
+    sync -- "$boot"
   fi
   write_pi_boot "$kern" "$initrd_name"
-  printf '%s\n' "$slot" > "${boot}/slot"
+  boot_write "${boot}/slot" "$slot"
   sync || true
 }
 
@@ -309,7 +378,7 @@ restore_slot() {
   esac
   remount_boot
   if [ -f "${boot}/cmdline-${slot}.txt" ]; then
-    cp -a "${boot}/cmdline-${slot}.txt" "${boot}/cmdline.txt"
+    boot_install "${boot}/cmdline-${slot}.txt" "${boot}/cmdline.txt"
   fi
   if [ "$slot" = b ]; then
     kern=vmlinuz-b
@@ -319,17 +388,34 @@ restore_slot() {
     initrd_name=initrd
   fi
   if [ -f "${boot}/extlinux.conf" ]; then
-    sed -i "s/^DEFAULT .*/DEFAULT slot-${slot}/" "${boot}/extlinux.conf"
+    tmp=$(mktemp "${boot}/.janus.XXXXXX")
+    if ! sed "s/^DEFAULT .*/DEFAULT slot-${slot}/" "${boot}/extlinux.conf" > "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/extlinux.conf"
+    sync -- "$boot"
   fi
   if [ -f "${boot}/extlinux/extlinux.conf" ]; then
-    sed -i "s/^DEFAULT .*/DEFAULT slot-${slot}/" "${boot}/extlinux/extlinux.conf"
+    tmp=$(mktemp "${boot}/extlinux/.janus.XXXXXX")
+    if ! sed "s/^DEFAULT .*/DEFAULT slot-${slot}/" "${boot}/extlinux/extlinux.conf" > "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/extlinux/extlinux.conf"
+    sync -- "${boot}/extlinux"
   fi
   if [ -f "${boot}/limine.conf" ]; then
-    limine_prefer "$slot" "" "${boot}/limine.conf" "${boot}/limine.conf.new"
-    mv "${boot}/limine.conf.new" "${boot}/limine.conf"
+    tmp=$(mktemp "${boot}/.janus.XXXXXX")
+    limine_prefer "$slot" "" "${boot}/limine.conf" "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "${boot}/limine.conf"
+    sync -- "$boot"
   fi
   write_pi_boot "$kern" "$initrd_name"
-  printf '%s\n' "$slot" > "${boot}/slot"
+  boot_write "${boot}/slot" "$slot"
   sync || true
 }
 

@@ -141,7 +141,7 @@ elif [ "$proxy" = 1 ] && [ -x /etc/janus/bin/janus-proxy ]; then
   /etc/janus/bin/janus-proxy picked > "$picked" || : > "$picked"
 fi
 
-if [ "$proxy" = 1 ] && [ -f /var/lib/janus/engine/node-labels.json ]; then
+if [ "$proxy" = 1 ] && [ -f /var/lib/janus/engine/node-labels.json ] && jq -e 'type == "object"' /var/lib/janus/engine/node-labels.json >/dev/null 2>&1; then
   jq -r --rawfile picked "$picked" '
     ($picked | split("\n") | map(select(. != "") | split("\t")[0])) as $on
     | to_entries

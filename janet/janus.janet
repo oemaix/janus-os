@@ -1655,7 +1655,10 @@
             labels-path (arg-value args "--labels")]
         (when labels-path
           (def ctx (label-context model spoken))
-          (write-out labels-path (json-encode (label-document ctx))))
+          (def doc (json-encode (label-document ctx)))
+          (if (= labels-path "-")
+            (write-out labels-path doc)
+            (spit-atomic labels-path doc)))
         (write-out dst (json-encode merged)))))
     "labels"
     (let [model (json-decode (read-all (or (arg-value args "--model") "-")))

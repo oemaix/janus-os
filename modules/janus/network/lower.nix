@@ -557,32 +557,46 @@ in {
             "janus/bin/janus-dhcp-hosts" = {
               source = pkgs.writeShellScript "janus-dhcp-hosts" ''
                 set -eu
-                install -d -m 0755 /var/lib/janus
+                ${pkgs.coreutils}/bin/install -d -m 0755 /var/lib/janus
                 base=/etc/janus/static-leases.json
                 over=/var/lib/janus/overrides.json
                 out=/var/lib/janus/dhcp-hosts
+                tmp=$(${pkgs.coreutils}/bin/mktemp /var/lib/janus/.dhcp-hosts.XXXXXX)
+                empty=""
+                trap '${pkgs.coreutils}/bin/rm -f -- "$tmp" "$empty"' EXIT
                 if [ ! -f "$base" ]; then
-                  : > "$out"
-                  exit 0
-                fi
-                if [ -f "$over" ]; then
-                  src=$over
+                  : > "$tmp"
                 else
-                  src=$(mktemp)
-                  printf '%s\n' '{}' > "$src"
+                  if [ -f "$over" ] && ${pkgs.jq}/bin/jq -e 'type == "object"' "$over" >/dev/null 2>&1; then
+                    src=$over
+                  elif [ -f "''${over}.prev" ] && ${pkgs.jq}/bin/jq -e 'type == "object"' "''${over}.prev" >/dev/null 2>&1; then
+                    echo "janus: overrides file ''${over} is corrupt; falling back to ''${over}.prev" >&2
+                    src=''${over}.prev
+                  else
+                    if [ -f "$over" ]; then
+                      echo "janus: overrides file ''${over} is corrupt; ignoring" >&2
+                    fi
+                    empty=$(${pkgs.coreutils}/bin/mktemp)
+                    printf '%s\n' '{}' > "$empty"
+                    src=$empty
+                  fi
+                  ${pkgs.jq}/bin/jq -r --slurpfile extra "$src" '
+                    . as $base
+                    | ($extra[0] // {}) as $o
+                    | reduce ($o | to_entries[]) as $e ($base;
+                        if ($e.key | test("^network\\.lans\\.[^.]+\\.dhcp\\.staticLeases\\.")) then
+                          ($e.key | capture("^network\\.lans\\.(?<lan>[^.]+)\\.dhcp\\.staticLeases\\.(?<host>.+)$")) as $p
+                          | .[$p.lan][$p.host] = $e.value
+                        else . end)
+                    | to_entries[]
+                    | .value | to_entries[]
+                    | "\(.value.mac),\(.value.ip),\(.key)"
+                  ' "$base" > "$tmp"
                 fi
-                ${pkgs.jq}/bin/jq -r --slurpfile extra "$src" '
-                  . as $base
-                  | ($extra[0] // {}) as $o
-                  | reduce ($o | to_entries[]) as $e ($base;
-                      if ($e.key | test("^network\\.lans\\.[^.]+\\.dhcp\\.staticLeases\\.")) then
-                        ($e.key | capture("^network\\.lans\\.(?<lan>[^.]+)\\.dhcp\\.staticLeases\\.(?<host>.+)$")) as $p
-                        | .[$p.lan][$p.host] = $e.value
-                      else . end)
-                  | to_entries[]
-                  | .value | to_entries[]
-                  | "\(.value.mac),\(.value.ip),\(.key)"
-                ' "$base" > "$out"
+                ${pkgs.coreutils}/bin/chmod 0644 "$tmp"
+                ${pkgs.coreutils}/bin/sync -- "$tmp"
+                ${pkgs.coreutils}/bin/mv -- "$tmp" "$out"
+                ${pkgs.coreutils}/bin/sync -- /var/lib/janus
               '';
               mode = "0555";
             };

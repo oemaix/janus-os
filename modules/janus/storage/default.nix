@@ -1011,8 +1011,18 @@ in {
               cp -a "$item" "/var/lib/janus/$name/"
             done
           done
-          cp -a ${janusSeed}/manifest.json /var/lib/janus/manifest.json
-          printf '%s %s\n' "$embedded_hash" "$embedded_gen" > "$stamp"
+          sync -- /var/lib/janus/subscriptions /var/lib/janus/geodata /var/lib/janus/engine
+          tmp=$(mktemp /var/lib/janus/.manifest.XXXXXX)
+          cp -- ${janusSeed}/manifest.json "$tmp"
+          chmod 0644 "$tmp"
+          sync -- "$tmp"
+          mv -- "$tmp" /var/lib/janus/manifest.json
+          tmp=$(mktemp /var/lib/janus/.seed.XXXXXX)
+          printf '%s %s\n' "$embedded_hash" "$embedded_gen" > "$tmp"
+          chmod 0644 "$tmp"
+          sync -- "$tmp"
+          mv -- "$tmp" "$stamp"
+          sync -- /var/lib/janus
         fi
       '';
     };
@@ -1031,8 +1041,28 @@ in {
       script = ''
         set -eu
         install -d -m 0755 /var/lib/janus/etc /var/lib/janus/etc/ssh
-        if [ ! -s /var/lib/janus/etc/machine-id ]; then
-          systemd-machine-id-setup --print > /var/lib/janus/etc/machine-id
+        mid_ok=0
+        if [ -f /var/lib/janus/etc/machine-id ]; then
+          mid=$(tr '\0' '?' < /var/lib/janus/etc/machine-id | tr -d '\n')
+          case "$mid" in
+            *[!0-9a-f]* | "") ;;
+            *)
+              if [ "''${#mid}" -eq 32 ]; then
+                mid_ok=1
+              fi
+              ;;
+          esac
+        fi
+        if [ "$mid_ok" -ne 1 ]; then
+          tmp=$(mktemp /var/lib/janus/etc/.machine-id.XXXXXX)
+          if ! systemd-machine-id-setup --print > "$tmp"; then
+            rm -f -- "$tmp"
+            exit 1
+          fi
+          chmod 0444 "$tmp"
+          sync -- "$tmp"
+          mv -- "$tmp" /var/lib/janus/etc/machine-id
+          sync -- /var/lib/janus/etc
         fi
         if [ ! -e /etc/machine-id ]; then
           echo "janus: /etc/machine-id is missing from the immutable etc image" >&2

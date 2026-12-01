@@ -4669,14 +4669,15 @@ in {
       jq -e 'any(.outbounds[]; .protocol == "vmess")' xray-geo.json >/dev/null
       mkdir -p "$TMPDIR/empty-bin"
       janet_bin=$(dirname "$(command -v janet)")
+      sync_bin=$(command -v sync)
       printf '%s\n' '#!/bin/sh' 'printf "%s\n" "203.0.113.50"' > "$TMPDIR/fake-dig"
       chmod +x "$TMPDIR/fake-dig"
-      dig_env=(env JANUS_DIG="$TMPDIR/fake-dig" PATH="$TMPDIR/empty-bin:$janet_bin")
+      dig_env=(env JANUS_DIG="$TMPDIR/fake-dig" JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       "''${dig_env[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels dig-labels.json --output dig-geo.json
       jq -e '.["cnix/a"].region == "us"' dig-labels.json >/dev/null
       sing-box check -c dig-geo.json
       # A resolver that cannot be started is a failed lookup. The render still finishes.
-      miss_env=(env -u JANUS_DIG PATH="$TMPDIR/empty-bin:$janet_bin")
+      miss_env=(env -u JANUS_DIG JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       if "''${miss_env[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels miss-labels.json --output miss-geo.json; then
         :
       else
@@ -4685,7 +4686,7 @@ in {
       fi
       jq -e '.["cnix/a"] | has("region") | not' miss-labels.json >/dev/null
       sing-box check -c miss-geo.json
-      bad_dig=(env JANUS_DIG="$TMPDIR/no-such-dig" PATH="$TMPDIR/empty-bin:$janet_bin")
+      bad_dig=(env JANUS_DIG="$TMPDIR/no-such-dig" JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       "''${bad_dig[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels bad-dig-labels.json --output bad-dig-geo.json
       jq -e '.["cnix/a"] | has("region") | not' bad-dig-labels.json >/dev/null
       echo ok > "$out"
@@ -5890,8 +5891,8 @@ in {
         exit 1
       fi
       grep -q 'os/chmod sock 8r660' ${../janet/web.janet}
-      grep -q 'chmod 0640 "$key"' ${../pkgs/janus-web.sh}
-      grep -q 'chown root:janus-web-tls "$key" "$cert"' ${../pkgs/janus-web.sh}
+      grep -q 'chmod 0640 "$key_tmp"' ${../pkgs/janus-web.sh}
+      grep -q 'chown root:janus-web-tls "$key_tmp" "$cert_tmp"' ${../pkgs/janus-web.sh}
       printf '%s\n' ${lib.escapeShellArg os.config.systemd.services.janus-web.environment.JANUS_WEB_EXEC} | grep -q janus-web-run
       printf '%s\n' ${lib.escapeShellArg tmpfiles} | grep -q 'd /var/lib/janus 0755 root root -'
       printf '%s\n' ${lib.escapeShellArg tmpfiles} | grep -q 'd /var/lib/janus/web 0751 root janus-web-tls -'
@@ -8283,7 +8284,7 @@ in {
       # External utilities pkgs/janus.sh calls. Builtins and functions are
       # not on this list. A new utility has to be added here and to the
       # shared runtimeInputs.
-      for cmd in awk sed grep find head mktemp install cat tr ls wc basename date sync rm cp mv chmod tar jq ip nft systemctl networkctl journalctl findmnt vnstat; do
+      for cmd in awk sed grep find head mktemp install cat tr ls wc basename dirname mkdir date sync rm cp mv chmod tar jq ip nft systemctl networkctl journalctl findmnt vnstat; do
         if ! grep -qE "(^|[^A-Za-z0-9_-])''${cmd}([^A-Za-z0-9_-]|\$)" "$script"; then
           continue
         fi
@@ -9446,6 +9447,217 @@ in {
       fdtoverlay -i rock-base.dtb -o rock-merged.dtb rock.dtbo
       dtc -I dtb -O dts -o rock-merged.dts rock-merged.dtb
       grep -q 'linux,default-trigger = "heartbeat"' rock-merged.dts
+      echo ok > "$out"
+    '';
+  eval-state-atomic = let
+    os = mk [
+      base
+      {
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+          dhcp.staticLeases.nas = {
+            mac = "00:11:22:33:44:55";
+            ip = "192.168.10.50";
+          };
+        };
+        janus.monitoring.audit.enable = true;
+        janus.access.web = {
+          enable = true;
+          passphraseFile = "/var/lib/janus/secrets/web-pass";
+        };
+        janus.edge.api = {
+          enable = true;
+          tokenFile = "/var/lib/janus/secrets/http-token";
+        };
+      }
+    ];
+    auditBin = os.config.environment.etc."janus/bin/janus-audit".source;
+    dhcpHosts = os.config.environment.etc."janus/bin/janus-dhcp-hosts".source;
+    webBin = os.config.environment.etc."janus/bin/janus-web".source;
+    httpBin = os.config.environment.etc."janus/bin/janus-http".source;
+    persistScript = os.config.systemd.services.janus-persist-etc.script;
+    seedScript = os.config.systemd.services.janus-seed.script;
+  in
+    pkgs.runCommand "eval-state-atomic" {
+      nativeBuildInputs = [
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.jq
+        pkgs.janet
+        pkgs.sing-box
+        pkgs.openssl
+        pkgs.util-linux
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.gawk
+      ];
+    } ''
+      set -euo pipefail
+      root=$TMPDIR/atomic
+      mkdir -p "$root/var/lib/janus/engine" "$root/var/lib/janus/subscriptions" \
+               "$root/var/lib/janus/geodata" "$root/var/lib/janus/subscription-urls" \
+               "$root/etc/janus/geodata" "$root/bin"
+
+      # 1. Janet spit-atomic syncs both the temp file and the actual parent dir (T-0069).
+      sync_log=$root/sync.log
+      cat > "$root/bin/spy-sync" <<EOF
+      #!/bin/sh
+      printf '%s\n' "\$*" >> "$sync_log"
+      exec ${pkgs.coreutils}/bin/sync "\$@"
+      EOF
+      chmod +x "$root/bin/spy-sync"
+      printf '%s\n' '{"mode":"rule-based","defaultTarget":{},"blockQuic":false,"rules":[],"subscriptionNames":["a"],"dns":{"domestic":{"resolvers":["https://223.5.5.5/dns-query"],"domains":[]},"remote":{"resolvers":["https://1.1.1.1/dns-query"],"via":"direct"},"fakeIp":{"enable":false,"exclude":[]},"hosts":{},"forwarders":{},"ipv6Answers":"keep"}}' > "$root/model.json"
+      printf '%s\n' '[{"name":"a/one","protocol":"vmess","server":"203.0.113.10","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$root/nodes.json"
+      JANUS_SYNC="$root/bin/spy-sync" janet ${../janet/janus.janet} render \
+        --model "$root/model.json" --nodes "$root/nodes.json" \
+        --rule-set remote --engine sing-box \
+        --labels "$root/var/lib/janus/engine/node-labels.json" \
+        --output "$root/rendered.json"
+      jq -e 'has("a/one")' "$root/var/lib/janus/engine/node-labels.json" >/dev/null
+      test "$(stat -c %a "$root/var/lib/janus/engine/node-labels.json")" = 600
+      test ! -e "$root/var/lib/janus/engine/node-labels.json.tmp"
+      grep -qxF -- "-- $root/var/lib/janus/engine/node-labels.json.tmp" "$sync_log"
+      grep -qxF -- "-- $root/var/lib/janus/engine" "$sync_log"
+
+      # 2. janus-engine.sh: no cross-mount mv for config/subscriptions, plus corrupt recovery.
+      if grep -qE 'mv "\$out" "\$cfg"|mv "\$nodes" "\$dest"' ${../pkgs/janus-engine.sh}; then
+        echo "janus-engine.sh still moves /tmp files onto /var" >&2
+        exit 1
+      fi
+      printf '%s\n' '{"a":{"format":"auto"}}' > "$root/etc/janus/subscriptions.json"
+      printf '%s\n' '{"mode":"rule-based","defaultTarget":{},"blockQuic":false,"rules":[],"subscriptionNames":["a"],"dns":{"domestic":{"resolvers":["https://223.5.5.5/dns-query"],"domains":[]},"remote":{"resolvers":["https://1.1.1.1/dns-query"],"via":"direct"},"fakeIp":{"enable":false,"exclude":[]},"hosts":{},"forwarders":{},"ipv6Answers":"keep"}}' > "$root/etc/janus/proxy-model.json"
+      printf '%s\n' '[{"name":"a/built","protocol":"vmess","server":"203.0.113.10","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$root/etc/janus/nodes-built.json"
+      printf '%s\n' '["geoip-private"]' > "$root/etc/janus/geodata-tags.json"
+      printf '%s\n' '{"geoip":"","geosite":"","tags":{}}' > "$root/etc/janus/geodata-sources.json"
+      printf '%s\n' '{"version":2,"rules":[{"ip_cidr":["10.0.0.0/8"]}]}' > "$root/geo.json"
+      sing-box rule-set compile "$root/geo.json" -o "$root/etc/janus/geodata/geoip-private.srs"
+      {
+        printf '%s\n' 'set -euo pipefail' \
+          'JANUS_ENGINE=sing-box' \
+          "JANUS_SCRIPT=${../janet/janus.janet}" \
+          'JANUS_FAIL_MODE=closed' 'JANUS_INTERCEPT=0' 'JANUS_DNS_TPROXY=0' 'JANUS_EGRESS_TABLE=' \
+          "export JANUS_SYNC=${pkgs.coreutils}/bin/sync"
+        sed -e "s|/var/lib/janus|$root/var/lib/janus|g" -e "s|/etc/janus|$root/etc/janus|g" ${../pkgs/janus-engine.sh}
+      } > "$root/engine.sh"
+
+      # 2a. Corrupt subscription with valid .prev restores .prev.
+      printf '%s' '[{"name":"a/broken"' > "$root/var/lib/janus/subscriptions/a.json"
+      printf '%s\n' '[{"name":"a/prev","protocol":"vmess","server":"203.0.113.11","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$root/var/lib/janus/subscriptions/a.json.prev"
+      # 2b. Corrupt non-empty geodata is replaced from /etc/janus/geodata.
+      printf 'corrupt-srs-bytes' > "$root/var/lib/janus/geodata/geoip-private.srs"
+      # 2c. Corrupt cache.db is removed during render.
+      printf 'not-a-bbolt-db' > "$root/var/lib/janus/engine/cache.db"
+      bash "$root/engine.sh" geodata-missing
+      sing-box rule-set decompile "$root/var/lib/janus/geodata/geoip-private.srs" -o /dev/null
+      bash "$root/engine.sh" render
+      jq -e 'any(.outbounds[]; .tag == "a/prev")' "$root/var/lib/janus/engine/config.json" >/dev/null
+      jq -e '.[0].name == "a/prev"' "$root/var/lib/janus/subscriptions/a.json" >/dev/null
+      test ! -e "$root/var/lib/janus/engine/cache.db"
+
+      # 2d. Corrupt subscription without .prev drops cache and falls back to built snapshot.
+      rm -f "$root/var/lib/janus/subscriptions/a.json.prev"
+      printf '%s' '{"broken' > "$root/var/lib/janus/subscriptions/a.json"
+      bash "$root/engine.sh" render
+      test ! -e "$root/var/lib/janus/subscriptions/a.json"
+      jq -e 'any(.outbounds[]; .tag == "a/built")' "$root/var/lib/janus/engine/config.json" >/dev/null
+
+      # 2e. Valid bbolt header (page 0 + page 1 magic 0xED0CDAED) is preserved.
+      dd if=/dev/zero of="$root/var/lib/janus/engine/cache.db" bs=4096 count=2 status=none
+      printf '\xed\xda\x0c\xed\x02\x00\x00\x00\x00\x10\x00\x00' | dd of="$root/var/lib/janus/engine/cache.db" bs=1 seek=16 conv=notrunc status=none
+      printf '\xed\xda\x0c\xed\x02\x00\x00\x00\x00\x10\x00\x00' | dd of="$root/var/lib/janus/engine/cache.db" bs=1 seek=4112 conv=notrunc status=none
+      bash "$root/engine.sh" render
+      test -f "$root/var/lib/janus/engine/cache.db"
+
+      # 2f. Corrupt node-labels.json does not crash `janus-proxy nodes`.
+      printf '%s\n' '{}' > "$root/empty.json"
+      printf '%s' '{"a/built":' > "$root/var/lib/janus/engine/node-labels.json"
+      JANUS_JSON=1 JANUS_PROXIES="$root/empty.json" bash "$root/engine.sh" nodes | jq -e '.nodes == []' >/dev/null
+
+      # 2g. Corrupt overrides.json does not break subscription_url fallback.
+      printf '%s' '{"broken' > "$root/var/lib/janus/overrides.json"
+      printf '%s\n' 'https://fallback.example/sub' > "$root/var/lib/janus/subscription-urls/a"
+      sed -n '/^subscription_url()/,/^}/p' ${../pkgs/janus-engine.sh} > "$root/sub_url.sh"
+      url=$(
+        meta=$root/etc/janus/subscriptions.json
+        JANUS_OVERRIDES=$root/var/lib/janus/overrides.json
+        JANUS_SUBSCRIPTION_URLS=$root/var/lib/janus/subscription-urls
+        JANUS_SECRETS_RUN=$root/no-secrets
+        # shellcheck disable=SC1091
+        . "$root/sub_url.sh"
+        subscription_url a
+      )
+      test "$url" = "https://fallback.example/sub"
+
+      # 3. janus-audit.sh: drops truncated JSONL lines on startup without crash-looping.
+      mkdir -p "$root/audit"
+      now=$(date +%s)
+      jq -nc --arg path "$root/audit/connections.jsonl" '{enable:true, retention:"7d", path:$path, cidrs:["192.168.10.1/24"]}' > "$root/audit/audit.json"
+      {
+        printf '{"proto":"tcp","src":"192.168.10.2","dst":"203.0.113.1","sport":1234,"dport":443,"bytes":50,"start":"2026-01-01T00:00:00Z","end":"2026-01-01T00:00:01Z","domain":null,"end_unix":%s}\n' "$now"
+        printf '{"proto":"tcp","src":"192.168.10.2","dst":"203.0.113.1","sport":1234,"dport":443,"bytes":50,"start":"2020-01-01T00:00:00Z","end":"2020-01-01T00:00:01Z","domain":null,"end_unix":1}\n'
+        printf '{"proto":"tcp","src":"192.168.10.2","trunc'
+      } > "$root/audit/connections.jsonl"
+      : | JANUS_AUDIT_JSON="$root/audit/audit.json" JANUS_AUDIT_FEED=1 ${auditBin} record
+      test "$(wc -l < "$root/audit/connections.jsonl")" -eq 1
+      jq -e '.sport == 1234' "$root/audit/connections.jsonl" >/dev/null
+
+      # 4. janus-dhcp-hosts: recovers from corrupt overrides.json via .prev or empty fallback.
+      mkdir -p "$root/dhcp/etc/janus" "$root/dhcp/var/lib/janus"
+      printf '%s\n' '{"lan":{"nas":{"mac":"00:11:22:33:44:55","ip":"192.168.10.50"}}}' > "$root/dhcp/etc/janus/static-leases.json"
+      printf '%s' '{"corrupt' > "$root/dhcp/var/lib/janus/overrides.json"
+      printf '%s\n' '{"network.lans.lan.dhcp.staticLeases.box":{"mac":"00:11:22:33:44:66","ip":"192.168.10.60"}}' > "$root/dhcp/var/lib/janus/overrides.json.prev"
+      sed -e "s|/var/lib/janus|$root/dhcp/var/lib/janus|g" -e "s|/etc/janus|$root/dhcp/etc/janus|g" ${dhcpHosts} > "$root/dhcp-hosts.sh"
+      bash "$root/dhcp-hosts.sh"
+      grep -q '00:11:22:33:44:55,192.168.10.50,nas' "$root/dhcp/var/lib/janus/dhcp-hosts"
+      grep -q '00:11:22:33:44:66,192.168.10.60,box' "$root/dhcp/var/lib/janus/dhcp-hosts"
+      rm -f "$root/dhcp/var/lib/janus/overrides.json.prev"
+      bash "$root/dhcp-hosts.sh"
+      grep -q '00:11:22:33:44:55,192.168.10.50,nas' "$root/dhcp/var/lib/janus/dhcp-hosts"
+      if grep -q '00:11:22:33:44:66' "$root/dhcp/var/lib/janus/dhcp-hosts"; then
+        echo "dropped override stayed in dhcp-hosts" >&2
+        exit 1
+      fi
+
+      # 5. janus-web & janus-http: truncated or mismatched cert/key pairs are regenerated.
+      for kind in web http; do
+        mkdir -p "$root/tls/$kind"
+        if [ "$kind" = web ]; then
+          bin=${webBin}
+          env_var=JANUS_WEB_JSON
+        else
+          bin=${httpBin}
+          env_var=JANUS_HTTP_JSON
+        fi
+        jq -n --arg cert "$root/tls/$kind/cert.pem" --arg key "$root/tls/$kind/key.pem" --arg paused "$root/tls/$kind/paused" \
+          '{enable:true, port:8443, zones:["lan"], cert:$cert, key:$key, paused:$paused, hostname:"router", san:["DNS:router"]}' > "$root/tls/$kind/conf.json"
+        printf 'truncated-cert' > "$root/tls/$kind/cert.pem"
+        printf 'truncated-key' > "$root/tls/$kind/key.pem"
+        env "$env_var=$root/tls/$kind/conf.json" "$bin" cert
+        test "$(stat -c %a "$root/tls/$kind/cert.pem")" = 644
+        test "$(stat -c %a "$root/tls/$kind/key.pem")" = 640
+        p1=$(openssl x509 -in "$root/tls/$kind/cert.pem" -noout -pubkey)
+        k1=$(openssl pkey -in "$root/tls/$kind/key.pem" -pubout)
+        test "$p1" = "$k1"
+        # Replace key with a fresh mismatched key; cert must regenerate a matching pair.
+        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$root/tls/$kind/key.pem" 2>/dev/null
+        env "$env_var=$root/tls/$kind/conf.json" "$bin" cert
+        p2=$(openssl x509 -in "$root/tls/$kind/cert.pem" -noout -pubkey)
+        k2=$(openssl pkey -in "$root/tls/$kind/key.pem" -pubout)
+        test "$p2" = "$k2"
+        test "$p2" != "$p1"
+      done
+
+      # 6. Storage units and HMI snapshot checks.
+      printf '%s\n' ${lib.escapeShellArg persistScript} > "$root/persist.sh"
+      grep -q 'mktemp /var/lib/janus/etc/.machine-id.' "$root/persist.sh"
+      grep -q 'sync -- "\$tmp"' "$root/persist.sh"
+      grep -q 'sync -- /var/lib/janus/etc' "$root/persist.sh"
+      printf '%s\n' ${lib.escapeShellArg seedScript} > "$root/seed.sh"
+      grep -q 'mktemp /var/lib/janus/.seed.' "$root/seed.sh"
+      grep -q 'sync -- /var/lib/janus' "$root/seed.sh"
+      grep -q 'type == "object"' ${../pkgs/janus-hmi-snapshot.sh}
       echo ok > "$out"
     '';
 }

@@ -469,6 +469,7 @@
         # Janet reads this from the environment. An assignment stays in this shell (T-0046).
         # dig is the dnsutils output. The server output has named and mdig, and no dig (T-0047).
         export JANUS_DIG=${pkgs.bind.dnsutils}/bin/dig
+        export JANUS_SYNC=${pkgs.coreutils}/bin/sync
         JANUS_FAIL_MODE=${cfg.failMode}
         ${lib.optionalString (cfg.engine == "xray") "export XRAY_LOCATION_ASSET=${xrayAssets}"}
         ${lib.optionalString (cfg.engine == "xray" && cfg.failMode == "open" && intercept) "JANUS_XRAY_NFT=/etc/janus/xray-open.nft"}
@@ -719,11 +720,17 @@ in {
         ReadWritePaths = "/var/lib/janus";
       };
       script = ''
+        set -eu
         umask 077
         mkdir -p /var/lib/janus/subscription-urls
         ${lib.concatMapStrings (name: ''
-          printf '%s\n' ${lib.escapeShellArg inlineUrls.${name}.url} > /var/lib/janus/subscription-urls/${lib.escapeShellArg name}
+          tmp=$(mktemp /var/lib/janus/subscription-urls/.tmp.XXXXXX)
+          printf '%s\n' ${lib.escapeShellArg inlineUrls.${name}.url} > "$tmp"
+          chmod 0600 "$tmp"
+          sync -- "$tmp"
+          mv -- "$tmp" /var/lib/janus/subscription-urls/${lib.escapeShellArg name}
         '') (lib.attrNames inlineUrls)}
+        sync -- /var/lib/janus/subscription-urls
       '';
     };
 

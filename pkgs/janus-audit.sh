@@ -170,13 +170,22 @@ prune_log() {
   keep=$2
   [ -s "$log" ] || return 0
   cutoff=$(($(date +%s) - keep))
-  tmp=$(mktemp)
+  dir=$(dirname "$log")
+  mkdir -p "$dir"
   touch "${log}.lock"
   {
     flock 9
+    tmp=$(mktemp "$dir/.prune.XXXXXX")
+    # Drop lines truncated by a power cut rather than letting jq abort startup.
     # shellcheck disable=SC2016
-    jq -c --argjson cut "$cutoff" 'select((.end_unix // 0) >= $cut)' "$log" > "$tmp"
-    mv "$tmp" "$log"
+    if ! jq -Rc --argjson cut "$cutoff" 'fromjson? | select(type == "object" and ((.end_unix // 0) >= $cut))' "$log" > "$tmp"; then
+      rm -f -- "$tmp"
+      exit 1
+    fi
+    chmod 0644 "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "$log"
+    sync -- "$dir"
   } 9>>"${log}.lock"
 }
 
@@ -251,12 +260,17 @@ case "$cmd" in
   start)
     require_enabled
     rm -f "$paused"
+    if [ -d "$(dirname "$paused")" ]; then
+      sync -- "$(dirname "$paused")"
+    fi
     systemctl start janus-audit.service
     ;;
   stop)
     require_enabled
     mkdir -p "$(dirname "$paused")"
     touch "$paused"
+    sync -- "$paused"
+    sync -- "$(dirname "$paused")"
     systemctl stop janus-audit.service || true
     ;;
   status)

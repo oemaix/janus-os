@@ -145,8 +145,16 @@ collect() {
       /etc/janus/bin/janus-proxy picked > "$picked" || : > "$picked"
     fi
   fi
-  JANUS_ENGINE_UP=$up JANUS_PROXIES=$tmp JANUS_PICKED=$picked render > "$out_dir/janus.prom.new"
-  mv "$out_dir/janus.prom.new" "$out_dir/janus.prom"
+  local out_tmp
+  out_tmp=$(mktemp "$out_dir/.janus.prom.XXXXXX")
+  if ! JANUS_ENGINE_UP=$up JANUS_PROXIES=$tmp JANUS_PICKED=$picked render > "$out_tmp"; then
+    rm -f -- "$out_tmp" "$tmp" "$picked"
+    return 1
+  fi
+  chmod 0644 "$out_tmp"
+  sync -- "$out_tmp"
+  mv -- "$out_tmp" "$out_dir/janus.prom"
+  sync -- "$out_dir"
   rm -f "$tmp" "$picked"
 }
 

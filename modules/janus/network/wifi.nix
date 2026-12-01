@@ -558,15 +558,21 @@ in {
             before = map (n: "janus-hostapd-${n}.service") apNames;
             serviceConfig.Type = "oneshot";
             script = ''
+              set -eu
               umask 077
               mkdir -p /var/lib/janus/wifi
               ${lib.concatMapStrings (name: let
                 ap = cfg.wifi.${name};
               in
                 lib.optionalString (ap.passphrase != null) ''
-                  printf '%s\n' ${lib.escapeShellArg ap.passphrase} > /var/lib/janus/wifi/${lib.escapeShellArg name}.passphrase
+                  tmp=$(mktemp /var/lib/janus/wifi/.tmp.XXXXXX)
+                  printf '%s\n' ${lib.escapeShellArg ap.passphrase} > "$tmp"
+                  chmod 0600 "$tmp"
+                  sync -- "$tmp"
+                  mv -- "$tmp" /var/lib/janus/wifi/${lib.escapeShellArg name}.passphrase
                 '')
               apNames}
+              sync -- /var/lib/janus/wifi
             '';
           };
         };

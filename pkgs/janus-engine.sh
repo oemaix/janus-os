@@ -27,6 +27,79 @@ ensure_dirs() {
   mkdir -p /var/lib/janus/engine /var/lib/janus/geodata /var/lib/janus/subscriptions /var/lib/janus/secrets
 }
 
+# Write temp beside destination, set owner/mode, fsync file, rename, fsync dir (*05 §5).
+atomic_install() {
+  local src=$1 dest=$2 mode=$3 group=${4:-}
+  local dir tmp
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.tmp.XXXXXX")
+  if ! cp -- "$src" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if [ -n "$group" ]; then
+    chgrp "$group" "$tmp"
+  fi
+  chmod "$mode" "$tmp"
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
+atomic_write() {
+  local dest=$1 mode=$2 text=$3 group=${4:-}
+  local dir tmp
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.tmp.XXXXXX")
+  if ! printf '%s\n' "$text" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if [ -n "$group" ]; then
+    chgrp "$group" "$tmp"
+  fi
+  chmod "$mode" "$tmp"
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- "$dir"
+}
+
+install_cfg() {
+  local src=$1 dest=$2
+  if grep -q '^janus-engine:' /etc/group 2>/dev/null; then
+    atomic_install "$src" "$dest" 0640 janus-engine
+  else
+    atomic_install "$src" "$dest" 0600
+  fi
+}
+
+# sing-box opens /var/lib/janus/engine/cache.db as a bbolt database.
+# Both meta pages carry little-endian magic 0xED0CDAED at offset 16.
+# Drop a truncated or zeroed file so the engine recreates it cleanly.
+check_cache_db() {
+  [ "${JANUS_ENGINE:-}" = xray ] && return 0
+  local db=/var/lib/janus/engine/cache.db
+  [ -f "$db" ] || return 0
+  local size magic0 psize magic1
+  size=$(wc -c < "$db" | tr -d '[:space:]')
+  magic0=$(od -An -tx1 -j 16 -N 4 "$db" 2>/dev/null | tr -d '[:space:]' || true)
+  psize=$(od -An -tu4 -j 24 -N 4 "$db" 2>/dev/null | tr -d '[:space:]' || true)
+  magic1=""
+  case "$psize" in
+    '' | *[!0-9]*) psize=0 ;;
+  esac
+  if [ "$psize" -ge 4096 ] && [ "$size" -ge $((psize * 2)) ]; then
+    magic1=$(od -An -tx1 -j $((psize + 16)) -N 4 "$db" 2>/dev/null | tr -d '[:space:]' || true)
+  fi
+  if [ "$magic0" != "edda0ced" ] || [ "$magic1" != "edda0ced" ]; then
+    echo "janus: engine cache ${db} is corrupt; removing it" >&2
+    rm -f -- "$db"
+    sync -- "$(dirname "$db")"
+  fi
+}
+
 tproxy_route() {
   ip rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
   ip -6 rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
@@ -167,6 +240,17 @@ merge_nodes() {
       name=${file##*/}
       name=${name%.json}
       if jq -e --arg name "$name" 'has($name)' "$meta" >/dev/null; then
+        if ! jq -e 'type == "array"' "$file" >/dev/null 2>&1; then
+          if [ -f "${file}.prev" ] && jq -e 'type == "array"' "${file}.prev" >/dev/null 2>&1; then
+            echo "janus: subscription ${name} cache is corrupt; restoring previous cache" >&2
+            atomic_install "${file}.prev" "$file" 0600
+          else
+            echo "janus: subscription ${name} cache is corrupt; dropping it" >&2
+            rm -f -- "$file"
+            sync -- "$(dirname "$file")"
+            continue
+          fi
+        fi
         cp "$file" "$picked/$count.json"
         count=$((count + 1))
       fi
@@ -427,6 +511,7 @@ prune_label_state() {
 render_config() {
   hold_engine_lock
   ensure_dirs
+  check_cache_db
   nodes=$(merge_nodes)
   prune_label_state "$nodes"
   work=$(mktemp)
@@ -448,17 +533,11 @@ render_config() {
   else
     sing-box check -c "$out"
   fi
-  if [ -f "$cfg" ]; then
-    cp -a "$cfg" "${cfg}.prev"
+  if [ -f "$cfg" ] && jq -c . "$cfg" >/dev/null 2>&1; then
+    install_cfg "$cfg" "${cfg}.prev"
   fi
-  mv "$out" "$cfg"
-  if grep -q '^janus-engine:' /etc/group 2>/dev/null; then
-    chgrp janus-engine "$cfg"
-    chmod 0640 "$cfg"
-  else
-    chmod 0600 "$cfg"
-  fi
-  rm -f "$nodes" "$work" "$selected"
+  install_cfg "$out" "$cfg"
+  rm -f "$out" "$nodes" "$work" "$selected"
 }
 
 # A function called from `if` ignores set -e, and so does a subshell it starts.
@@ -487,25 +566,42 @@ geo_url() {
   printf '%s/%s.srs\n' "$(geo_base "$tag")" "$tag"
 }
 
+geodata_valid() {
+  local file=$1
+  [ -s "$file" ] || return 1
+  if [ "${JANUS_ENGINE:-}" != xray ] && command -v sing-box >/dev/null 2>&1; then
+    sing-box rule-set decompile "$file" -o /dev/null >/dev/null 2>&1 || return 1
+  fi
+  return 0
+}
+
 download_tag() {
   tag=$1
   dest="/var/lib/janus/geodata/${tag}.srs"
   url=$(geo_url "$tag")
-  curl_args=(-fsSL --retry 2 --max-time 60 -o "${dest}.partial")
+  mkdir -p /var/lib/janus/geodata
+  tmp=$(mktemp "/var/lib/janus/geodata/.${tag}.XXXXXX")
+  curl_args=(-fsSL --retry 2 --max-time 60 -o "$tmp")
   if [ -d /sys/class/net/tun0 ]; then
     curl_args+=(--socks5-hostname 127.0.0.1:2080)
   fi
   if ! curl "${curl_args[@]}" -- "$url"; then
-    rm -f "${dest}.partial"
+    rm -f -- "$tmp"
     echo "janus: geo download failed for ${tag}" >&2
     return 1
   fi
-  if [ ! -s "${dest}.partial" ]; then
-    rm -f "${dest}.partial"
-    echo "janus: geo file for ${tag} was empty" >&2
+  if ! geodata_valid "$tmp"; then
+    rm -f -- "$tmp"
+    echo "janus: geo file for ${tag} was empty or invalid" >&2
     return 1
   fi
-  mv "${dest}.partial" "$dest"
+  if geodata_valid "$dest"; then
+    atomic_install "$dest" "${dest}.prev" 0644
+  fi
+  chmod 0644 "$tmp"
+  sync -- "$tmp"
+  mv -- "$tmp" "$dest"
+  sync -- /var/lib/janus/geodata
 }
 
 geodata_missing() {
@@ -513,11 +609,15 @@ geodata_missing() {
   fail=0
   while IFS= read -r tag; do
     [ -n "$tag" ] || continue
-    if [ -s "/var/lib/janus/geodata/${tag}.srs" ]; then
+    dest="/var/lib/janus/geodata/${tag}.srs"
+    if geodata_valid "$dest"; then
       continue
     fi
+    if [ -e "$dest" ]; then
+      echo "janus: geo file ${dest} is corrupt; replacing it" >&2
+    fi
     if [ -s "/etc/janus/geodata/${tag}.srs" ]; then
-      cp -a "/etc/janus/geodata/${tag}.srs" "/var/lib/janus/geodata/${tag}.srs"
+      atomic_install "/etc/janus/geodata/${tag}.srs" "$dest" 0644
       continue
     fi
     download_tag "$tag" || fail=1
@@ -525,27 +625,54 @@ geodata_missing() {
   [ "$fail" = 0 ]
 }
 
+restore_geodata() {
+  local tag dest
+  for tag in "$@"; do
+    dest="/var/lib/janus/geodata/${tag}.srs"
+    if [ -f "${dest}.prev" ]; then
+      atomic_install "${dest}.prev" "$dest" 0644
+    fi
+  done
+}
+
 geodata_refresh() {
   ensure_dirs
   fail=0
+  updated=()
   while IFS= read -r tag; do
     [ -n "$tag" ] || continue
-    download_tag "$tag" || fail=1
+    if download_tag "$tag"; then
+      updated+=("$tag")
+    else
+      fail=1
+    fi
   done < <(jq -r '.[]' "$tags")
   if [ "$fail" != 0 ]; then
-    printf '%s\n' "geo refresh failed" > /var/lib/janus/geodata/refresh.error
+    if [ "${#updated[@]}" -gt 0 ]; then
+      restore_geodata "${updated[@]}"
+    fi
+    atomic_write /var/lib/janus/geodata/refresh.error 0644 "geo refresh failed"
     die "geo refresh failed"
   fi
   if ! render_or_fail; then
-    printf '%s\n' "render after geo refresh failed" > /var/lib/janus/geodata/refresh.error
+    if [ "${#updated[@]}" -gt 0 ]; then
+      restore_geodata "${updated[@]}"
+    fi
+    atomic_write /var/lib/janus/geodata/refresh.error 0644 "render after geo refresh failed"
     die "render after geo refresh failed"
   fi
   if ! systemctl restart janus-engine.service; then
-    printf '%s\n' "engine did not reload after geo refresh" > /var/lib/janus/geodata/refresh.error
+    if [ "${#updated[@]}" -gt 0 ]; then
+      restore_geodata "${updated[@]}"
+      render_or_fail || true
+    fi
+    systemctl restart janus-engine.service || true
+    atomic_write /var/lib/janus/geodata/refresh.error 0644 "engine did not reload after geo refresh"
     die "engine did not reload after geo refresh"
   fi
-  date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/janus/geodata/refresh.stamp
+  atomic_write /var/lib/janus/geodata/refresh.stamp 0644 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   rm -f /var/lib/janus/geodata/refresh.error
+  sync -- /var/lib/janus/geodata
 }
 
 subscription_url() {
@@ -557,7 +684,11 @@ subscription_url() {
   secrets_run=${JANUS_SECRETS_RUN:-/run/secrets}
   saved_dir=${JANUS_SUBSCRIPTION_URLS:-/var/lib/janus/subscription-urls}
   if [ -f "$overrides" ]; then
-    url=$(jq -r --arg k "$key" '.[$k] // empty' "$overrides")
+    if jq -e 'type == "object"' "$overrides" >/dev/null 2>&1; then
+      url=$(jq -r --arg k "$key" '.[$k] // empty' "$overrides")
+    else
+      echo "janus: overrides file ${overrides} is corrupt; ignoring" >&2
+    fi
   fi
   if [ -z "$url" ]; then
     secret=$(jq -r --arg n "$name" '.[$n].urlSecret // empty' "$meta")
@@ -578,8 +709,7 @@ subscription_url() {
 }
 
 fail_sub() {
-  mkdir -p /var/lib/janus/subscriptions
-  printf '%s\n' "$*" > "/var/lib/janus/subscriptions/${name}.error"
+  atomic_write "/var/lib/janus/subscriptions/${name}.error" 0600 "$*"
   die "$*"
 }
 
@@ -628,33 +758,33 @@ refresh_one() {
     fail_sub "${name} returned ${count} nodes, minimum is ${min}"
   fi
   dest="/var/lib/janus/subscriptions/${name}.json"
-  if [ -f "$dest" ]; then
-    cp -a "$dest" "${dest}.prev"
+  if [ -f "$dest" ] && jq -e 'type == "array"' "$dest" >/dev/null 2>&1; then
+    atomic_install "$dest" "${dest}.prev" 0600
   fi
-  mv "$nodes" "$dest"
-  chmod 0600 "$dest"
-  rm -f "$raw"
+  atomic_install "$nodes" "$dest" 0600
+  rm -f "$nodes" "$raw"
   if ! render_or_fail; then
     if [ -f "${dest}.prev" ]; then
-      mv "${dest}.prev" "$dest"
+      atomic_install "${dest}.prev" "$dest" 0600
     fi
     if [ -f "${cfg}.prev" ]; then
-      mv "${cfg}.prev" "$cfg"
+      install_cfg "${cfg}.prev" "$cfg"
     fi
     fail_sub "render after refreshing ${name} failed"
   fi
   if ! systemctl restart janus-engine.service; then
     if [ -f "${dest}.prev" ]; then
-      mv "${dest}.prev" "$dest"
+      atomic_install "${dest}.prev" "$dest" 0600
     fi
     if [ -f "${cfg}.prev" ]; then
-      mv "${cfg}.prev" "$cfg"
+      install_cfg "${cfg}.prev" "$cfg"
     fi
     systemctl restart janus-engine.service || true
     fail_sub "engine did not reload ${name}"
   fi
-  date -u +%Y-%m-%dT%H:%M:%SZ > "/var/lib/janus/subscriptions/${name}.stamp"
+  atomic_write "/var/lib/janus/subscriptions/${name}.stamp" 0600 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   rm -f "/var/lib/janus/subscriptions/${name}.error"
+  sync -- /var/lib/janus/subscriptions
 }
 
 resolve_name() {
@@ -672,7 +802,10 @@ show_nodes() {
   picked=$(mktemp)
   picked_nodes "$picked"
   src=$labels
-  if [ ! -f "$src" ]; then
+  if [ ! -f "$src" ] || ! jq -e 'type == "object"' "$src" >/dev/null 2>&1; then
+    if [ -f "$labels" ]; then
+      echo "janus: node labels file ${labels} is corrupt; ignoring" >&2
+    fi
     src=$(mktemp)
     echo '{}' > "$src"
   fi
