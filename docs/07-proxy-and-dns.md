@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-01 |
+| Last updated | 2026-12-03 |
 
 ## 1. Scope
 
@@ -217,8 +217,10 @@ not set `proxy.rules` inherits that empty list.
 Terminology (Glossary): the three modes are `bypass`, `rule-based`, and
 `proxy-all`. A rule target may still be `direct`, meaning that one flow
 leaves by the WAN. `proxy-all`
-always has an exception list (private ranges, IPTV, the subscription hosts
-themselves when `via = "direct"`).
+always has an exception list (private ranges, the geosite tag `iptv`, the
+subscription hosts themselves when `via = "direct"`). That tag is a name
+in a geosite list. It is not a service bridge and not role `iptv`
+(*06* §3.1).
 
 ## 6. Interception
 

@@ -157,8 +157,19 @@
     lan = {device = "eth1";};
   };
 
-  # WAN VLAN and IPTV are specified but not part of 1.0. See docs/06 §3.
-  # janus.network.vlans.iptv = { port = "wan"; id = 85; };
+  # After 1.0 (docs/06 §3, UC-02). A service bridge is L2. Carrier IPTV is
+  # the case. The same bridge can carry another single-tagged service.
+  # The ids and the priority are the operator's. They are not a preset.
+  # An untagged port leaves every LAN. This example has one LAN port, so
+  # the commented port stays tagged and remains in home.
+  # janus.network.serviceBridges.extra = {
+  #   wan = "wan";
+  #   vlans = [
+  #     { id = 100; priority = 0; egress = true; }
+  #     { id = 200; }
+  #   ];
+  #   ports = [ { port = "lan"; mode = "tagged"; } ];
+  # };
 
   ############################################################################
   # WAN
@@ -187,12 +198,14 @@
     #   ];
     # };
 
-    # After 1.0: IPTV on a WAN VLAN, no default route.
+    # After 1.0. The router joins a service VLAN. No default route.
+    # Option 60 is text, or vendorClassHex when the value is raw octets.
+    # This VLAN is not also a serviceBridges member.
     # iptv = {
-    #   uplink = "iptv";
-    #   mode   = "dhcp";
+    #   uplink = "wan.100";
+    #   mode   = "dhcp"; # or pppoe
     #   role   = "iptv";
-    #   dhcp.vendorClass = "IPTV_RG";
+    #   dhcp.vendorClass = "example";
     # };
 
     /*
@@ -272,7 +285,7 @@
     */
   };
 
-  # After 1.0, with the iptv WAN above.
+  # After 1.0, with the iptv WAN above. The service bridge snoops on its own.
   # janus.network.igmpProxy = { enable = true; upstream = "iptv"; downstream = [ "home" ]; };
 
   ############################################################################

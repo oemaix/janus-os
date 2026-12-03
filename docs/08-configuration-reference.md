@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-03 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -272,7 +272,9 @@ checked again before reformat (D-0049).
 
 ### 4.2 `vlans.<name>`
 
-`port` (str), `id` (1–4094).
+`port` (str), `id` (1–4094), `priority` (int, 0–7, default 0). `priority`
+is the 802.1p value on tags this netdev transmits (*06* §3). A VLAN on a
+WAN port is after 1.0.
 
 ### 4.3 `wans.<name>`
 
@@ -288,7 +290,14 @@ after 1.0. The other modes are `dhcp`, `static`, `pppoe`, and `wwan`.
 `pppoe` takes one of `password`, `passwordFile`, or `passwordSecret` (*06* §4).
 Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
-(role == "backup" || >1 default WANs)`.
+(role == "backup" || >1 default WANs)`. Role `iptv` is `dhcp`, `pppoe`, or
+`static`, installs no default route, leaves `ipv6.mode` at `disabled`,
+does not enable the health check, and masquerades only when `nat` is true
+(`nat` defaults to false). `dhcp.vendorClass` and `dhcp.vendorClassHex`
+are option 60, text or raw octets, and at most one is set.
+`dhcp.clientId` and `dhcp.clientIdHex` are option 61 the same way.
+`dhcp.rawOptions` is `{ code, hex }`, the same hex form as a LAN (*06* §6,
+§10). These raw fields are after 1.0 (FR-NET-022).
 
 ### 4.4 `lans.<name>`
 
@@ -301,13 +310,28 @@ meet through bridge-port hairpin (D-0076). That flag is not `nat.hairpin`.
 `proxy.mode`, `proxy.rules`, `proxy.defaultTarget`, and `proxy.exceptions`
 inherit `janus.proxy` when unset (*07* §5, D-0042). `dns` inherits
 `janus.dns`. `dns.recursive` defaults to `true`.
+`dhcp.rawOptions` defaults to empty. Each entry is `code` (1–254) and
+`hex` (even-length hexadecimal, no separators). The server adds those
+options to offers and acknowledgements. After 1.0 (FR-NET-022, *06* §6).
 
-### 4.5 `wifi.<name>`, `wifiCountry`, `igmpProxy`
+### 4.5 `serviceBridges.<name>`
+
+After 1.0 (*06* §3.1, D-0078, FR-NET-021). `wan` is an Ethernet port.
+`wanUntagged` defaults to false. False requires `vlans`, and exactly one
+entry is `egress` when the list is longer than one. A single entry
+defaults `egress` to true. `id` is 1–4094. `priority` is 0–7 and applies
+to the egress tag. `ports` entries are `port` and `mode` (`untagged`
+default, or `tagged`). An untagged port is not a LAN member. A tagged
+port may be. The bridge has no address. It is not `igmpProxy`.
+
+### 4.6 `wifi.<name>`, `wifiCountry`, `igmpProxy`
 
 See *06* §10–11. An access point and a `mode = "wifi"` WAN are the two
 roles. One peripheral takes one of them. `wifiCountry` is one ISO alpha-2
 code for every access point. Unset, `cn` is `CN`, `ru` is `RU`, and `ir`
-is `IR` (D-0054).
+is `IR` (D-0054). `igmpProxy.enable` defaults to false. `upstream` is a
+WAN of role `iptv`. `downstream` names LANs. IGMPv2. After 1.0. A service
+bridge does not use this proxy (§4.5).
 
 ## 5. `janus.firewall`
 
@@ -329,7 +353,7 @@ on every interface outside `zones`. Defaults implement FR-FW-002.
 | `nodes.<name>` | submodule | | Manual nodes; protocol-specific submodules `vless`, `trojan`, `shadowsocks`, `hysteria2`, `tuic`. `labels.<key>` sets a manual value. |
 | `labels.<key>` | submodule | | One declaration per key: `type`, labeling `rules`, and for `enum` a `values` list. *07* §11 |
 | `rules` | list | `[]` | Inherited by a LAN that does not set `proxy.rules`. A set LAN list replaces this one. Match fields: `domains`, `domainSuffix`, `geosite`, `geoip`, `ipCidr`, `port`, `protocol`, `sourceLan`, `sourceIp`. A rule sets exactly one of `target` (`direct` or `block`), `labels` (one selector), and `failover`. *07* §5 and §11, *21*. Empty until written. The example has the `cn`, `ru`, and `ir` lists. |
-| `exceptions` | list | private, iptv | `proxy-all` exceptions. A LAN inherits this list. |
+| `exceptions` | list | private, iptv | `proxy-all` exceptions. Each entry is a geosite tag. `iptv` is that tag, not a service bridge and not role `iptv` (*06* §3.1). A LAN inherits this list. |
 | `egressWan` | str/null | `null` | Pin engine egress to a WAN |
 | `blockQuic` | bool | `false`; `true` when `janus.system.region` is `ru` | *21* |
 | `geodata.refresh` | duration | `"weekly"` | `Nh`, `Nm`, `weekly`, `daily`, `hourly`, or a five-field cron. Day-of-week may be a list such as `2,4,6` (D-0044). |
@@ -534,6 +558,7 @@ export`. `janus-build fleet pull` writes leases into
 ## 12. Validation rules (assertions) — non-exhaustive
 
 * Every `uplink`/`members` entry resolves to a port, VLAN or peripheral.
+* A service bridge `wan` is an Ethernet port. `wanUntagged` is paired with an empty or non-empty `vlans` list as *06* §3.1 says. A longer `vlans` list has one `egress`. An untagged port is not also a LAN member. A VLAN id on a port is not both a WAN uplink and a service-bridge member. Role `iptv` is `dhcp`, `pppoe`, or `static`. `vendorClass` and `vendorClassHex` are not both set, and the same for `clientId` and `clientIdHex`. A raw DHCP code that the client or the LAN server already owns fails. `igmpProxy.upstream` is a WAN of role `iptv`, and that VLAN is not a service-bridge member. These checks apply when the options are implemented (after 1.0).
 * No two LANs overlap in IPv4 subnet; no LAN overlaps a WAN static subnet.
 * Exactly one `role = "default"` WAN with the lowest metric, or explicit
   metrics for all defaults.

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-10-28 |
+| Last updated | 2026-12-03 |
 
 This document is the preset that makes one Janus router practical in
 mainland China, Russia, or Iran. The module is `modules/janus/region.nix`.
@@ -212,8 +212,10 @@ The example writes the `cn` list and comments out `ru` and `ir`.
 
 Kirill and Niloofar use the same household flow as Mei: one subscription,
 split DNS, fail-closed, IPv6 not leaking, and a build host that can fetch.
-UC-02 (carrier IPTV on a second VLAN) stays the China case. It is not a
-Russia or Iran requirement.
+UC-02 (a second service on the WAN port, written for carrier IPTV) is
+configuration the operator writes. The preset does not fill VLAN ids,
+priorities, or DHCP options for China, Russia, or Iran. It is not a
+region value.
 
 What remains different is small, and it is not another subsystem.
 

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-22 |
+| Last updated | 2026-12-03 |
 
 This file is the implementation plan, the progress of the code, and the
 notes for work that is specified but not started. Choices are *18*.
@@ -72,7 +72,7 @@ power-cut. Tier 3 ships the profile. The Future list stays after 1.0.
 
 ### Future
 
-* WAN VLAN, the `iptv` role, and IGMP proxy (*06*, FR-NET-003, FR-NET-020).
+* Service bridge, WAN VLAN, role `iptv`, raw DHCP options, and IGMPv2 (*06* §3, §4, §10, D-0078, FR-NET-020, FR-NET-021, FR-NET-022). One 802.1Q tag and an 802.1p priority. The bridge has no address. One egress tag when several ids share an untagged port. A tagged port may stay in a LAN. Role `iptv` installs no default route. No carrier id is built in. Carrier IPTV is UC-02. The same bridge can carry another single-tagged service. Not in a 1.0 image (D-0017).
 * Optional local configuration wizard, a front end for the build-host commands in *16*. No hosted build service.
 * A check that a destination refuses the exit because the address is in Iran, China, or Russia, for example Gemini. A country guessed from the node name, and a connect check (ping, TCP, or a handshake), do not show that refusal.
 * The maintenance page (*20*) is in the image. The retro console in *20* §7 is the design: no radius, no shadow, no gradient. The column is centered, fields are framed, and a short list is a choice of segments. Later work keeps that console. `janus --json status` is still the flat counter object, so the rich status rows appear when that payload has them.

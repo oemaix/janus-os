@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-03 |
 
 Terms are listed alphabetically. Where an informal word is easy to confuse
 with the canonical one, the informal word is marked *avoid*.
@@ -109,6 +109,15 @@ current group a label. *Avoid:* "symbol", "keyword".
 NAT source, firewall zone). Janus supports multiple LANs, each with its own
 bridge, subnet and policy.
 
+**Service bridge** — An L2 bridge from one Ethernet WAN port to selected
+ports. It has no address, no DHCP server, and no NAT. The WAN side is
+untagged or a list of 802.1Q ids with one egress id and an 802.1p
+priority. An untagged port leaves every LAN. A tagged port may stay in a
+LAN. IGMPv2 snooping is on. Carrier IPTV is the use (UC-02). The same
+bridge can carry another single-tagged service. It is not a WAN of role
+`iptv`, and it is not the proxy exception tag `iptv`. After 1.0
+(*06* §3.1, D-0078).
+
 **Maintenance action** — A runtime operation that does not change
 configuration or hot overrides: refresh proxy subscriptions, refresh Geo
 data, select a proxy node temporarily, restart a WAN, run a DNS self-test.
@@ -181,12 +190,14 @@ boot. The list is *22*. The number is `T-nnnn` and is not reused.
 *Avoid:* treating the row as a second copy of the decision it cites.
 
 **Uplink** — A physical or logical link that carries traffic to the
-Internet: an Ethernet port, a PPPoE session, a WWAN dongle. One WAN
-definition binds to one uplink.
+Internet: an Ethernet port, a VLAN of that port, a PPPoE session, a WWAN
+dongle. One WAN definition binds to one uplink. A service bridge binds to
+the port, not to a WAN.
 
 **WAN** — An upstream connection definition: uplink, addressing mode
-(`static`, `dhcp`, `pppoe`, `wwan`), routing role (`default`, `iptv`,
-`backup`). Janus supports multiple WANs simultaneously.
+(`static`, `dhcp`, `pppoe`, `wwan`, `wifi`), routing role (`default`,
+`iptv`, `backup`, `custom`). Role `iptv` installs no default route. Janus
+supports multiple WANs simultaneously. A service bridge is not a WAN.
 
 **WWAN** — Wireless wide area network uplink via a 4G/5G Peripheral. A WWAN
 peripheral may present itself as an Ethernet NIC (ECM/RNDIS/NCM mode) or as a

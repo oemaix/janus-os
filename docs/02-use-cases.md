@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-14 |
+| Last updated | 2026-12-03 |
 
 ## 1. Personas
 
@@ -40,17 +40,35 @@ requirements it drives (see *03 — Requirements*).
   5. SSH into the router at the configured LAN address with the private key.
 * **Drives:** FR-CFG-*, FR-BLD-*, FR-ACC-001
 
-### UC-02 PPPoE data + DHCP IPTV on one uplink
+### UC-02 A second service on the WAN port
 
-* **Actor:** Mei
-* **Release:** after 1.0 (WAN VLAN, `iptv` role, IGMP)
-* **Precondition:** Carrier delivers Internet via PPPoE on untagged/VLAN X
-  and IPTV via DHCP with vendor-class option on VLAN Y.
-* **Flow:** Two WAN definitions on the same physical port with different
-  VLAN tags; IPTV WAN is marked `role = "iptv"` and bound to a LAN or a set of
-  LAN ports; IGMP proxy enabled between them; default route stays on PPPoE.
-  The VLAN model is general; IPTV is one use of it, not a separate feature.
-* **Drives:** FR-NET-005, FR-NET-020
+* **Actor:** Mei. Any operator can write the same configuration. Carrier
+  IPTV is the case this flow is for: the television box keeps working
+  beside the household tunnel.
+* **Release:** after 1.0 (D-0017, D-0078)
+* **Precondition:** One Ethernet WAN port carries the Internet service and
+  one other service. The other service is a set of 802.1Q tags, or it is
+  untagged. The ids, the 802.1p priority, and any DHCP bytes are part of
+  the configuration.
+* **Flow:**
+  1. Internet stays an ordinary WAN, PPPoE or another mode in §4 of *06*,
+     on its own tag or untagged. Its default route stays that WAN.
+  2. The television box, or another device that has to be present on the
+     second service, is a service bridge (*06* §3.1). An untagged port
+     leaves the LAN and sees one network. Several WAN tags may feed that
+     port. Frames from the port leave on the single egress tag. A tagged
+     port stays in the LAN, and the LAN DHCP server may attach raw
+     options, including option 125. IGMPv2 snooping is on. The bridge has
+     no address and no NAT.
+  3. When the router itself joins the service, a second WAN on a different
+     VLAN uses `role = "iptv"` and `mode` `dhcp` or `pppoe`. Option 60 may
+     be raw octets. That WAN installs no default route. `igmpProxy` runs
+     from it to selected LANs. A VLAN id is a bridge member or this WAN,
+     not both.
+* The bridge is not an IPTV protocol. A voice handoff, a second subscriber
+  network, or a lab VLAN uses the same options. The region preset does
+  not fill the ids (*21* §6).
+* **Drives:** FR-NET-004, FR-NET-005, FR-NET-020, FR-NET-021, FR-NET-022
 
 ### UC-03 Multiple LANs with different trust levels
 
