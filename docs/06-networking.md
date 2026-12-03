@@ -53,10 +53,9 @@ is expected (WAN uplink, LAN member). The model is general. Carrier IPTV
 is one use (UC-02). The same objects can carry any other single-tagged
 service the operator places on an Ethernet port.
 
-1.0 implements VLAN netdevs on LAN ports. A VLAN on a WAN, a service
-bridge, role `iptv`, raw DHCP options, and IGMP stay in this document and
-are not part of the 1.0 implementation (D-0017, D-0078, FR-NET-005,
-FR-NET-020, FR-NET-021, FR-NET-022).
+These objects lower into networkd. A service bridge is §3.1. Role
+`iptv`, raw DHCP options, and IGMPv2 are §4 and §10. No carrier VLAN
+id, priority, or DHCP value is built in (D-0078).
 
 ### 3.1 Service bridge
 
@@ -119,12 +118,19 @@ for the other. The LAN DHCP server can attach the raw options that plane
 needs (§6).
 
 A VLAN id on a port is a WAN uplink or a member of a service bridge on
-that port. It is not both. Evaluation fails on the overlap.
+that port. It is not both. Evaluation fails on the overlap. An untagged
+WAN on that same port is not a member id. The service bridge does not
+take those frames. The physical port is the bridge member, and the
+untagged WAN is the interface `natv-<port>`, which egresses untagged
+(T-0072). `wanUntagged` together with an untagged WAN on that port
+fails evaluation: both would own the untagged frames.
 
 IGMP snooping is on. The version is IGMPv2. The WAN member is the
 multicast router port, so reports are sent upstream and a group is
 forwarded only to members that asked. Snooping without that router port
-drops the reports (T-0069). MLD snooping is not part of this bridge.
+drops the reports (T-0069). The kernel cannot turn MLD snooping off while
+IGMPv2 snooping stays on, so IPv6 multicast on this bridge is still
+snooped (D-0081, T-0075).
 
 The bridge is the path for a device that has to be present on the service:
 a carrier television box is the case in UC-02. The same bridge is how an
@@ -163,18 +169,22 @@ Semantics:
   becomes active when health checks of all lower-metric defaults fail.
   An unset metric is 100 plus the WAN index, or 1100 plus the index for
   a backup, so a backup stays above every default (D-0036).
-  **`iptv`** installs no default route, from DHCPv4, from PPPoE, or from an
-  IPv6 router advertisement. `ipv6.mode` defaults to `disabled` on this
-  role. A health check does not promote it. `mode` is `dhcp`, `pppoe`, or
-  `static`. `wwan` and `wifi` fail evaluation. The WAN is masqueraded only
-  when `nat` is true, and `nat` defaults to false. `igmpProxy` may name it
-  as upstream (§10). This role is how the router itself joins a service
-  subnet. A device that must sit on the service uses a service bridge
-  (§3.1). Carrier IPTV uses either form, and a line can use both on
-  different VLAN ids. **`custom`** installs only what `routes` says
-  (policy routing table per WAN for advanced users).
+  **`iptv`** installs no default route in the main table, from DHCPv4,
+  from PPPoE, or from an IPv6 router advertisement. Classless DHCP routes
+  are installed. The gateway is installed only in this WAN's routing table.
+  `rp_filter` is off on the interface, so a multicast source that is not
+  on-link is accepted (D-0079, T-0074). `ipv6.mode` defaults to `disabled`
+  on this role. A health check does not promote it. `mode` is `dhcp`,
+  `pppoe`, or `static`. `wwan` and `wifi` fail evaluation. The WAN is
+  masqueraded only when `nat` is true, and `nat` defaults to false.
+  `igmpProxy` may name it as upstream (§10). This role is how the router
+  itself joins a service subnet. A device that must sit on the service
+  uses a service bridge (§3.1). Carrier IPTV uses either form, and a line
+  can use both on different VLAN ids. **`custom`** installs only what
+  `routes` says (policy routing table per WAN for advanced users).
 * Every WAN gets its own routing table (`table = 100 + n`) with a rule
   `from <wan-address> lookup <table>` so replies leave the way they came.
+  The table holds that WAN's gateway even when the main table does not.
 * PPPoE runs as `pppd` in a hardened systemd unit; interface name is
   `ppp-<name>`. IPv6CP + DHCPv6-PD on the ppp interface is the `passthrough`
   IPv6 mode.
@@ -364,11 +374,16 @@ On a WAN of role `iptv`, the DHCP client sends the configured options.
 `vendorClass` is option 60 as text. `vendorClassHex` is option 60 as raw
 octets, the same `hex` form as §6. At most one of that pair is set.
 `clientId` and `clientIdHex` are option 61. At most one of that pair is
-set. An unset pair leaves the option to the client. `hostname` is option
-12. `rawOptions` adds further options, including option 125, and fails
-evaluation for a code that `vendorClass`, `clientId`, `hostname`, or the
-DHCP client already owns (53, 54, 50, 51, 52). `requestOptions` is
-unchanged. `macAddress`, when set, is the MAC the DHCP client uses.
+set. networkd always sends its own client identifier, so a set value is
+sent by udhcpc and is the only option 61. The text is hex-encoded on the
+command line, so a colon stays inside the option (D-0080, T-0076). The
+mode is `dhcp`, `wwan`, or `wifi`. `requestOptions` are option numbers
+when a client id is set. An unset pair leaves option 61 to networkd.
+`hostname` is option 12. `rawOptions` adds further options, including
+option 125, and fails evaluation for a code that `vendorClass`,
+`clientId`, `hostname`, or the DHCP client already owns (53, 54, 50, 51,
+52). `requestOptions` is otherwise unchanged. `macAddress`, when set, is
+the MAC the DHCP client uses.
 
 ## 11. Wi-Fi
 

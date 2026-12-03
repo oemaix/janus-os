@@ -222,6 +222,488 @@ in {
       test ${lib.escapeShellArg (lib.concatStringsSep " " os.config.systemd.network.networks."20-port-lan".networkConfig.VLAN)} = lan.20
       echo ok > "$out"
     '';
+  eval-service-bridge = let
+    os = mk [
+      base
+      {
+        janus.network.ports.lan2 = {device = "eth2";};
+        janus.network.vlans.inet = {
+          port = "wan";
+          id = 41;
+        };
+        janus.network.vlans.iptv = {
+          port = "wan";
+          id = 43;
+          priority = 5;
+        };
+        janus.network.wans.main = {
+          uplink = "wan.41";
+          mode = "dhcp";
+        };
+        janus.network.wans.iptv = {
+          uplink = "wan.43";
+          mode = "dhcp";
+          role = "iptv";
+          dhcp.vendorClassHex = "0102";
+          dhcp.rawOptions = [
+            {
+              code = 125;
+              hex = "aabb";
+            }
+          ];
+        };
+        janus.network.serviceBridges.tv = {
+          wan = "wan";
+          vlans = [
+            {
+              id = 85;
+              priority = 4;
+              egress = true;
+            }
+            {id = 51;}
+          ];
+          ports = [
+            {port = "lan2";}
+            {
+              port = "lan";
+              mode = "tagged";
+            }
+          ];
+        };
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+          dhcp.rawOptions = [
+            {
+              code = 125;
+              hex = "0a0b";
+            }
+          ];
+        };
+        janus.network.igmpProxy = {
+          enable = true;
+          upstream = "iptv";
+          downstream = ["lan"];
+        };
+      }
+    ];
+    nets = os.config.systemd.network.networks;
+    devs = os.config.systemd.network.netdevs;
+    br = devs."25-svc-br-wan".bridgeConfig;
+    wanPort = nets."25-svc-port-wan";
+    wanVlan = builtins.head wanPort.bridgeVLANs;
+    lan2 = nets."26-svc-u-lan2";
+    lan2Vlan = builtins.head lan2.bridgeVLANs;
+    tap = nets."27-svc-tap-lan";
+    tapVlan = builtins.head tap.bridgeVLANs;
+    iptv = nets."40-wan-iptv".dhcpV4Config;
+    send = lib.concatStringsSep " " iptv.SendOption;
+    rules = os.config.networking.nftables.tables.janus.content;
+    opts = lib.concatStringsSep "\n" os.config.services.dnsmasq.settings.dhcp-option;
+    igmp = os.config.environment.etc."igmpproxy.conf".text;
+    pcp = os.config.environment.etc."janus/svc-pcp.nft".text;
+    tapSh = os.config.environment.etc."janus/svc-tap.sh".text;
+    policy = os.config.systemd.services.janus-wan-policy.serviceConfig.ExecStart;
+    vlanIds = lib.concatMapStringsSep " " (v: toString (v.vlanConfig.Id or 0)) (lib.attrValues devs);
+  in
+    pkgs.runCommand "eval-service-bridge" {} ''
+      test ${
+        if br.VLANFiltering
+        then "1"
+        else "0"
+      } = 1
+      test ${lib.escapeShellArg br.DefaultPVID} = none
+      test ${lib.escapeShellArg (toString br.MulticastIGMPVersion)} = 2
+      test ${
+        if br.MulticastSnooping
+        then "1"
+        else "0"
+      } = 1
+      test ${
+        if br.STP
+        then "1"
+        else "0"
+      } = 0
+      test ${lib.escapeShellArg wanPort.bridgeConfig.MulticastRouter} = permanent
+      test ${lib.escapeShellArg wanVlan.VLAN} = "41 43 51 85"
+      test ${
+        if wanVlan ? PVID
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if wanVlan ? EgressUntagged
+        then "yes"
+        else "no"
+      } = no
+      test ${lib.escapeShellArg lan2.bridgeConfig.MulticastRouter} = no
+      test ${lib.escapeShellArg lan2.networkConfig.Bridge} = br-svc-wan
+      test ${lib.escapeShellArg (toString lan2Vlan.PVID)} = 85
+      test ${lib.escapeShellArg lan2Vlan.EgressUntagged} = "51 85"
+      test ${lib.escapeShellArg lan2Vlan.VLAN} = "51 85"
+      test ${lib.escapeShellArg tap.networkConfig.Bridge} = br-svc-wan
+      test ${lib.escapeShellArg tapVlan.VLAN} = "51 85"
+      test ${
+        if tapVlan ? PVID
+        then "yes"
+        else "no"
+      } = no
+      test ${lib.escapeShellArg (lib.concatStringsSep " " (nets."25-svc-br-wan".networkConfig.VLAN or []))} = "wan.41 wan.43"
+      test ${
+        if (nets."25-svc-br-wan".address or []) == []
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if nets."25-svc-br-wan".networkConfig.LinkLocalAddressing
+        then "yes"
+        else "no"
+      } = no
+      echo ${lib.escapeShellArg vlanIds} | grep -q 41
+      echo ${lib.escapeShellArg vlanIds} | grep -q 43
+      if echo ${lib.escapeShellArg vlanIds} | grep -q 85; then
+        echo "egress id is a vlan netdev" >&2
+        exit 1
+      fi
+      test ${lib.escapeShellArg devs."30-vlan-iptv".vlanConfig.EgressQOSMaps} = "0:5 1:5 2:5 3:5 4:5 5:5 6:5 7:5"
+      test ${
+        if iptv.UseRoutes
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if iptv.UseGateway
+        then "yes"
+        else "no"
+      } = no
+      test ${toString os.config.boot.kernel.sysctl."net.ipv4.conf.all.rp_filter"} = 0
+      test ${toString os.config.boot.kernel.sysctl."net.ipv4.conf.default.rp_filter"} = 2
+      test ${lib.escapeShellArg os.config.systemd.services.janus-svc-port.serviceConfig.Type} = simple
+      grep -q '"ROUTER"' ${policy}
+      grep -q rp_filter ${policy}
+      echo ${lib.escapeShellArg tapSh} | grep -q 'protocol all'
+      if echo ${lib.escapeShellArg tapSh} | grep -q 'qdisc del'; then
+        echo "tap script deletes clsact" >&2
+        exit 1
+      fi
+      echo ${lib.escapeShellArg send} | grep -q '60:string:hex:0102'
+      echo ${lib.escapeShellArg send} | grep -q '125:string:hex:aabb'
+      test ${
+        if iptv ? VendorClassIdentifier
+        then "yes"
+        else "no"
+      } = no
+      echo ${lib.escapeShellArg opts} | grep -q 'tag:janus-lan,125,0a:0b'
+      echo ${lib.escapeShellArg igmp} | grep -q 'phyint wan.43 upstream'
+      echo ${lib.escapeShellArg igmp} | grep -q 'phyint br-lan downstream'
+      echo ${lib.escapeShellArg pcp} | grep -q 'iifname "eth2"'
+      echo ${lib.escapeShellArg pcp} | grep -q 'meta priority set 4'
+      echo ${lib.escapeShellArg pcp} | grep -q 'vlan id 85 vlan pcp set 4'
+      echo ${lib.escapeShellArg pcp} | grep -q 'device "eth0"'
+      echo ${lib.escapeShellArg tapSh} | grep -q 'flower vlan_id 85'
+      echo ${lib.escapeShellArg tapSh} | grep -q 'flower vlan_id 51'
+      echo ${lib.escapeShellArg tapSh} | grep -q sb-lan-h
+      cat > rules.nft <<'EOF'
+      ${rules}
+      EOF
+      grep masquerade rules.nft | grep -q 'wan.41'
+      if grep masquerade rules.nft | grep -q 'wan.43'; then
+        echo "iptv masquerades" >&2
+        exit 1
+      fi
+      grep -q 'ip protocol igmp accept' rules.nft
+      grep -q '224.0.0.0/4 udp accept' rules.nft
+      echo ok > "$out"
+    '';
+  eval-service-native = let
+    os = mk [
+      base
+      {
+        janus.network.ports.lan2 = {device = "eth2";};
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.network.serviceBridges.tv = {
+          wan = "wan";
+          vlans = [{id = 100;}];
+          ports = [{port = "lan2";}];
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.8.1";
+          prefixLength = 24;
+        };
+      }
+    ];
+    nets = os.config.systemd.network.networks;
+    devs = os.config.systemd.network.netdevs;
+    wanVlan = builtins.head nets."25-svc-port-wan".bridgeVLANs;
+    lan2 = builtins.head nets."26-svc-u-lan2".bridgeVLANs;
+  in
+    pkgs.runCommand "eval-service-native" {} ''
+      test ${lib.escapeShellArg nets."40-wan-main".matchConfig.Name} = natv-wan
+      test ${lib.escapeShellArg (toString devs."27-svc-native-wan".vlanConfig.Id)} = 4094
+      test ${lib.escapeShellArg (toString wanVlan.PVID)} = 4094
+      test ${lib.escapeShellArg wanVlan.EgressUntagged} = 4094
+      test ${lib.escapeShellArg wanVlan.VLAN} = "100 4094"
+      test ${lib.escapeShellArg (toString lan2.PVID)} = 100
+      test ${lib.escapeShellArg lan2.EgressUntagged} = 100
+      test ${
+        if os.config.systemd.services ? janus-svc-pcp
+        then "yes"
+        else "no"
+      } = no
+      echo ok > "$out"
+    '';
+  eval-service-untagged = let
+    os = mk [
+      base
+      {
+        janus.network.ports.lan2 = {device = "eth2";};
+        janus.network.serviceBridges.pass = {
+          wan = "wan";
+          wanUntagged = true;
+          ports = [{port = "lan2";}];
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.8.1";
+          prefixLength = 24;
+        };
+      }
+    ];
+    br = os.config.systemd.network.netdevs."25-svc-br-wan".bridgeConfig;
+    port = os.config.systemd.network.networks."25-svc-port-wan";
+    lan2 = os.config.systemd.network.networks."26-svc-u-lan2";
+  in
+    pkgs.runCommand "eval-service-untagged" {} ''
+      test ${
+        if br.VLANFiltering
+        then "1"
+        else "0"
+      } = 0
+      test ${
+        if br ? DefaultPVID
+        then "yes"
+        else "no"
+      } = no
+      test ${lib.escapeShellArg port.bridgeConfig.MulticastRouter} = permanent
+      test ${
+        if (port.bridgeVLANs or []) == []
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg lan2.networkConfig.Bridge} = br-svc-wan
+      test ${lib.escapeShellArg lan2.bridgeConfig.MulticastRouter} = no
+      echo ok > "$out"
+    '';
+  eval-service-untagged-lan = fail "eval-service-untagged-lan" [
+    base
+    {
+      janus.network.serviceBridges.tv = {
+        wan = "wan";
+        vlans = [{id = 100;}];
+        ports = [{port = "lan";}];
+      };
+      janus.network.lans.lan = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+      };
+    }
+  ];
+  eval-service-overlap = fail "eval-service-overlap" [
+    base
+    {
+      janus.network.vlans.inet = {
+        port = "wan";
+        id = 41;
+      };
+      janus.network.wans.main = {
+        uplink = "wan.41";
+        mode = "dhcp";
+      };
+      janus.network.serviceBridges.tv = {
+        wan = "wan";
+        vlans = [{id = 41;}];
+        ports = [];
+      };
+    }
+  ];
+  eval-service-egress = fail "eval-service-egress" [
+    base
+    {
+      janus.network.serviceBridges.tv = {
+        wan = "wan";
+        vlans = [
+          {id = 100;}
+          {id = 200;}
+        ];
+      };
+    }
+  ];
+  eval-iptv-wifi = fail "eval-iptv-wifi" [
+    base
+    {
+      janus.network.wans.cafe = {
+        uplink = "wan";
+        mode = "wifi";
+        role = "iptv";
+      };
+    }
+  ];
+  eval-iptv-vendor = fail "eval-iptv-vendor" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+        dhcp.vendorClass = "text";
+        dhcp.vendorClassHex = "01";
+      };
+    }
+  ];
+  eval-iptv-raw = fail "eval-iptv-raw" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+        dhcp.rawOptions = [
+          {
+            code = 53;
+            hex = "01";
+          }
+        ];
+      };
+    }
+  ];
+  eval-lan-raw = fail "eval-lan-raw" [
+    base
+    {
+      janus.network.lans.lan = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+        dhcp.rawOptions = [
+          {
+            code = 6;
+            hex = "01020304";
+          }
+        ];
+      };
+    }
+  ];
+  eval-igmp-role = fail "eval-igmp-role" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+      };
+      janus.network.lans.lan = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+      };
+      janus.network.igmpProxy = {
+        enable = true;
+        upstream = "main";
+        downstream = ["lan"];
+      };
+    }
+  ];
+  eval-iptv-nat = fail "eval-iptv-nat" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+        nat = true;
+      };
+    }
+  ];
+  eval-client-id-pppoe = fail "eval-client-id-pppoe" [
+    base
+    {
+      janus.security.allowInlineSecrets = true;
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "pppoe";
+        pppoe.username = "user";
+        pppoe.password = "secret";
+        dhcp.clientId = "abc";
+      };
+    }
+  ];
+  eval-client-id-request = fail "eval-client-id-request" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+        dhcp.clientId = "abc";
+        dhcp.requestOptions = ["subnet-mask"];
+      };
+    }
+  ];
+  eval-client-id = let
+    os = mk [
+      base
+      {
+        janus.network.wans.tv = {
+          uplink = "wan";
+          mode = "dhcp";
+          role = "iptv";
+          dhcp = {
+            clientId = "a:b";
+            vendorClass = "vc";
+            rawOptions = [
+              {
+                code = 125;
+                hex = "0a0b";
+              }
+            ];
+            requestOptions = ["121"];
+          };
+        };
+      }
+    ];
+    net = os.config.systemd.network.networks."40-wan-tv";
+    start = os.config.systemd.services.janus-udhcpc-tv.serviceConfig.ExecStart;
+  in
+    pkgs.runCommand "eval-client-id" {} ''
+      test ${
+        if net.networkConfig ? DHCP
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if net.networkConfig.KeepConfiguration or false
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if net ? dhcpV4Config && net.dhcpV4Config != {}
+        then "yes"
+        else "no"
+      } = no
+      grep -q '0x3d:' ${start}
+      grep -q 'a:b' ${start}
+      grep -q '0x3c:' ${start}
+      grep -q '0x%02x' ${start}
+      grep -q 0a0b ${start}
+      grep -q 121 ${start}
+      if grep -q '61:string:' ${start}; then
+        echo "client id is a networkd SendOption" >&2
+        exit 1
+      fi
+      hook=$(grep -o '/nix/store/[^ ]*janus-udhcpc-hook[^ ]*' ${start})
+      grep -q 'janus-install-default 0' "$hook"
+      echo ok > "$out"
+    '';
   cli-usage = let
     system = pkgs.stdenv.hostPlatform.system;
   in
@@ -2002,131 +2484,131 @@ in {
     isoScript = iso.config.systemd.services.janus-hostapd-home.serviceConfig.ExecStart;
   in
     pkgs.runCommand "eval-wifi" {} ''
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".networkConfig.Bridge} = br-lan
-      test ${
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".networkConfig.Bridge} = br-lan
+        test ${
         if os.config.systemd.network.networks."30-member-lan-home".linkConfig.Unmanaged or false
         then "yes"
         else "no"
       } = yes
-      test ${
+        test ${
         if os.config.systemd.network.networks."30-member-lan-home".networkConfig ? Bridge
         then "yes"
         else "no"
       } = no
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".matchConfig.Name} = wifi-home
-      grep -q 'wpa_passphrase=%s' ${script}
-      grep -q 'country_code=CN' ${script}
-      grep -q 'ieee80211d=1' ${script}
-      grep -q 'channel=6' ${script}
-      grep -q 'ip link set dev wifi-home nomaster' ${script}
-      grep -q 'bridge=br-lan' ${script}
-      grep -q 'ap_isolate=1' ${script}
-      grep -q 'bridge -d link show dev wifi-home' ${script}
-      grep -q 'master br-lan ' ${script}
-      grep -q 'bridge link set dev wifi-home hairpin on' ${script}
-      grep -q 'has no hairpin' ${script}
-      if grep -q 'link show dev wifi-home >/dev/null' ${script}; then
-        echo "USB join check uses the bridge link exit status" >&2
-        exit 1
-      fi
-      joined_of() {
-        case "$1" in
-          *"master br-lan "*) echo yes ;;
-          *) echo no ;;
-        esac
-      }
-      test "$(joined_of "")" = no
-      test "$(joined_of "3: wifi-home: <UP> mtu 1500 state forwarding")" = no
-      test "$(joined_of "3: wifi-home: <UP> mtu 1500 master br-lan state forwarding
-    hairpin off isolated off")" = yes
-      hairpin_of() {
-        case "$1" in
-          *"hairpin on"*) echo on ;;
-          *) echo off ;;
-        esac
-      }
-      test "$(hairpin_of "hairpin off isolated off")" = off
-      test "$(hairpin_of "hairpin on isolated off")" = on
-      grep -F -q 'ht_capab=[HT20][SHORT-GI-20]' ${script}
-      if grep -q 'set type __ap' ${script}; then
-        echo "USB access point forces the onboard AP type" >&2
-        exit 1
-      fi
-      if grep -q 'isolated on' ${script}; then
-        echo "isolation path is in the default USB AP" >&2
-        exit 1
-      fi
-      test ${
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".matchConfig.Name} = wifi-home
+        grep -q 'wpa_passphrase=%s' ${script}
+        grep -q 'country_code=CN' ${script}
+        grep -q 'ieee80211d=1' ${script}
+        grep -q 'channel=6' ${script}
+        grep -q 'ip link set dev wifi-home nomaster' ${script}
+        grep -q 'bridge=br-lan' ${script}
+        grep -q 'ap_isolate=1' ${script}
+        grep -q 'bridge -d link show dev wifi-home' ${script}
+        grep -q 'master br-lan ' ${script}
+        grep -q 'bridge link set dev wifi-home hairpin on' ${script}
+        grep -q 'has no hairpin' ${script}
+        if grep -q 'link show dev wifi-home >/dev/null' ${script}; then
+          echo "USB join check uses the bridge link exit status" >&2
+          exit 1
+        fi
+        joined_of() {
+          case "$1" in
+            *"master br-lan "*) echo yes ;;
+            *) echo no ;;
+          esac
+        }
+        test "$(joined_of "")" = no
+        test "$(joined_of "3: wifi-home: <UP> mtu 1500 state forwarding")" = no
+        test "$(joined_of "3: wifi-home: <UP> mtu 1500 master br-lan state forwarding
+      hairpin off isolated off")" = yes
+        hairpin_of() {
+          case "$1" in
+            *"hairpin on"*) echo on ;;
+            *) echo off ;;
+          esac
+        }
+        test "$(hairpin_of "hairpin off isolated off")" = off
+        test "$(hairpin_of "hairpin on isolated off")" = on
+        grep -F -q 'ht_capab=[HT20][SHORT-GI-20]' ${script}
+        if grep -q 'set type __ap' ${script}; then
+          echo "USB access point forces the onboard AP type" >&2
+          exit 1
+        fi
+        if grep -q 'isolated on' ${script}; then
+          echo "isolation path is in the default USB AP" >&2
+          exit 1
+        fi
+        test ${
         if iso.config.systemd.network.networks."30-member-lan-home".linkConfig.Unmanaged or false
         then "yes"
         else "no"
       } = yes
-      test ${
+        test ${
         if iso.config.systemd.network.networks."30-member-lan-home".networkConfig ? Bridge
         then "yes"
         else "no"
       } = no
-      grep -q 'ip link set dev wifi-home nomaster' ${isoScript}
-      grep -q 'ap_isolate=1' ${isoScript}
-      grep -q 'bridge -d link show dev wifi-home' ${isoScript}
-      grep -q 'master br-lan ' ${isoScript}
-      grep -q 'bridge link set dev wifi-home isolated on' ${isoScript}
-      grep -q 'did not join br-lan' ${isoScript}
-      if grep -q 'link show dev wifi-home >/dev/null' ${isoScript}; then
-        echo "isolated USB join check uses the bridge link exit status" >&2
-        exit 1
-      fi
-      if grep -q 'grep -q isolated' ${isoScript}; then
-        echo "isolated USB check matches isolated off" >&2
-        exit 1
-      fi
-      iso_of() {
-        case "$1" in
-          *"isolated on"*) echo on ;;
-          *) echo off ;;
-        esac
-      }
-      test "$(iso_of "isolated off")" = off
-      test "$(iso_of "hairpin off isolated off")" = off
-      test "$(iso_of "isolated on")" = on
-      if grep -q 'hairpin on' ${isoScript}; then
-        echo "isolated USB access point enables hairpin" >&2
-        exit 1
-      fi
-      if grep -q 'set type __ap' ${isoScript}; then
-        echo "isolated USB access point forces the onboard AP type" >&2
-        exit 1
-      fi
-      grep -q ${lib.escapeShellArg "ssid='ja\$nus'"} ${script}
-      if grep -q '<<' ${script}; then
-        echo "hostapd config is still a shell heredoc" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.blacklistedKernelModules)} > blacklist
-      if grep -q rtl8xxxu blacklist || grep -q rtl8192cu blacklist; then
-        echo "0bda:818b blacklists a Realtek USB driver" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.kernelModules)} > modules
-      grep -q rtl8xxxu modules
-      if grep -q rtl8192cu modules; then
-        echo "0bda:818b loads rtl8192cu" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} > rules
-      grep -F -q 'KERNEL=="wlan*"' rules
-      grep -q 'NAME="wifi-home"' rules
-      grep -q 'ATTRS{idProduct}=="818b"' rules
-      if grep -q 'janus-rtl8192cu-bind' rules; then
-        echo "0bda:8176 still rebinds in udev" >&2
-        exit 1
-      fi
-      test ${
+        grep -q 'ip link set dev wifi-home nomaster' ${isoScript}
+        grep -q 'ap_isolate=1' ${isoScript}
+        grep -q 'bridge -d link show dev wifi-home' ${isoScript}
+        grep -q 'master br-lan ' ${isoScript}
+        grep -q 'bridge link set dev wifi-home isolated on' ${isoScript}
+        grep -q 'did not join br-lan' ${isoScript}
+        if grep -q 'link show dev wifi-home >/dev/null' ${isoScript}; then
+          echo "isolated USB join check uses the bridge link exit status" >&2
+          exit 1
+        fi
+        if grep -q 'grep -q isolated' ${isoScript}; then
+          echo "isolated USB check matches isolated off" >&2
+          exit 1
+        fi
+        iso_of() {
+          case "$1" in
+            *"isolated on"*) echo on ;;
+            *) echo off ;;
+          esac
+        }
+        test "$(iso_of "isolated off")" = off
+        test "$(iso_of "hairpin off isolated off")" = off
+        test "$(iso_of "isolated on")" = on
+        if grep -q 'hairpin on' ${isoScript}; then
+          echo "isolated USB access point enables hairpin" >&2
+          exit 1
+        fi
+        if grep -q 'set type __ap' ${isoScript}; then
+          echo "isolated USB access point forces the onboard AP type" >&2
+          exit 1
+        fi
+        grep -q ${lib.escapeShellArg "ssid='ja\$nus'"} ${script}
+        if grep -q '<<' ${script}; then
+          echo "hostapd config is still a shell heredoc" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.blacklistedKernelModules)} > blacklist
+        if grep -q rtl8xxxu blacklist || grep -q rtl8192cu blacklist; then
+          echo "0bda:818b blacklists a Realtek USB driver" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.kernelModules)} > modules
+        grep -q rtl8xxxu modules
+        if grep -q rtl8192cu modules; then
+          echo "0bda:818b loads rtl8192cu" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} > rules
+        grep -F -q 'KERNEL=="wlan*"' rules
+        grep -q 'NAME="wifi-home"' rules
+        grep -q 'ATTRS{idProduct}=="818b"' rules
+        if grep -q 'janus-rtl8192cu-bind' rules; then
+          echo "0bda:8176 still rebinds in udev" >&2
+          exit 1
+        fi
+        test ${
         if os.config.systemd.services ? janus-rtl8192cu-bind
         then "yes"
         else "no"
       } = no
-      echo ok > "$out"
+        echo ok > "$out"
     '';
   eval-wifi-sta = let
     os = mk [
@@ -8122,66 +8604,67 @@ in {
       test ${tri led.structuredExtraConfig.LEDS_TRIGGER_HEARTBEAT} = y
       echo ok > "$out"
     '';
-  eval-label-prune = pkgs.runCommand "eval-label-prune" {
-    nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils];
-  } ''
-    set -euo pipefail
-    root=$TMPDIR/state
-    mkdir -p "$root/engine"
-    latency=$root/engine/latency.json
-    probes=$root/engine/probes.json
-    sed -n '/^prune_label_state()/,/^}/p' ${../pkgs/janus-engine.sh} > fn.sh
-    if grep -q 'next=$(mktemp)$' fn.sh; then
-      echo "label prune still writes the replacement on /tmp" >&2
-      exit 1
-    fi
-    grep -q 'mktemp "$state_dir/.prune.' fn.sh
-    grep -q 'sync -- "$next"' fn.sh
-    grep -q 'sync -- "$state_dir"' fn.sh
-    awk '
-      /^probe_labels\(\)/ { on = 1; next }
-      on && /^}/ { exit }
-      on && /prune_label_state/ { pruned = 1 }
-      on && /JANUS_SCRIPT/ && /probe/ && !pruned {
-        print "probe reads the cache before prune" > "/dev/stderr"
+  eval-label-prune =
+    pkgs.runCommand "eval-label-prune" {
+      nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils];
+    } ''
+      set -euo pipefail
+      root=$TMPDIR/state
+      mkdir -p "$root/engine"
+      latency=$root/engine/latency.json
+      probes=$root/engine/probes.json
+      sed -n '/^prune_label_state()/,/^}/p' ${../pkgs/janus-engine.sh} > fn.sh
+      if grep -q 'next=$(mktemp)$' fn.sh; then
+        echo "label prune still writes the replacement on /tmp" >&2
         exit 1
-      }
-    ' ${../pkgs/janus-engine.sh}
-    # shellcheck disable=SC1091
-    . ./fn.sh
-    printf '%s\n' '[{"name":"cnix/a"}]' > nodes.json
-    printf '%s' '{"cnix/a":12' > "$latency"
-    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
-    prune_label_state nodes.json
-    if [ -f "$latency" ]; then
-      echo "a truncated latency cache still fails the render" >&2
-      exit 1
-    fi
-    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
-    printf '%s' '{"cnix/a":12' > "$latency"
-    printf '%s' '{' > "$probes"
-    prune_label_state nodes.json
-    if [ -f "$latency" ] || [ -f "$probes" ]; then
-      echo "a truncated label cache still fails the render" >&2
-      exit 1
-    fi
-    printf '%s' '{"cnix/a":40,"gone":9}' > "$latency"
-    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
-    prune_label_state nodes.json
-    jq -e '.["cnix/a"] == 40 and (has("gone") | not)' "$latency" >/dev/null
-    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
-    test "$(stat -c %a "$latency")" = 600
-    test "$(stat -c %a "$probes")" = 600
-    printf '%s' '"keep"' > "$latency"
-    printf '%s' '{}' > "$probes"
-    if ( prune_label_state nodes.json ); then
-      echo "a parsed cache that the filter rejects was replaced" >&2
-      exit 1
-    fi
-    test "$(cat "$latency")" = '"keep"'
-    test "$(cat "$probes")" = '{}'
-    echo ok > "$out"
-  '';
+      fi
+      grep -q 'mktemp "$state_dir/.prune.' fn.sh
+      grep -q 'sync -- "$next"' fn.sh
+      grep -q 'sync -- "$state_dir"' fn.sh
+      awk '
+        /^probe_labels\(\)/ { on = 1; next }
+        on && /^}/ { exit }
+        on && /prune_label_state/ { pruned = 1 }
+        on && /JANUS_SCRIPT/ && /probe/ && !pruned {
+          print "probe reads the cache before prune" > "/dev/stderr"
+          exit 1
+        }
+      ' ${../pkgs/janus-engine.sh}
+      # shellcheck disable=SC1091
+      . ./fn.sh
+      printf '%s\n' '[{"name":"cnix/a"}]' > nodes.json
+      printf '%s' '{"cnix/a":12' > "$latency"
+      printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+      prune_label_state nodes.json
+      if [ -f "$latency" ]; then
+        echo "a truncated latency cache still fails the render" >&2
+        exit 1
+      fi
+      jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+      printf '%s' '{"cnix/a":12' > "$latency"
+      printf '%s' '{' > "$probes"
+      prune_label_state nodes.json
+      if [ -f "$latency" ] || [ -f "$probes" ]; then
+        echo "a truncated label cache still fails the render" >&2
+        exit 1
+      fi
+      printf '%s' '{"cnix/a":40,"gone":9}' > "$latency"
+      printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+      prune_label_state nodes.json
+      jq -e '.["cnix/a"] == 40 and (has("gone") | not)' "$latency" >/dev/null
+      jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+      test "$(stat -c %a "$latency")" = 600
+      test "$(stat -c %a "$probes")" = 600
+      printf '%s' '"keep"' > "$latency"
+      printf '%s' '{}' > "$probes"
+      if ( prune_label_state nodes.json ); then
+        echo "a parsed cache that the filter rejects was replaced" >&2
+        exit 1
+      fi
+      test "$(cat "$latency")" = '"keep"'
+      test "$(cat "$probes")" = '{}'
+      echo ok > "$out"
+    '';
   eval-engine-reentry = pkgs.runCommand "eval-engine-reentry" {} ''
     set -eu
     awk '

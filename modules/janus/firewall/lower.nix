@@ -43,6 +43,10 @@
     then vlanNetdev net.vlans.${vlanByRef name}
     else name;
   # mode = "wwan" is the netdev wwan-<peripheral>, not the peripheral name (T-0065).
+  ifaces = import ../network/ifaces.nix {
+    inherit lib;
+    cfg = net;
+  };
   wanIface = name: let
     wan = net.wans.${name};
   in
@@ -52,7 +56,7 @@
     then "wwan-${wan.wwan.peripheral}"
     else if wan.mode == "wifi"
     then "wifi-${wan.uplink}"
-    else resolve wan.uplink;
+    else ifaces.resolveUplink wan.uplink;
 
   q = s: ''"${s}"'';
   list = xs: lib.concatMapStringsSep ", " q xs;
@@ -78,7 +82,31 @@
     then toString p
     else p;
 
-  natWanNames = lib.filter (n: builtins.elem net.wans.${n}.role ["default" "backup" "custom"]) (lib.attrNames net.wans);
+  natWanNames = lib.filter (n: let
+    wan = net.wans.${n};
+  in
+    builtins.elem wan.role ["default" "backup" "custom"] || (wan.role == "iptv" && wan.nat)) (lib.attrNames net.wans);
+
+  igmpOn = net.igmpProxy.enable && net.igmpProxy.upstream != null && net.wans ? ${net.igmpProxy.upstream};
+  igmpUp =
+    if igmpOn
+    then wanIface net.igmpProxy.upstream
+    else "";
+  igmpDown =
+    if igmpOn
+    then map (n: "br-${n}") net.igmpProxy.downstream
+    else [];
+  igmpInput = lib.optionals igmpOn (
+    ["iifname ${q igmpUp} ip protocol igmp accept"]
+    ++ map (down: "iifname ${q down} ip protocol igmp accept") igmpDown
+  );
+  igmpForward = lib.optionals igmpOn (lib.concatMap (down: [
+      "iifname ${q down} oifname ${q igmpUp} ip protocol igmp accept"
+      "iifname ${q igmpUp} oifname ${q down} ip protocol igmp accept"
+      "iifname ${q down} oifname ${q igmpUp} ip daddr 224.0.0.0/4 udp accept"
+      "iifname ${q igmpUp} oifname ${q down} ip daddr 224.0.0.0/4 udp accept"
+    ])
+    igmpDown);
 
   masquerade = lib.concatMap (lanName: let
     lan = net.lans.${lanName};
@@ -249,7 +277,7 @@
       ct state invalid drop
       icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
       icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
-      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ serviceRules))}
+      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ serviceRules ++ igmpInput))}
       ${zoneInput}
       ${fw.hooks.inputExtra}
     }
@@ -259,6 +287,7 @@
       ct state established,related accept
       ct state invalid drop
       ${v6drop}
+      ${lib.concatStringsSep "\n" igmpForward}
       ${policies}
       ${lib.concatStringsSep "\n" forwardAccept}
       ${extraRules}

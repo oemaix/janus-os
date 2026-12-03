@@ -285,7 +285,7 @@
     */
   };
 
-  # After 1.0, with the iptv WAN above. The service bridge snoops on its own.
+  # With the iptv WAN above. The service bridge snoops on its own.
   # janus.network.igmpProxy = { enable = true; upstream = "iptv"; downstream = [ "home" ]; };
 
   ############################################################################

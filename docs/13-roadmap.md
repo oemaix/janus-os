@@ -72,7 +72,6 @@ power-cut. Tier 3 ships the profile. The Future list stays after 1.0.
 
 ### Future
 
-* Service bridge, WAN VLAN, role `iptv`, raw DHCP options, and IGMPv2 (*06* §3, §4, §10, D-0078, FR-NET-020, FR-NET-021, FR-NET-022). One 802.1Q tag and an 802.1p priority. The bridge has no address. One egress tag when several ids share an untagged port. A tagged port may stay in a LAN. Role `iptv` installs no default route. No carrier id is built in. Carrier IPTV is UC-02. The same bridge can carry another single-tagged service. Not in a 1.0 image (D-0017).
 * Optional local configuration wizard, a front end for the build-host commands in *16*. No hosted build service.
 * A check that a destination refuses the exit because the address is in Iran, China, or Russia, for example Gemini. A country guessed from the node name, and a connect check (ping, TCP, or a handshake), do not show that refusal.
 * The maintenance page (*20*) is in the image. The retro console in *20* §7 is the design: no radius, no shadow, no gradient. The column is centered, fields are framed, and a short list is a choice of segments. Later work keeps that console. `janus --json status` is still the flat counter object, so the rich status rows appear when that payload has them.
@@ -93,6 +92,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
 
 ### Done
 
+* Service bridge, WAN VLAN, role `iptv`, raw DHCP options, and IGMPv2 (*06* §3, §4, §10, D-0078, FR-NET-020, FR-NET-021, FR-NET-022). One 802.1Q tag and an 802.1p priority. The bridge has no address. One egress tag when several ids share an untagged port. A tagged port may stay in a LAN. Role `iptv` installs no default route. No carrier id is built in. Carrier IPTV is UC-02. The same bridge can carry another single-tagged service (T-0069, T-0070, T-0071, T-0072).
 * One header LED with the kernel `heartbeat` trigger (D-0075, *10* §3.8). `janus.hardware.heartbeat.enable` defaults to false. `pin` defaults to header pin 7 and may be 11, 12, 13, 15, or 16 when that board wires the pin as a GPIO. Le Potato pin 11 fails evaluation when the switch is on. A board without this header fails the same way. On the VisionFive 2 the default boot still uses U-Boot's tree. The switch adds `FDTDIR /` and the overlaid files under `starfive/` (T-0061). True rebuilds the kernel.
 * Operator-facing node labels (ADR-0027, ADR-0028, *07* §11, FR-PRX-029). A key has a type. `region` is opt-in. `empty` is the key written again. `vendor`, `protocol`, and `latency` are on every node. A routing rule uses one selector, `direct`, `block`, or an ordered `failover`. `janus.proxy.groups` and `janus.proxy.groupsAuto` are not options. The configuration, the maintenance page, the panel, and the CLI do not present a group.
 * `janus.system.kernelProfile` is `standard` (default, the NixOS kernel),
@@ -126,10 +126,12 @@ tree does not mean that behavior exists. Stubs are not finished features.
   (default 4 GiB). Boot runs `fsck.f2fs -a --no-kernel-check`. A full
   check runs only on the maintenance reboot with `janus.system.reboot.fsck`
   and stops after 30 minutes (D-0049).
-* `janus.network` lowers ports, LAN VLANs, WAN `dhcp`/`static`/`pppoe`,
-  LAN bridges, DHCPv4, and the IPv6 modes into networkd, pppd, and
-  dnsmasq. `janus.firewall` lowers zones, NAT, and port forwards into
-  nftables. OpenSSH is key-only. vnstat keeps interface counters.
+* `janus.network` lowers ports, LAN and WAN VLANs, service bridges, WAN
+  `dhcp`/`static`/`pppoe` including role `iptv`, raw DHCP options, LAN
+  bridges, DHCPv4, IGMPv2 proxy, and the IPv6 modes into networkd, pppd,
+  dnsmasq, and igmpproxy. `janus.firewall` lowers zones, NAT, and port
+  forwards into nftables. OpenSSH is key-only. vnstat keeps interface
+  counters.
 * `janus` and `janus-build` implement the phase 1 commands in *14* and
   *16* (`init`, `host add`, `secret keygen`, `secret set`, `check`,
   `build`, `update`, and the router status commands). `--help` and

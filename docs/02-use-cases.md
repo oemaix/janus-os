@@ -45,7 +45,7 @@ requirements it drives (see *03 — Requirements*).
 * **Actor:** Mei. Any operator can write the same configuration. Carrier
   IPTV is the case this flow is for: the television box keeps working
   beside the household tunnel.
-* **Release:** after 1.0 (D-0017, D-0078)
+* **Release:** implemented (D-0078).
 * **Precondition:** One Ethernet WAN port carries the Internet service and
   one other service. The other service is a set of 802.1Q tags, or it is
   untagged. The ids, the 802.1p priority, and any DHCP bytes are part of
