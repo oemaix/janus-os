@@ -30,25 +30,7 @@
 
   probed = lib.unique (lib.filter (n: targetsOf n != []) ((lib.optionals backupOn defaults) ++ watched));
 
-  portIface = name: let
-    port = cfg.ports.${name} or null;
-  in
-    if port == null
-    then name
-    else if port.device != null
-    then port.device
-    else name;
-
-  wanIface = name: let
-    wan = cfg.wans.${name};
-  in
-    if wan.mode == "pppoe"
-    then "ppp-${name}"
-    else if wan.mode == "wwan"
-    then "wwan-${wan.wwan.peripheral}"
-    else if wan.mode == "wifi"
-    then "wifi-${wan.uplink}"
-    else portIface wan.uplink;
+  wanIface = (import ./ifaces.nix {inherit lib cfg;}).wanIface;
 
   backupIface =
     if backup == null

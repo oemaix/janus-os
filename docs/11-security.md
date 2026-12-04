@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-13 |
+| Last updated | 2026-12-03 |
 
 ## 1. Assets
 
@@ -154,6 +154,14 @@ not document two first-class paths.
 
 * Default-deny inbound on `wan` and IPv6; stateful firewall; anti-spoofing
   (`rp_filter` loose on multi-WAN, strict otherwise; nftables `fib` checks).
+  A WAN of role `iptv` is the exception on its own interface: `rp_filter`
+  is 0 there, `all.rp_filter` is 0 so that value takes effect, and
+  `default.rp_filter` stays 2 so other interfaces stay loose (D-0079).
+* A service bridge is not a firewall zone (*06* §3.1). Frames between its
+  WAN port and its member ports are bridged. They are not filtered,
+  masqueraded, or proxied. An untagged member sits on the carrier L2
+  segment. A tagged member that stays in a LAN can send those VLAN ids
+  toward the carrier. A routed WAN on that same port stays in the `wan` zone.
 * RA-guard and DHCP-server-guard on LAN bridges (drop RAs/DHCP offers from
   LAN hosts) to prevent rogue routers.
 * Guest/IoT LAN: bridge port isolation, no inter-zone forwarding, only

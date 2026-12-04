@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-19 |
+| Last updated | 2026-12-03 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -45,7 +45,7 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0029 | Does Russia or Iran need its own proxy implementation? | No. The tunnel, the engine, and fail-closed stay. The reference region swaps domestic DNS names, domestic resolvers, and the QUIC default. Routing rules stay in the configuration. See D-0034 and *21*. |
 | Q-0030 | Is the Russia preset a list called russia/global? | No. Domestic suffixes, `category-ru`, and `geoip:ru` go direct. The default target is the rest. SagerNet does not publish `geosite-ru`. See *21* §4.2. |
 | Q-0031 | Why does the Iran preset not name Shecan or Electro? | Those resolvers answer filtered names. Domestic DNS is only for names that stay direct. The operator sets an encrypted inland resolver. See *21* §4.3. |
-| Q-0032 | Do Russia and Iran need use cases beyond `janus.system.region`? | The household flow is Mei's. The exceptions are an Iranian resolver, a Russian Telegram rule, and node choice. See *21* §6. |
+| Q-0032 | Do Russia and Iran need use cases beyond `janus.system.region`? | The household flow is Mei's. The exceptions are an Iranian resolver, a Russian Telegram rule, and node choice. UC-02 is a network configuration the operator writes. The preset does not fill it. See *21* §6. |
 | Q-0033 | Why does `janus.system.region` not fill in routing rules? | An unset list stays empty. The three lists are templates in the example. DNS and `blockQuic` still follow the region. See D-0034 and *21* §2. |
 | Q-0034 | Is fake-IP only for a name that matches an explicit proxy rule? | No. Unmatched names follow `defaultTarget`, and a group target is proxied too. Direct uses the domestic resolver. Block is rejected. See D-0037. |
 | Q-0035 | Why does `strip-for-proxied` stay the default? | A globally routable AAAA lets the host leave the tunnel. An address in the IPv6 fake-IP range is not that leak. Direct names keep a real AAAA. `keep` is the leak. See D-0038. |
@@ -87,3 +87,5 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0071 | Why is a closed-fail log not a rule at the end of the forward chain? | sing-box drops that traffic with a blackhole route in table 2022. The packet never reaches the forward chain. The log looks up that blackhole and leaves the route in place. xray drops it by tproxy while the process is down. The log matches mark `0x4a02` after that tproxy sets the mark, and it is removed when the process is up. See D-0069 and T-0029. |
 | Q-0072 | Why does the Zero 2 W micro-USB port register a root hub and show no device? | The mainline tree leaves that port in OTG mode, with gadget FIFO sizes and no `vbus-supply`. `dwc2` registers the hub and does not enumerate the stick. The Pi 2 and Pi 3 use the host include for the same controller. OpenWrt on this board uses downstream `dwc_otg`, which this kernel does not have. See D-0072 and *10* §3.7. |
 | Q-0073 | Why does RTL8188GU name `0bda:b711` when a cold plug shows `0bda:1a2b`? | `1a2b` is the CD-ROM identity. `usb-storage` ignores it, and `rtl8xxxu` binds `0bda:b711` after StandardEject. The rename rule matches the USB id on the netdev, which is `b711`. Naming `1a2b` fails evaluation. See D-0074 and *10* §4.4. |
+| Q-0074 | Why does a television box use a service bridge when role `iptv` already exists? | The box has to be the DHCP client and the IGMP host on that L2 segment. Role `iptv` is the router joining the service and proxying multicast to a LAN. Carrier IPTV uses one or both, on different VLAN ids. The bridge is not named for IPTV, so another single-tagged service can use it. See D-0078 and UC-02. |
+| Q-0075 | Why is there one egress tag, and why are the ids not built in? | Several VLAN ids can arrive for one device, and that device still speaks one untagged network. Frames it sends leave on the egress id. The other ids are accepted from the WAN. A tagged device keeps each id. The id, the 802.1p priority, and the DHCP octets differ by service, so they are configuration. See D-0078 and *06* §3.1. |

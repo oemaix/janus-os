@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-03 |
 
 ## 1. Substrate
 
@@ -35,16 +35,108 @@ All other objects refer to ports by name (`wan`, `lan1`). Swapping WAN and
 LAN is editing two strings (FR-CFG-005). Peripherals of class `nic` and
 `wwan` register additional ports.
 
-## 3. VLANs
+## 3. VLANs and service bridges
 
-`janus.network.vlans.<name> = { port = "lan1"; id = 100; }` creates a
-`vlan` netdev `lan1.100`. VLANs are referenced like ports anywhere a link is
-expected (WAN uplink, LAN member). The model is general: Janus does not
-special-case an IPTV VLAN.
+A VLAN is IEEE 802.1Q, one tag, id 1–4094. Untagged means the frame has no
+tag. Id 0 is not a member. A tag the router creates carries an 802.1p
+priority, an integer 0–7, default 0. A tag the router forwards unchanged
+keeps the priority it arrived with. The drop eligible indicator stays 0.
+An outer 802.1ad tag is not a member of this model.
 
-1.0 implements this on LAN ports. Attaching a VLAN to a WAN, the `iptv`
-role, and IGMP proxy stay in this document and are not part of the 1.0
-implementation (FR-NET-005, FR-NET-020).
+```
+janus.network.vlans.<name> = { port = "lan1"; id = 100; priority = 0; };
+```
+
+This creates a `vlan` netdev `lan1.100`. `priority` is the 802.1p value on
+tags that netdev transmits. VLANs are referenced like ports anywhere a link
+is expected (WAN uplink, LAN member). The model is general. Carrier IPTV
+is one use (UC-02). The same objects can carry any other single-tagged
+service the operator places on an Ethernet port.
+
+These objects lower into networkd. A service bridge is §3.1. Role
+`iptv`, raw DHCP options, and IGMPv2 are §4 and §10. No carrier VLAN
+id, priority, or DHCP value is built in (D-0078).
+
+### 3.1 Service bridge
+
+A service bridge is a Linux bridge with no IPv4 address and no IPv6
+address. It runs no DHCP server, installs no route, does no NAT, and is
+not a firewall zone. Frames that cross it are bridged. They are not
+forwarded, masqueraded, or intercepted by the proxy. Spanning tree is off.
+The router does not source IP traffic on the bridge, so the MAC the
+upstream service sees is the attached device's MAC.
+
+```
+janus.network.serviceBridges.<name> = {
+  wan = "wan";                         # an Ethernet port
+  wanUntagged = false;                 # true: no tags, and vlans is empty
+  vlans = [
+    { id = 100; priority = 0; egress = true; }
+    { id = 200; }                      # accepted from the WAN, not pushed
+  ];
+  ports = [
+    { port = "lan2"; mode = "untagged"; }
+    { port = "lan1"; mode = "tagged"; }
+  ];
+};
+```
+
+`wan` is a port name. It is not a VLAN, a Wi-Fi interface, or a WWAN
+interface. `wanUntagged` defaults to false. True bridges the untagged
+frames on that port and requires `vlans` to be empty. False requires one
+or more VLAN entries.
+
+Each VLAN entry is an id and an optional `priority` (0–7, default 0).
+`egress` defaults to true when the list has one entry. A longer list has
+exactly one entry with `egress = true`. That entry is the tag the router
+pushes. Its `priority` is the 802.1p value on that tag. A non-egress
+priority is not used. Every id in the list is accepted from the WAN.
+
+`ports` names LAN-side ports. `mode` is `untagged` or `tagged`, and
+`untagged` is the default.
+
+* **Untagged port.** The port leaves every LAN. Toward the device, tags
+  are popped. A frame from the device is untagged. Toward the WAN, the
+  router pushes the egress tag, or sends the frame untagged when
+  `wanUntagged` is true. That frame is not copied onto the other member
+  ids. A bridge that enslaves every VLAN netdev looks connected and then
+  emits the device's DHCP and IGMP on every member id (T-0070). An
+  untagged port that is still a LAN member fails evaluation. Two service
+  bridges do not both take the same port as untagged.
+* **Tagged port.** The port may stay in its LAN. Untagged frames stay on
+  that LAN. A frame the device sends with one of the member ids is bridged
+  to the WAN with that tag and its original priority. A tagged frame that
+  arrives from the WAN is delivered to the port with its tag. The router
+  does not push a tag for a frame that already has one.
+
+An untagged device therefore sees one network, whether the WAN contributed
+one tag or several. Joins and other untagged frames leave on the egress
+tag. A stream that arrives on another member id is popped and delivered on
+the same port. A tagged device sees each member id as its own tag, which
+is the form used when one device keeps the LAN for one plane and a tag
+for the other. The LAN DHCP server can attach the raw options that plane
+needs (§6).
+
+A VLAN id on a port is a WAN uplink or a member of a service bridge on
+that port. It is not both. Evaluation fails on the overlap. An untagged
+WAN on that same port is not a member id. The service bridge does not
+take those frames. The physical port is the bridge member, and the
+untagged WAN is the interface `natv-<port>`, which egresses untagged
+(T-0072). `wanUntagged` together with an untagged WAN on that port
+fails evaluation: both would own the untagged frames.
+
+IGMP snooping is on. The version is IGMPv2. The WAN member is the
+multicast router port, so reports are sent upstream and a group is
+forwarded only to members that asked. Snooping without that router port
+drops the reports (T-0069). The kernel cannot turn MLD snooping off while
+IGMPv2 snooping stays on, so IPv6 multicast on this bridge is still
+snooped (D-0081, T-0075).
+
+The bridge is the path for a device that has to be present on the service:
+a carrier television box is the case in UC-02. The same bridge is how an
+operator hands any other single-tagged, or untagged, L2 service to a
+chosen port. Janus does not ship VLAN ids, priorities, or DHCP bytes for
+a carrier. Those values are the operator's configuration.
 
 ## 4. WAN
 
@@ -54,7 +146,9 @@ janus.network.wans.<name> = {
   mode     = "dhcp" | "static" | "pppoe" | "wwan" | "wifi";
   role     = "default" | "iptv" | "backup" | "custom";
   metric   = 100;
-  dhcp     = { vendorClass, clientId, requestOptions, hostname, sendRelease };
+  dhcp     = { vendorClass, vendorClassHex, clientId, clientIdHex,
+               rawOptions, requestOptions, hostname, sendRelease };
+  nat      = false;                               # role iptv only; default false
   static   = { address, prefixLength, gateway, dns };
   pppoe    = { username, passwordFile|password|passwordSecret, serviceName, mtu, mru,
                lcpEchoInterval, lcpEchoFailure, ipv6 };
@@ -75,12 +169,22 @@ Semantics:
   becomes active when health checks of all lower-metric defaults fail.
   An unset metric is 100 plus the WAN index, or 1100 plus the index for
   a backup, so a backup stays above every default (D-0036).
-  **`iptv`** installs *no* default route; it exists to receive multicast and
-  the carrier's IPTV subnet; `janus.network.igmpProxy` binds it to LANs.
-  **`custom`** installs only what `routes` says (policy routing table per
-  WAN for advanced users).
+  **`iptv`** installs no default route in the main table, from DHCPv4,
+  from PPPoE, or from an IPv6 router advertisement. Classless DHCP routes
+  are installed. The gateway is installed only in this WAN's routing table.
+  `rp_filter` is off on the interface, so a multicast source that is not
+  on-link is accepted (D-0079, T-0074). `ipv6.mode` defaults to `disabled`
+  on this role. A health check does not promote it. `mode` is `dhcp`,
+  `pppoe`, or `static`. `wwan` and `wifi` fail evaluation. The WAN is
+  masqueraded only when `nat` is true, and `nat` defaults to false.
+  `igmpProxy` may name it as upstream (§10). This role is how the router
+  itself joins a service subnet. A device that must sit on the service
+  uses a service bridge (§3.1). Carrier IPTV uses either form, and a line
+  can use both on different VLAN ids. **`custom`** installs only what
+  `routes` says (policy routing table per WAN for advanced users).
 * Every WAN gets its own routing table (`table = 100 + n`) with a rule
   `from <wan-address> lookup <table>` so replies leave the way they came.
+  The table holds that WAN's gateway even when the main table does not.
 * PPPoE runs as `pppd` in a hardened systemd unit; interface name is
   `ppp-<name>`. IPv6CP + DHCPv6-PD on the ppp interface is the `passthrough`
   IPv6 mode.
@@ -151,13 +255,23 @@ the LAN's IPv4 address, `ula-only` names the ULA, and `delegated` names
 the router's IPv6 link-local (`DNS=_link_local`). The delegated address
 itself is assigned at runtime, and an IPv4 literal is not an RDNSS address.
 
+`dhcp.rawOptions` is a list of `{ code, hex }`. `code` is 1–254. `hex` is
+an even-length string of hexadecimal octets, with no separators. The
+server sends each option in its offers and acknowledgements. This is how
+a tagged service port, which stays on the LAN, receives an option the
+device reads before it opens a tag. Option 125 is one such option. A code
+the LAN server already owns, including option 3 and option 6, fails
+evaluation when it also appears here. The option bytes are configuration.
+Janus does not supply a carrier's value. A service bridge does not run
+this server. On that bridge, DHCP is bridged with every other frame.
+
 ## 7. NAT and port forwarding
 
 * Masquerade: for every `(lan, wan)` pair where `lan.nat.enable` and wan is
   `default|backup|custom`, `oifname <wan> ip saddr <lan-subnet> masquerade`.
   `<wan>` is the link. A WAN with `mode = "wwan"` is `wwan-<peripheral>`,
-  the name networkd matches, not the peripheral name (T-0065). IPTV WANs
-  masquerade only if `iptv.nat = true`.
+  the name networkd matches, not the peripheral name (T-0065). A WAN with
+  `role = "iptv"` masquerades only when that WAN sets `nat = true`.
 * Port forwards:
 
 ```
@@ -236,13 +350,40 @@ Router-side addresses always use RFC 7217 stable-privacy
 (`IPv6StableSecretAddress`), never EUI-64 (FR-NET-032). Inbound IPv6 is
 zone-filtered like IPv4 (FR-NET-034).
 
-## 10. Multicast / IPTV
+## 10. IGMP
 
-`janus.network.igmpProxy = { enable; upstream = "iptv"; downstream = [ "lan" ]; }`
-runs `igmpproxy` (or `smcroute` for static groups) and opens the relevant
-forward rules. IPTV set-top boxes typically also need DHCP options relayed;
-the IPTV WAN's `dhcp.requestOptions` and a LAN-level `dhcp.relayOptions`
-cover this.
+A service bridge snoops IGMPv2 on its own (§3.1). It does not use the proxy
+in this section.
+
+```
+janus.network.igmpProxy = {
+  enable = false;
+  upstream = "iptv";            # a WAN whose role is iptv
+  downstream = [ "lan" ];       # LAN names
+};
+```
+
+`enable` defaults to false. True runs `igmpproxy` at IGMPv2. `upstream`
+is a WAN of role `iptv`. `downstream` names LANs. The proxy forwards IGMP
+reports from those LANs toward the upstream and forwards the joined groups
+back. The firewall accepts IGMP and UDP to `224.0.0.0/4` on that path.
+Static group lists and MLD are not this proxy. The upstream VLAN is not
+also a member of a service bridge.
+
+On a WAN of role `iptv`, the DHCP client sends the configured options.
+`vendorClass` is option 60 as text. `vendorClassHex` is option 60 as raw
+octets, the same `hex` form as §6. At most one of that pair is set.
+`clientId` and `clientIdHex` are option 61. At most one of that pair is
+set. networkd always sends its own client identifier, so a set value is
+sent by udhcpc and is the only option 61. The text is hex-encoded on the
+command line, so a colon stays inside the option (D-0080, T-0076). The
+mode is `dhcp`, `wwan`, or `wifi`. `requestOptions` are option numbers
+when a client id is set. An unset pair leaves option 61 to networkd.
+`hostname` is option 12. `rawOptions` adds further options, including
+option 125, and fails evaluation for a code that `vendorClass`,
+`clientId`, `hostname`, or the DHCP client already owns (53, 54, 50, 51,
+52). `requestOptions` is otherwise unchanged. `macAddress`, when set, is
+the MAC the DHCP client uses.
 
 ## 11. Wi-Fi
 

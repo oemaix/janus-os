@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-03 |
 
 ## 1. Architectural drivers
 
@@ -202,7 +202,7 @@ janus-os/
 │   │   ├── default.nix       imports + top-level assertions
 │   │   ├── hardware/         board option, peripherals
 │   │   ├── storage/          partitions, mounts, etc-overlay, seed
-│   │   ├── network/          ports, wan, lan, vlan, ipv6, dhcp, igmp
+│   │   ├── network/          ports, wan, lan, vlan, service bridge, ipv6, dhcp, igmp
 │   │   ├── firewall/         zones, rules, nat, hooks
 │   │   ├── proxy/            engine, nodes, subscriptions, groups, rules
 │   │   ├── dns/              policy

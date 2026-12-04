@@ -16,40 +16,9 @@
   wanNames = lib.attrNames cfg.wans;
   lanNames = lib.attrNames cfg.lans;
 
-  portIface = name: let
-    port = cfg.ports.${name};
-  in
-    if port.device != null
-    then port.device
-    else name;
-
-  vlanNetdev = vlan: "${vlan.port}.${toString vlan.id}";
-
-  vlanByRef = ref:
-    lib.findFirst (
-      n: n == ref || vlanNetdev cfg.vlans.${n} == ref
-    )
-    null (lib.attrNames cfg.vlans);
-
-  resolve = name:
-    if cfg.ports ? ${name}
-    then portIface name
-    else if vlanByRef name != null
-    then vlanNetdev cfg.vlans.${vlanByRef name}
-    else if cfg.wifi ? ${name}
-    then "wifi-${name}"
-    else name;
-
-  wanIface = name: let
-    wan = cfg.wans.${name};
-  in
-    if wan.mode == "pppoe"
-    then "ppp-${name}"
-    else if wan.mode == "wwan"
-    then "wwan-${wan.wwan.peripheral}"
-    else if wan.mode == "wifi"
-    then "wifi-${wan.uplink}"
-    else resolve wan.uplink;
+  ifaces = import ./ifaces.nix {inherit lib cfg;};
+  inherit (ifaces) portIface vlanNetdev vlanByRef wanIface;
+  resolve = ifaces.resolveMember;
 
   wanIndex = lib.listToAttrs (lib.imap0 (i: n: {
       name = n;
@@ -73,6 +42,10 @@
   in
     role == "default" || role == "backup";
 
+  # networkd always adds its own option 61. A configured value is sent by
+  # udhcpc, so that value is the only option 61 (T-0076).
+  ownClientId = wan: wan.dhcp.clientId != null || wan.dhcp.clientIdHex != null;
+
   ulaOf = name: lan: let
     raw =
       if lan.ipv6.ula == "auto"
@@ -90,6 +63,10 @@
   listenLans = config.janus.dns.listen.lans;
   told = name: listenLans == "all" || lib.elem name listenLans;
   toldDhcp = lib.filter told dhcpLanNames;
+  colonHex = hex:
+    lib.concatMapStringsSep ":" (i: builtins.substring (i * 2) 2 hex) (
+      lib.range 0 (lib.stringLength hex / 2 - 1)
+    );
   # systemd-escape -p of /sys/subsystem/net/devices/br-<lan>.
   bridgeDevice = name: "sys-subsystem-net-devices-${lib.replaceStrings ["-"] ["\\x2d"] "br-${name}"}.device";
 
@@ -118,7 +95,14 @@
           Kind = "vlan";
           Name = vlanNetdev vlan;
         };
-        vlanConfig.Id = vlan.id;
+        vlanConfig =
+          {
+            Id = vlan.id;
+            Protocol = "802.1q";
+          }
+          // lib.optionalAttrs (vlan.priority != 0) {
+            EgressQOSMaps = lib.concatMapStringsSep " " (p: "${toString p}:${toString vlan.priority}") (lib.range 0 7);
+          };
       };
     })
     cfg.vlans;
@@ -163,12 +147,20 @@
     };
 
   parentFile = name: vlans:
-    lib.optionalAttrs (vlans != [] && !(lib.any (lan: lib.elem name cfg.lans.${lan}.members) lanNames)) {
+  # A service bridge owns the physical port. VLAN netdevs hang off that bridge (T-0072).
+    lib.optionalAttrs (vlans != [] && !(lib.any (lan: lib.elem name cfg.lans.${lan}.members) lanNames) && ifaces.bridgesOn name == []) {
       "20-port-${name}" = {
         matchConfig.Name = portIface name;
         networkConfig.VLAN = vlans;
       };
     };
+
+  sendOptions = wan: let
+    d = wan.dhcp;
+    hexOpt = code: hex: "${toString code}:string:hex:${hex}";
+  in
+    lib.optional (d.vendorClassHex != null) (hexOpt 60 d.vendorClassHex)
+    ++ map (o: hexOpt o.code o.hex) d.rawOptions;
 
   wanFile = name: let
     wan = cfg.wans.${name};
@@ -177,10 +169,12 @@
       then "wwan-${wan.wwan.peripheral}"
       else if wan.mode == "wifi"
       then "wifi-${wan.uplink}"
-      else resolve wan.uplink;
+      else ifaces.resolveUplink wan.uplink;
     v6 = wan.ipv6.mode;
     dhcp = wan.mode == "dhcp" || wan.mode == "wwan" || wan.mode == "wifi";
-    both = dhcp && v6 != "disabled";
+    # udhcpc owns DHCPv4 when a client id is set (T-0076).
+    dhcp4 = dhcp && !ownClientId wan;
+    both = dhcp4 && v6 != "disabled";
   in
     if wan.mode == "pppoe"
     then {
@@ -207,12 +201,14 @@
             IPv6StableSecretAddress = true;
             IPv6LinkLocalAddressGenerationMode = "stable-privacy";
           }
-          // lib.optionalAttrs dhcp {
+          // lib.optionalAttrs dhcp4 {
             DHCP =
               if both
               then "yes"
               else "ipv4";
           }
+          // lib.optionalAttrs (ownClientId wan && v6 != "disabled") {DHCP = "ipv6";}
+          // lib.optionalAttrs (ownClientId wan) {KeepConfiguration = true;}
           // lib.optionalAttrs (wan.mode == "static" && wan.static.dns != []) {DNS = wan.static.dns;}
           // lib.optionalAttrs (wan.mode == "static") {DNSDefaultRoute = false;};
         address = lib.optional (wan.mode == "static" && wan.static.address != null) "${wan.static.address}/${toString wan.static.prefixLength}";
@@ -232,18 +228,28 @@
           Family = "ipv4";
         };
         dhcpV4Config =
-          lib.optionalAttrs dhcp {
+          lib.optionalAttrs dhcp4 {
             UseDNS = false;
             UseNTP = false;
             UseHostname = false;
             UseDomains = false;
-            UseRoutes = installDefault name;
+            # Classless routes stay. The default gateway does not, on role
+            # iptv (T-0074). custom installs neither.
+            UseRoutes = wan.role != "custom";
+            UseGateway = installDefault name;
             RouteMetric = wanMetric name;
             SendRelease = wan.dhcp.sendRelease;
           }
-          // lib.optionalAttrs (dhcp && wan.dhcp.hostname != null) {Hostname = wan.dhcp.hostname;}
-          // lib.optionalAttrs (dhcp && wan.dhcp.vendorClass != null) {VendorClassIdentifier = wan.dhcp.vendorClass;}
-          // lib.optionalAttrs (dhcp && wan.dhcp.clientId != null) {ClientIdentifier = wan.dhcp.clientId;};
+          // lib.optionalAttrs (dhcp4 && wan.dhcp.hostname != null) {Hostname = wan.dhcp.hostname;}
+          // lib.optionalAttrs (dhcp4 && wan.dhcp.vendorClass != null) {VendorClassIdentifier = wan.dhcp.vendorClass;}
+          // lib.optionalAttrs (dhcp4 && wan.dhcp.requestOptions != []) {
+            RequestOptions = lib.concatStringsSep " " wan.dhcp.requestOptions;
+          }
+          // lib.optionalAttrs (dhcp4 && sendOptions wan != []) {SendOption = sendOptions wan;};
+        ipv6AcceptRAConfig = lib.optionalAttrs (wan.role == "iptv" && (v6 == "slaac" || v6 == "dhcpv6-pd")) {
+          UseGateway = false;
+          UseRoutePrefix = false;
+        };
         linkConfig = lib.optionalAttrs (wan.macAddress != null) {MACAddress = wan.macAddress;};
       };
     };
@@ -360,7 +366,7 @@
       umask 077
       {
         printf 'plugin %s\n' ${lib.escapeShellArg "${pkgs.rp-pppoe}/lib/rp-pppoe.so"}
-        printf 'nic-%s\n' ${lib.escapeShellArg (resolve wan.uplink)}
+        printf 'nic-%s\n' ${lib.escapeShellArg (ifaces.resolveUplink wan.uplink)}
         printf 'user "%s"\n' "$(quote "$user")"
         printf 'password "%s"\n' "$(quote "$pass")"
         cat << 'EOF'
@@ -443,6 +449,11 @@
           ''
         }
         if [ -e "/sys/class/net/$iface" ]; then
+          ${lib.optionalString (wan.role == "iptv") ''
+          # Dots in the interface name are path separators for sysctl (T-0074).
+          key=$(printf '%s' "$iface" | ${pkgs.gnused}/bin/tr '.' '/')
+          ${pkgs.procps}/bin/sysctl -w "net.ipv4.conf.$key.rp_filter=0" >/dev/null || true
+        ''}
           op=$(${pkgs.coreutils}/bin/cat "/sys/class/net/$iface/operstate" 2>/dev/null || true)
           # Ethernet reports "up". PPP and some tunnels stay "unknown"
           # while the session has an address.
@@ -473,10 +484,30 @@
             ${pkgs.iproute2}/bin/ip rule add from "$addr" lookup "$table" priority "$pri"
           done
           # No "via" means the default route is on-link, as with PPPoE.
+          # Role iptv does not install that route in the main table. The
+          # lease or udhcpc still names the gateway for this table (T-0074).
           gw=$(${pkgs.iproute2}/bin/ip -4 route show default dev "$iface" | ${pkgs.gawk}/bin/awk '{
             saw = 1
             for (i = 1; i <= NF; i++) if ($i == "via" && $(i + 1) != "") { print $(i + 1); found = 1; exit }
           } END { if (saw && !found) print "dev" }')
+          if [ -z "$gw" ] && [ -e "/sys/class/net/$iface/ifindex" ]; then
+            idx=$(${pkgs.coreutils}/bin/cat "/sys/class/net/$iface/ifindex")
+            if [ -f "/run/systemd/netif/leases/$idx" ]; then
+              gw=$(${pkgs.gawk}/bin/awk -F= '$1=="ROUTER" { print $2; exit }' "/run/systemd/netif/leases/$idx")
+            fi
+          fi
+          if [ -z "$gw" ] && [ -s "/run/janus/wan/$name/router" ]; then
+            gw=$(${pkgs.gawk}/bin/awk 'NR==1 { print; exit }' "/run/janus/wan/$name/router")
+          fi
+          ${lib.optionalString (wan.mode == "pppoe") ''
+          if [ -z "$gw" ]; then
+            gw=dev
+          fi
+        ''}
+          case "$gw" in
+            dev | *[0-9].*[0-9].*[0-9].*[0-9]*) ;;
+            *) gw="" ;;
+          esac
           if [ "$gw" = dev ]; then
             ${pkgs.iproute2}/bin/ip route replace default dev "$iface" table "$table"
           elif [ -n "$gw" ]; then
@@ -488,6 +519,124 @@
       '')
       wanNames}
   '';
+
+  udhcpcHook = name: let
+    wan = cfg.wans.${name};
+    install = installDefault name;
+    metric = wanMetric name;
+  in
+    pkgs.writeShellScript "janus-udhcpc-hook-${name}" ''
+      set -eu
+      prefix() {
+        bits=0
+        old=$IFS
+        IFS=.
+        # shellcheck disable=SC2086
+        set -- $1
+        IFS=$old
+        for oct in "$@"; do
+          n=$oct
+          while [ "$n" -gt 0 ]; do
+            bits=$((bits + n % 2))
+            n=$((n / 2))
+          done
+        done
+        printf '%s' "$bits"
+      }
+      mkdir -p ${lib.escapeShellArg "/run/janus/wan/${name}"}
+      case "''${1:-}" in
+        bound|renew)
+          bits=$(prefix "''${subnet:-255.255.255.0}")
+          ${pkgs.iproute2}/bin/ip -4 addr flush dev "$interface"
+          ${pkgs.iproute2}/bin/ip addr add "$ip/$bits" dev "$interface"
+          first=""
+          for r in ''${router:-}; do
+            first=$r
+            break
+          done
+          if [ -n "$first" ]; then
+            printf '%s\n' "$first" > ${lib.escapeShellArg "/run/janus/wan/${name}/router"}
+            # janus-install-default ${
+        if install
+        then "1"
+        else "0"
+      }
+            if [ "${
+        if install
+        then "1"
+        else "0"
+      }" = 1 ]; then
+              ${pkgs.iproute2}/bin/ip route replace default via "$first" dev "$interface" metric ${toString metric}
+            fi
+          fi
+          if [ -n "''${dns:-}" ]; then
+            printf '%s\n' $dns | ${pkgs.coreutils}/bin/tr ' ' '\n' > ${lib.escapeShellArg "/run/janus/wan/${name}/dns"}
+          fi
+          ;;
+        deconfig)
+          ${pkgs.iproute2}/bin/ip -4 addr flush dev "$interface" || true
+          ;;
+      esac
+    '';
+
+  udhcpcRun = name: let
+    wan = cfg.wans.${name};
+    iface = wanIface name;
+    d = wan.dhcp;
+  in
+    pkgs.writeShellScript "janus-udhcpc-${name}" ''
+      set -eu
+      hex() {
+        printf '%s' "$1" | ${pkgs.coreutils}/bin/od -An -tx1 | ${pkgs.coreutils}/bin/tr -d ' \n'
+      }
+      args=()
+      ${
+        if d.clientIdHex != null
+        then ''args+=(-x ${lib.escapeShellArg "0x3d:${d.clientIdHex}"})''
+        else ''args+=(-x "0x3d:$(hex ${lib.escapeShellArg d.clientId})")''
+      }
+      ${lib.optionalString (d.vendorClassHex != null) ''
+        args+=(-x ${lib.escapeShellArg "0x3c:${d.vendorClassHex}"})
+      ''}
+      ${lib.optionalString (d.vendorClass != null) ''
+        args+=(-x "0x3c:$(hex ${lib.escapeShellArg d.vendorClass})")
+      ''}
+      ${lib.optionalString (d.hostname != null) ''
+        args+=(-x "0x0c:$(hex ${lib.escapeShellArg d.hostname})")
+      ''}
+      ${lib.concatMapStrings (o: ''
+          args+=(-x "$(printf '0x%02x:%s' ${toString o.code} ${lib.escapeShellArg o.hex})")
+        '')
+        d.rawOptions}
+      ${lib.concatMapStrings (r: ''
+          args+=(-O ${lib.escapeShellArg r})
+        '')
+        d.requestOptions}
+      exec ${pkgs.busybox}/bin/udhcpc -f -S -i ${lib.escapeShellArg iface} -s ${udhcpcHook name} ${lib.optionalString d.sendRelease "-R"} "''${args[@]}"
+    '';
+
+  udhcpcService = name:
+    lib.optionalAttrs (
+      ownClientId cfg.wans.${name}
+      && (
+        cfg.wans.${name}.mode
+        == "dhcp"
+        || cfg.wans.${name}.mode == "wwan"
+        || cfg.wans.${name}.mode == "wifi"
+      )
+    ) {
+      "janus-udhcpc-${name}" = {
+        description = "DHCP client for ${name}";
+        after = ["systemd-networkd.service"];
+        wantedBy = ["multi-user.target"];
+        serviceConfig = {
+          Type = "simple";
+          ExecStart = udhcpcRun name;
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+      };
+    };
 in {
   config = lib.mkMerge [
     {
@@ -499,16 +648,23 @@ in {
       # Name stable jacks even before a WAN or LAN uses them.
       systemd.network.links = lib.mkMerge (lib.mapAttrsToList portLink cfg.ports);
     }
-    (lib.mkIf (cfg.wans != {} || cfg.lans != {}) {
+    (lib.mkIf (cfg.wans != {} || cfg.lans != {} || cfg.serviceBridges != {}) {
       networking.useNetworkd = true;
       networking.useDHCP = false;
       # networkd enables systemd-resolved. Its mDNS socket is UDP 5353,
       # which Soloist needs. The engine catcher is 15353 (T-0035).
       services.resolved.settings.Resolve.MulticastDNS = false;
-      boot.kernel.sysctl = {
-        "net.ipv4.ip_forward" = lib.mkDefault 1;
-        "net.ipv6.conf.all.forwarding" = lib.mkDefault 1;
-      };
+      boot.kernel.sysctl =
+        {
+          "net.ipv4.ip_forward" = lib.mkDefault 1;
+          "net.ipv6.conf.all.forwarding" = lib.mkDefault 1;
+        }
+        // lib.optionalAttrs (lib.any (n: cfg.wans.${n}.role == "iptv") wanNames) {
+          # max(all, interface) is what the kernel enforces. all stays 0 so
+          # the iptv interface can be 0. Other interfaces keep 2 (T-0074).
+          "net.ipv4.conf.all.rp_filter" = lib.mkForce 0;
+          "net.ipv4.conf.default.rp_filter" = lib.mkForce 2;
+        };
 
       systemd.network.netdevs = lib.mkMerge [
         vlanNetdevs
@@ -539,7 +695,11 @@ in {
             lan = cfg.lans.${n};
           in "set:janus-${n},${lan.dhcp.rangeStart},${lan.dhcp.rangeEnd},${lan.dhcp.leaseTime}")
           dhcpLanNames;
-          dhcp-option = map (n: "tag:janus-${n},option:dns-server,${cfg.lans.${n}.address}") toldDhcp;
+          dhcp-option =
+            map (n: "tag:janus-${n},option:dns-server,${cfg.lans.${n}.address}") toldDhcp
+            ++ lib.concatLists (map (n:
+              map (o: "tag:janus-${n},${toString o.code},${colonHex o.hex}") cfg.lans.${n}.dhcp.rawOptions)
+            dhcpLanNames);
           dhcp-hostsfile = "/var/lib/janus/dhcp-hosts";
         };
       };
@@ -594,7 +754,7 @@ in {
           lib.optionalAttrs (wan.mode == "pppoe" && !pppFromSecret name) {
             "ppp/peers/janus-${name}".source = pkgs.writeText "peer-${name}" ''
               plugin ${pkgs.rp-pppoe}/lib/rp-pppoe.so
-              nic-${resolve wan.uplink}
+              nic-${ifaces.resolveUplink wan.uplink}
               user ${wan.pppoe.username}
               ${pppPeerBody name}
             '';
@@ -621,6 +781,7 @@ in {
           };
         })
         (lib.mkMerge (map pppService wanNames))
+        (lib.mkMerge (map udhcpcService wanNames))
         (lib.mkIf (wanNames != []) {
           janus-wan-policy = {
             description = "Record WAN DNS and reply-path routes";

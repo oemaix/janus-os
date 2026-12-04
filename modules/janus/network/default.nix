@@ -58,7 +58,7 @@
 
   known = name: lib.elem name linkNames;
 in {
-  imports = [./lower.nix ./wifi.nix ./station.nix ./wwan.nix ./health.nix];
+  imports = [./lower.nix ./wifi.nix ./station.nix ./wwan.nix ./health.nix ./service-bridge.nix ./igmp.nix];
 
   options.janus.network = {
     ports = mkOption {
@@ -101,6 +101,11 @@ in {
             type = types.ints.between 1 4094;
             description = "802.1Q VLAN id.";
           };
+          priority = mkOption {
+            type = types.ints.between 0 7;
+            default = 0;
+            description = "802.1p priority on tags this netdev transmits.";
+          };
         };
       });
       default = {};
@@ -125,7 +130,12 @@ in {
           role = mkOption {
             type = types.enum ["default" "backup" "custom" "iptv"];
             default = "default";
-            description = "Routing role. iptv is specified and deferred until after 1.0.";
+            description = "Routing role. iptv installs no default route. docs/06 §4.";
+          };
+          nat = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Masquerade this WAN. Only role iptv reads this. Other roles masquerade from the LAN. docs/06 §4.";
           };
           metric = mkOption {
             type = types.nullOr types.int;
@@ -138,12 +148,38 @@ in {
                 vendorClass = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "DHCP vendor class.";
+                  description = "DHCP option 60 as text. Not set together with vendorClassHex.";
+                };
+                vendorClassHex = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "DHCP option 60 as even-length hexadecimal octets, with no separators.";
                 };
                 clientId = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "DHCP client id.";
+                  description = "DHCP option 61 as text. udhcpc sends it, so it is the only option 61. Not set together with clientIdHex.";
+                };
+                clientIdHex = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "DHCP option 61 as even-length hexadecimal octets, with no separators.";
+                };
+                rawOptions = mkOption {
+                  type = types.listOf (types.submodule {
+                    options = {
+                      code = mkOption {
+                        type = types.ints.between 1 254;
+                        description = "DHCP option code.";
+                      };
+                      hex = mkOption {
+                        type = types.str;
+                        description = "Even-length hexadecimal octets, with no separators.";
+                      };
+                    };
+                  });
+                  default = [];
+                  description = "Further DHCP options, including option 125. docs/06 §10.";
                 };
                 requestOptions = mkOption {
                   type = types.listOf types.str;
@@ -356,10 +392,15 @@ in {
             description = "MAC clone for a carrier lock.";
           };
         };
-        config = lib.mkIf (config.role == "backup" || (config.role == "default" && outer.janus.network.internal.multipleDefaults)) {
-          healthCheck.enable = lib.mkDefault true;
-          healthCheck.targets = lib.mkDefault ["1.1.1.1" "9.9.9.9"];
-        };
+        config = lib.mkMerge [
+          (lib.mkIf (config.role == "iptv") {
+            ipv6.mode = lib.mkDefault "disabled";
+          })
+          (lib.mkIf (config.role == "backup" || (config.role == "default" && outer.janus.network.internal.multipleDefaults)) {
+            healthCheck.enable = lib.mkDefault true;
+            healthCheck.targets = lib.mkDefault ["1.1.1.1" "9.9.9.9"];
+          })
+        ];
       }));
       default = {};
       description = "WAN uplinks. docs/06 §4.";
@@ -415,6 +456,22 @@ in {
             type = types.str;
             default = "12h";
             description = "DHCP lease time.";
+          };
+          dhcp.rawOptions = mkOption {
+            type = types.listOf (types.submodule {
+              options = {
+                code = mkOption {
+                  type = types.ints.between 1 254;
+                  description = "DHCP option code.";
+                };
+                hex = mkOption {
+                  type = types.str;
+                  description = "Even-length hexadecimal octets, with no separators.";
+                };
+              };
+            });
+            default = [];
+            description = "Options added to offers and acknowledgements. docs/06 §6.";
           };
           dhcp.staticLeases = mkOption {
             type = types.attrsOf (types.submodule {
@@ -583,6 +640,63 @@ in {
       description = "LAN bridges. docs/06 §5.";
     };
 
+    serviceBridges = mkOption {
+      type = types.attrsOf (types.submodule {
+        options = {
+          wan = mkOption {
+            type = types.str;
+            description = "Ethernet port on the WAN side. Not a VLAN, Wi-Fi, or WWAN interface.";
+          };
+          wanUntagged = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Bridge untagged frames on wan. Requires vlans to be empty.";
+          };
+          vlans = mkOption {
+            type = types.listOf (types.submodule {
+              options = {
+                id = mkOption {
+                  type = types.ints.between 1 4094;
+                  description = "802.1Q VLAN id.";
+                };
+                priority = mkOption {
+                  type = types.ints.between 0 7;
+                  default = 0;
+                  description = "802.1p priority on the egress tag. Ignored on a non-egress id.";
+                };
+                egress = mkOption {
+                  type = types.nullOr types.bool;
+                  default = null;
+                  description = "Tag pushed toward the WAN. Defaults to true when vlans has one entry.";
+                };
+              };
+            });
+            default = [];
+            description = "VLAN ids accepted from the WAN. Exactly one is egress when the list is longer than one.";
+          };
+          ports = mkOption {
+            type = types.listOf (types.submodule {
+              options = {
+                port = mkOption {
+                  type = types.str;
+                  description = "LAN-side Ethernet port.";
+                };
+                mode = mkOption {
+                  type = types.enum ["untagged" "tagged"];
+                  default = "untagged";
+                  description = "Untagged leaves every LAN. Tagged may stay in a LAN.";
+                };
+              };
+            });
+            default = [];
+            description = "Ports the bridge hands the service to.";
+          };
+        };
+      });
+      default = {};
+      description = "L2 service bridges. No address, DHCP server, NAT, or proxy. docs/06 §3.1.";
+    };
+
     wifi = mkOption {
       type = types.attrsOf (types.submodule {
         options = {
@@ -655,12 +769,12 @@ in {
           enable = mkOption {
             type = types.bool;
             default = false;
-            description = "IGMP proxy. Deferred until after 1.0.";
+            description = "Run igmpproxy at IGMPv2. Default false.";
           };
           upstream = mkOption {
             type = types.nullOr types.str;
             default = null;
-            description = "Upstream WAN name.";
+            description = "WAN of role iptv.";
           };
           downstream = mkOption {
             type = types.listOf types.str;
@@ -670,7 +784,7 @@ in {
         };
       };
       default = {};
-      description = "IGMP/MLD proxy. docs/06 §10.";
+      description = "IGMPv2 proxy from a role iptv WAN to named LANs. docs/06 §10.";
     };
   };
 
@@ -884,13 +998,15 @@ in {
               }
               {
                 assertion =
-                  net.passphrase == null
+                  net.passphrase
+                  == null
                   || (lib.stringLength net.passphrase >= 8 && lib.stringLength net.passphrase <= 63);
                 message = "janus.network.wans.${n}.wifi.networks.${toString i}.passphrase must be 8 to 63 characters.";
               }
               {
                 assertion =
-                  net.passphraseSecret == null
+                  net.passphraseSecret
+                  == null
                   || (
                     (options ? sops)
                     && (config.sops.secrets ? ${net.passphraseSecret})
@@ -930,9 +1046,5 @@ in {
           message = "A station interface name matches an access-point interface.";
         }
       ];
-
-    warnings =
-      lib.optional cfg.igmpProxy.enable "janus.network.igmpProxy is deferred until after 1.0."
-      ++ lib.concatMap (n: lib.optional (cfg.wans.${n}.role == "iptv") "janus.network.wans.${n}.role = iptv installs no default route. IGMP is deferred until after 1.0.") wanNames;
   };
 }
