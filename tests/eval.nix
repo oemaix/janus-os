@@ -3943,6 +3943,14 @@ in {
       grep -q '/bin/awk ' ${script}
       grep -q 'set -euo pipefail' ${script}
       grep -q 'while read -r cidr' ${script}
+      if grep -q ' metric ' ${script}; then
+        echo "dhcp policy installs a metric route" >&2
+        exit 1
+      fi
+      if grep -q 'route del default' ${script}; then
+        echo "dhcp policy deletes a default route" >&2
+        exit 1
+      fi
       if grep -E '(^|[^/[:alnum:]])ip -4' ${script}; then
         echo "janus-wan-policy calls ip from PATH" >&2
         exit 1
@@ -4023,6 +4031,202 @@ in {
       test "$("$jqbin" -r "$filter" "$root/nested.json")" = "9.9.9.9"
       echo ok > "$out"
     '';
+  eval-pppoe-default = let
+    pppoe = role: extra:
+      mk [
+        base
+        {
+          janus.network.wans.wan =
+            {
+              uplink = "wan";
+              mode = "pppoe";
+              inherit role;
+              pppoe = {
+                username = "alice";
+                passwordFile = "/var/lib/janus/secrets/pppoe";
+              };
+            }
+            // extra;
+        }
+      ];
+    os = pppoe "default" {};
+    backup = pppoe "backup" {};
+    iptv = pppoe "iptv" {};
+    custom = pppoe "custom" {};
+    metric = pppoe "default" {metric = 50;};
+    scriptOf = cfg: cfg.config.systemd.services.janus-wan-policy.serviceConfig.ExecStart;
+    script = scriptOf os;
+    pre = os.config.systemd.services.janus-pppoe-wan.serviceConfig.ExecStartPre;
+    prep =
+      if builtins.isList pre
+      then builtins.head pre
+      else pre;
+    pppFiles = lib.filterAttrs (_: net: (net.matchConfig.Name or "") == "ppp-wan") os.config.systemd.network.networks;
+    ipStub = pkgs.writeShellScript "pppoe-policy-ip-stub" ''
+      printf '%s\n' "$*" >> "$JANUS_IP_LOG"
+      case "$1 $2 $3" in
+        "-4 -o addr")
+          if [ -n "''${JANUS_IP_NOADDR:-}" ]; then
+            exit 0
+          fi
+          printf '%s\n' "2: ppp-wan inet 100.64.0.2 peer 100.64.0.1/32 scope global"
+          ;;
+        "-6 -o addr")
+          if [ -n "''${JANUS_IP_V6:-}" ]; then
+            printf '%s\n' "2: ppp-wan inet6 2001:db8::1/64 scope global"
+          fi
+          ;;
+        "-4 route show")
+          ;;
+        "rule del from")
+          exit 1
+          ;;
+        "rule add from" | "route replace default" | "route del default")
+          ;;
+        *)
+          echo "unexpected ip: $*" >&2
+          exit 1
+          ;;
+      esac
+    '';
+  in
+    pkgs.runCommand "eval-pppoe-default" {} ''
+      set -eu
+      grep -q nodefaultroute ${prep}
+      if grep -E '^[[:space:]]*defaultroute$' ${prep}; then
+        echo "pppd installs a metric-0 default" >&2
+        exit 1
+      fi
+      test ${toString (builtins.length (lib.attrNames pppFiles))} = 0
+      grep -q 'route replace default dev "$iface" metric 100' ${script}
+      grep -q 'route replace default dev "$iface" table "$table"' ${script}
+      grep -q 'route del default dev "$iface" metric 100' ${script}
+      grep -q 'route del default dev "$iface" metric 50' ${script}
+      if grep -q 'route show default' ${script} || grep -q 'route show default' ${scriptOf backup}; then
+        echo "pppoe policy copies a leftover default" >&2
+        exit 1
+      fi
+      grep -q 'metric 1100' ${scriptOf backup}
+      grep -q 'route del default dev "$iface" metric 50' ${scriptOf backup}
+      if grep -q 'metric 100' ${scriptOf backup}; then
+        echo "backup pppoe uses the default metric" >&2
+        exit 1
+      fi
+      grep -q 'metric 50' ${scriptOf metric}
+      if grep -q 'metric 100' ${scriptOf metric}; then
+        echo "explicit pppoe metric was ignored" >&2
+        exit 1
+      fi
+      if grep -q 'metric ' ${scriptOf iptv} || grep -q 'metric ' ${scriptOf custom}; then
+        echo "iptv or custom pppoe installs a default" >&2
+        exit 1
+      fi
+      ip=$(grep -o '/nix/store/[^ ]*/bin/ip' ${script} | head -1)
+      networkctl=$(grep -o '/nix/store/[^ ]*/bin/networkctl' ${script} | head -1)
+      test -x "$ip"
+      test -n "$networkctl"
+      root=$TMPDIR/pppoe-policy
+      mkdir -p "$root/sys/class/net/ppp-wan" "$root/bin"
+      printf '%s\n' '#!/bin/sh' 'exit 1' > "$root/bin/networkctl"
+      chmod +x "$root/bin/networkctl"
+      sed -e "s|$ip|${ipStub}|g" -e "s|$networkctl|$root/bin/networkctl|g" -e "s|/run/janus|$root/run|g" -e "s|/sys/class/net|$root/sys/class/net|g" -e "s|/run/systemd/netif/leases|$root/leases|g" ${script} > "$root/policy"
+      chmod +x "$root/policy"
+      sed -e "s|$ip|${ipStub}|g" -e "s|$networkctl|$root/bin/networkctl|g" -e "s|/run/janus|$root/run|g" -e "s|/sys/class/net|$root/sys/class/net|g" -e "s|/run/systemd/netif/leases|$root/leases|g" ${scriptOf iptv} > "$root/iptv"
+      chmod +x "$root/iptv"
+      sed -e "s|$ip|${ipStub}|g" -e "s|$networkctl|$root/bin/networkctl|g" -e "s|/run/janus|$root/run|g" -e "s|/sys/class/net|$root/sys/class/net|g" -e "s|/run/systemd/netif/leases|$root/leases|g" ${scriptOf backup} > "$root/backup"
+      chmod +x "$root/backup"
+      export JANUS_IP_LOG=$root/ip.log
+      : > "$JANUS_IP_LOG"
+      printf 'unknown\n' > "$root/sys/class/net/ppp-wan/operstate"
+      "$root/policy"
+      test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "pppoe default was installed with via" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      "$root/policy"
+      test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      : > "$JANUS_IP_LOG"
+      printf 'down\n' > "$root/sys/class/net/ppp-wan/operstate"
+      "$root/policy"
+      test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q 'route del' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "an addressed down pppoe session lost its default" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_NOADDR=1 "$root/policy"
+      test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "a down pppoe session kept its default" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      printf 'up\n' > "$root/sys/class/net/ppp-wan/operstate"
+      JANUS_IP_NOADDR=1 "$root/policy"
+      test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "operstate up without an address installed a default" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      printf 'unknown\n' > "$root/sys/class/net/ppp-wan/operstate"
+      JANUS_IP_NOADDR=1 JANUS_IP_V6=1 "$root/policy"
+      test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "pppoe with only ipv6 installed an ipv4 default" >&2
+        exit 1
+      fi
+      unset JANUS_IP_NOADDR
+      unset JANUS_IP_V6
+      : > "$JANUS_IP_LOG"
+      "$root/backup"
+      test "$(grep -c '^route replace default dev ppp-wan metric 1100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+        echo "backup pppoe copied a default" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_NOADDR=1 "$root/backup"
+      test "$(grep -c '^route del default dev ppp-wan metric 1100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
+      if grep -q 'route replace' "$JANUS_IP_LOG"; then
+        echo "backup pppoe without an address installed a default" >&2
+        exit 1
+      fi
+      unset JANUS_IP_NOADDR
+      : > "$JANUS_IP_LOG"
+      rm -rf "$root/sys/class/net/ppp-wan"
+      "$root/policy"
+      if grep -q 'route ' "$JANUS_IP_LOG"; then
+        echo "a missing pppoe device was given a route" >&2
+        exit 1
+      fi
+      mkdir -p "$root/sys/class/net/ppp-wan"
+      printf 'unknown\n' > "$root/sys/class/net/ppp-wan/operstate"
+      : > "$JANUS_IP_LOG"
+      "$root/policy"
+      test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
+      test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
+      : > "$JANUS_IP_LOG"
+      "$root/iptv"
+      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route del' "$JANUS_IP_LOG"; then
+        echo "iptv pppoe installed a default" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
   eval-backup-health = let
     os = mk [
       base
@@ -4039,6 +4243,24 @@ in {
       }
     ];
     script = os.config.systemd.services.janus-wan-health.serviceConfig.ExecStart;
+    ipStub = pkgs.writeShellScript "wan-health-ip-stub" ''
+      printf '%s\n' "$*" >> "$JANUS_IP_LOG"
+      case "$1 $2 $3" in
+        "-4 route show")
+          if [ -n "''${JANUS_HEALTH_ONLINK:-}" ]; then
+            printf '%s\n' "default dev eth1 scope link metric 1100"
+          else
+            printf '%s\n' "default via 10.1.1.1 dev eth1 proto dhcp metric 1100"
+          fi
+          ;;
+        "route del default" | "route replace default")
+          ;;
+        *)
+          echo "unexpected ip: $*" >&2
+          exit 1
+          ;;
+      esac
+    '';
   in
     pkgs.runCommand "eval-backup-health" {} ''
       test ${
@@ -4048,8 +4270,42 @@ in {
       } = yes
       echo ${lib.escapeShellArg (lib.concatStringsSep " " os.config.janus.network.wans.spare.healthCheck.targets)} | grep -q 1.1.1.1
       grep -q 'iface=eth0' ${script}
+      grep -q 'bif=eth1' ${script}
       grep -q 'role=default' ${script}
       grep -q 'healthy=' ${script}
+      grep -q 'route replace default dev "$bif" metric 50' ${script}
+      grep -q 'route replace default via "$gw" dev "$bif" metric 50' ${script}
+      if grep -q 'print $3' ${script}; then
+        echo "backup health treats field 3 as a gateway" >&2
+        exit 1
+      fi
+      ip=$(grep -o '/nix/store/[^ ]*/bin/ip' ${script} | head -1)
+      ping=$(grep -o '/nix/store/[^ ]*/bin/ping' ${script} | head -1)
+      test -x "$ip"
+      test -x "$ping"
+      root=$TMPDIR/wan-health
+      mkdir -p "$root/wan/main" "$root/bin"
+      printf '%s\n' '#!/bin/sh' 'exit 1' > "$root/bin/ping"
+      chmod +x "$root/bin/ping"
+      sed -e "s|$ip|${ipStub}|g" -e "s|$ping|$root/bin/ping|g" -e "s|/run/janus|$root|g" ${script} > "$root/health"
+      chmod +x "$root/health"
+      printf '2\n' > "$root/wan/main/fails"
+      export JANUS_IP_LOG=$root/ip.log
+      : > "$JANUS_IP_LOG"
+      JANUS_HEALTH_ONLINK=1 "$root/health"
+      grep -qx 'route replace default dev eth1 metric 50' "$JANUS_IP_LOG"
+      if grep -q ' via ' "$JANUS_IP_LOG"; then
+        echo "on-link backup was promoted with via" >&2
+        exit 1
+      fi
+      : > "$JANUS_IP_LOG"
+      unset JANUS_HEALTH_ONLINK
+      "$root/health"
+      grep -qx 'route replace default via 10.1.1.1 dev eth1 metric 50' "$JANUS_IP_LOG"
+      if grep -qx 'route replace default dev eth1 metric 50' "$JANUS_IP_LOG"; then
+        echo "a via backup was promoted on-link" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
   eval-groups-explicit = let

@@ -111,8 +111,15 @@
       exit 0
     fi
     bif=${lib.escapeShellArg backupIface}
-    gw=$(${pkgs.iproute2}/bin/ip -4 route show default dev "$bif" | ${pkgs.gawk}/bin/awk '{print $3; exit}')
-    if [ -n "$gw" ]; then
+    # Field 3 of an on-link route is the device name, not a gateway.
+    # PPPoE is that shape (T-0071). A via route stays a via route.
+    gw=$(${pkgs.iproute2}/bin/ip -4 route show default dev "$bif" | ${pkgs.gawk}/bin/awk '{
+      saw = 1
+      for (i = 1; i <= NF; i++) if ($i == "via" && $(i + 1) != "") { print $(i + 1); found = 1; exit }
+    } END { if (saw && !found) print "dev" }')
+    if [ "$gw" = dev ]; then
+      ${pkgs.iproute2}/bin/ip route replace default dev "$bif" metric 50
+    elif [ -n "$gw" ]; then
       ${pkgs.iproute2}/bin/ip route replace default via "$gw" dev "$bif" metric 50
     fi
   '';

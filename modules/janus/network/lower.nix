@@ -472,6 +472,27 @@
             ${pkgs.iproute2}/bin/ip rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
             ${pkgs.iproute2}/bin/ip rule add from "$addr" lookup "$table" priority "$pri"
           done
+          ${lib.optionalString (wan.mode == "pppoe" && installDefault name) ''
+          # pppd is started with nodefaultroute. An IPv4 address is the
+          # session. operstate up and a global IPv6 address are not.
+          # Metric 50 is the health promotion. Leaving it, or copying any
+          # remaining on-link default into the WAN table, keeps a dead
+          # session in the path (T-0071). iptv and custom do not reach
+          # here. DHCP and static stay on networkd.
+          has4=0
+          if ${pkgs.iproute2}/bin/ip -4 -o addr show dev "$iface" | ${pkgs.gawk}/bin/awk 'NF { found = 1 } END { exit found ? 0 : 1 }'; then
+            has4=1
+          fi
+          if [ "$has4" = 1 ]; then
+            ${pkgs.iproute2}/bin/ip route replace default dev "$iface" metric ${toString (wanMetric name)}
+            ${pkgs.iproute2}/bin/ip route replace default dev "$iface" table "$table"
+          else
+            ${pkgs.iproute2}/bin/ip route del default dev "$iface" metric ${toString (wanMetric name)} 2>/dev/null || true
+            ${pkgs.iproute2}/bin/ip route del default dev "$iface" metric 50 2>/dev/null || true
+            ${pkgs.iproute2}/bin/ip route del default dev "$iface" table "$table" 2>/dev/null || true
+          fi
+        ''}
+          ${lib.optionalString (!(wan.mode == "pppoe" && installDefault name)) ''
           # No "via" means the default route is on-link, as with PPPoE.
           gw=$(${pkgs.iproute2}/bin/ip -4 route show default dev "$iface" | ${pkgs.gawk}/bin/awk '{
             saw = 1
@@ -482,6 +503,7 @@
           elif [ -n "$gw" ]; then
             ${pkgs.iproute2}/bin/ip route replace default via "$gw" dev "$iface" table "$table"
           fi
+        ''}
         else
           ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/up-since"
         fi

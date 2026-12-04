@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-05 |
 
 ## 1. Substrate
 
@@ -73,6 +73,9 @@ Semantics:
 * **`default`** WAN installs the default route (metric ordering when several
   `default`s exist). **`backup`** installs a higher-metric default route and
   becomes active when health checks of all lower-metric defaults fail.
+  The promotion is metric 50: `default via <gateway> dev <iface>` when
+  that backup route has a gateway, and `default dev <iface>` when it is
+  on-link.
   An unset metric is 100 plus the WAN index, or 1100 plus the index for
   a backup, so a backup stays above every default (D-0036).
   **`iptv`** installs *no* default route; it exists to receive multicast and
@@ -81,9 +84,17 @@ Semantics:
   WAN for advanced users).
 * Every WAN gets its own routing table (`table = 100 + n`) with a rule
   `from <wan-address> lookup <table>` so replies leave the way they came.
-* PPPoE runs as `pppd` in a hardened systemd unit; interface name is
-  `ppp-<name>`. IPv6CP + DHCPv6-PD on the ppp interface is the `passthrough`
-  IPv6 mode.
+* PPPoE runs as `pppd` in a systemd unit; interface name is
+  `ppp-<name>`. The unit keeps `nodefaultroute`, so pppd does not install
+  a metric-0 route. For `default` and `backup`, `janus-wan-policy` installs
+  `default dev ppp-<name>` at this WAN's metric in the main table and the
+  same on-link default in table `100 + n` while `ppp-<name>` has an IPv4
+  address. `operstate` and an IPv6 address do not count. When that IPv4
+  address is gone, the timer removes both routes and
+  `default dev ppp-<name> metric 50`, and it does not copy a remaining
+  default from that device into the WAN table. `iptv` and `custom` install
+  neither. DHCP and static keep their routes in networkd. IPv6CP +
+  DHCPv6-PD on the ppp interface is the `passthrough` IPv6 mode.
 * WAN DNS servers learned via DHCP/PPPoE are recorded to
   `/run/janus/wan/<name>/dns` for the DNS policy layer but are **not**
   installed into `resolv.conf` (FR-DNS-002).
