@@ -170,13 +170,25 @@ prune_log() {
   keep=$2
   [ -s "$log" ] || return 0
   cutoff=$(($(date +%s) - keep))
-  tmp=$(mktemp)
+  dir=$(dirname "$log")
+  mkdir -p "$dir"
   touch "${log}.lock"
   {
     flock 9
+    tmp=$(mktemp "$dir/.prune.XXXXXX")
+    # A truncated last line must not abort the unit. An end_unix that is
+    # not a number throws inside the comparison, and that also exits jq.
+    # numbers is empty for those values, so // uses 0 and the line drops
+    # (T-0070).
     # shellcheck disable=SC2016
-    jq -c --argjson cut "$cutoff" 'select((.end_unix // 0) >= $cut)' "$log" > "$tmp"
-    mv "$tmp" "$log"
+    if ! jq -Rc --argjson cut "$cutoff" 'fromjson? | select(type == "object" and (((.end_unix | numbers) // 0) >= $cut))' "$log" > "$tmp"; then
+      rm -f -- "$tmp"
+      exit 1
+    fi
+    chmod 0600 "$tmp"
+    sync -- "$tmp"
+    mv -- "$tmp" "$log"
+    sync -- "$dir"
   } 9>>"${log}.lock"
 }
 

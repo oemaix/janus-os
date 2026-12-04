@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-01 |
+| Last updated | 2026-12-04 |
 
 ## 1. Scope
 
@@ -641,8 +641,11 @@ file in that directory, an fsync, and a rename (*05* §5). A temporary
 file on another mount is not a rename, and a kill during the copy
 leaves a short file (T-0068). The probe prunes before it reads the
 cache. A file that does not parse is missing to that read, including
-`probe-stamp.json`. The probe runs only when some selector constrains
-`latency`, including the default target.
+`probe-stamp.json`. The label document at
+`/var/lib/janus/engine/node-labels.json` is written with that same
+temporary file, fsync, and rename. A file that does not parse is missing
+to the node list and to the HMI snapshot (T-0069). The probe runs only
+when some selector constrains `latency`, including the default target.
 
 ```
 janus.proxy.labels.latency = {

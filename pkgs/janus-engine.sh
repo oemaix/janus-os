@@ -27,6 +27,53 @@ ensure_dirs() {
   mkdir -p /var/lib/janus/engine /var/lib/janus/geodata /var/lib/janus/subscriptions /var/lib/janus/secrets
 }
 
+# Temp file beside the destination, mode, fsync, rename, fsync the
+# directory (*05* §5). PrivateTmp makes /tmp another mount, and mv then
+# truncates the destination first (T-0068, T-0070). The mode is set
+# before the name appears, so a reader never sees the mktemp mode.
+publish_state() {
+  publish_src=$1
+  publish_dest=$2
+  publish_mode=$3
+  publish_group=${4:-}
+  publish_dir=$(dirname "$publish_dest")
+  mkdir -p "$publish_dir"
+  publish_tmp=$(mktemp "$publish_dir/.tmp.XXXXXX")
+  if ! cp -- "$publish_src" "$publish_tmp"; then
+    rm -f -- "$publish_tmp"
+    return 1
+  fi
+  if [ -n "$publish_group" ]; then
+    if ! chgrp "$publish_group" "$publish_tmp"; then
+      rm -f -- "$publish_tmp"
+      return 1
+    fi
+  fi
+  if ! chmod "$publish_mode" "$publish_tmp"; then
+    rm -f -- "$publish_tmp"
+    return 1
+  fi
+  if ! sync -- "$publish_tmp"; then
+    rm -f -- "$publish_tmp"
+    return 1
+  fi
+  if ! mv -- "$publish_tmp" "$publish_dest"; then
+    rm -f -- "$publish_tmp"
+    return 1
+  fi
+  sync -- "$publish_dir"
+}
+
+publish_cfg() {
+  publish_cfg_src=$1
+  publish_cfg_dest=$2
+  if grep -q '^janus-engine:' /etc/group 2>/dev/null; then
+    publish_state "$publish_cfg_src" "$publish_cfg_dest" 0640 janus-engine
+  else
+    publish_state "$publish_cfg_src" "$publish_cfg_dest" 0600
+  fi
+}
+
 tproxy_route() {
   ip rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
   ip -6 rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
@@ -167,6 +214,19 @@ merge_nodes() {
       name=${file##*/}
       name=${name%.json}
       if jq -e --arg name "$name" 'has($name)' "$meta" >/dev/null; then
+        # A short file is what a cross-mount mv leaves behind (T-0070).
+        # jq -e on the document is not this check (T-0068).
+        if ! jq -e 'type == "array"' "$file" >/dev/null 2>&1; then
+          if [ -f "${file}.prev" ] && jq -e 'type == "array"' "${file}.prev" >/dev/null 2>&1; then
+            echo "janus: subscription ${name} cache is corrupt; restoring previous cache" >&2
+            publish_state "${file}.prev" "$file" 0600
+          else
+            echo "janus: subscription ${name} cache is corrupt; dropping it" >&2
+            rm -f -- "$file"
+            sync -- "$(dirname "$file")"
+            continue
+          fi
+        fi
         cp "$file" "$picked/$count.json"
         count=$((count + 1))
       fi
@@ -448,17 +508,11 @@ render_config() {
   else
     sing-box check -c "$out"
   fi
-  if [ -f "$cfg" ]; then
-    cp -a "$cfg" "${cfg}.prev"
+  if [ -f "$cfg" ] && jq -c . "$cfg" >/dev/null 2>&1; then
+    publish_cfg "$cfg" "${cfg}.prev"
   fi
-  mv "$out" "$cfg"
-  if grep -q '^janus-engine:' /etc/group 2>/dev/null; then
-    chgrp janus-engine "$cfg"
-    chmod 0640 "$cfg"
-  else
-    chmod 0600 "$cfg"
-  fi
-  rm -f "$nodes" "$work" "$selected"
+  publish_cfg "$out" "$cfg"
+  rm -f "$out" "$nodes" "$work" "$selected"
 }
 
 # A function called from `if` ignores set -e, and so does a subshell it starts.
@@ -628,27 +682,26 @@ refresh_one() {
     fail_sub "${name} returned ${count} nodes, minimum is ${min}"
   fi
   dest="/var/lib/janus/subscriptions/${name}.json"
-  if [ -f "$dest" ]; then
-    cp -a "$dest" "${dest}.prev"
+  if [ -f "$dest" ] && jq -e 'type == "array"' "$dest" >/dev/null 2>&1; then
+    publish_state "$dest" "${dest}.prev" 0600
   fi
-  mv "$nodes" "$dest"
-  chmod 0600 "$dest"
-  rm -f "$raw"
+  publish_state "$nodes" "$dest" 0600
+  rm -f "$nodes" "$raw"
   if ! render_or_fail; then
     if [ -f "${dest}.prev" ]; then
-      mv "${dest}.prev" "$dest"
+      publish_state "${dest}.prev" "$dest" 0600
     fi
     if [ -f "${cfg}.prev" ]; then
-      mv "${cfg}.prev" "$cfg"
+      publish_cfg "${cfg}.prev" "$cfg"
     fi
     fail_sub "render after refreshing ${name} failed"
   fi
   if ! systemctl restart janus-engine.service; then
     if [ -f "${dest}.prev" ]; then
-      mv "${dest}.prev" "$dest"
+      publish_state "${dest}.prev" "$dest" 0600
     fi
     if [ -f "${cfg}.prev" ]; then
-      mv "${cfg}.prev" "$cfg"
+      publish_cfg "${cfg}.prev" "$cfg"
     fi
     systemctl restart janus-engine.service || true
     fail_sub "engine did not reload ${name}"
@@ -672,7 +725,11 @@ show_nodes() {
   picked=$(mktemp)
   picked_nodes "$picked"
   src=$labels
-  if [ ! -f "$src" ]; then
+  if [ -f "$src" ] && ! jq -e 'type == "object"' "$src" >/dev/null 2>&1; then
+    echo "janus: node labels file ${labels} is corrupt; ignoring" >&2
+    src=$(mktemp)
+    echo '{}' > "$src"
+  elif [ ! -f "$src" ]; then
     src=$(mktemp)
     echo '{}' > "$src"
   fi

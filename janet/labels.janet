@@ -1004,7 +1004,7 @@
   (var slash -1)
   (var i 0)
   (each c path
-    (when (= c "/") (set slash i))
+    (when (= c (chr "/")) (set slash i))
     (++ i))
   (string (string/slice path 0 (+ slash 1)) name))
 
@@ -1012,24 +1012,35 @@
   (var slash -1)
   (var i 0)
   (each c path
-    (when (= c "/") (set slash i))
+    (when (= c (chr "/")) (set slash i))
     (++ i))
-  (if (< slash 1) "." (string/slice path 0 slash)))
+  (cond
+    (< slash 0) "."
+    (= slash 0) "/"
+    (string/slice path 0 slash)))
 
 # write-temp, fsync, rename (*05* §5). A rename without fsync can come
 # back as a short file after power loss (T-0068).
+# (each) yields bytes. Comparing a byte to "/" never matches (T-0069).
+# JANUS_SYNC is the absolute sync. A label render check empties PATH.
 (defn fsync-path [path]
-  (def code (os/execute ["sync" "--" path] :p))
+  (def bin (or (os/getenv "JANUS_SYNC") "sync"))
+  (def code (os/execute [bin "--" path] :p))
   (unless (= code 0)
     (error (string "janus: sync " path))))
 
 (defn spit-atomic [path text]
   (def tmp (string path ".tmp"))
-  (spit tmp text)
-  (os/chmod tmp 8r600)
-  (fsync-path tmp)
-  (os/rename tmp path)
-  (fsync-path (parent-dir path)))
+  (try
+    (do
+      (spit tmp text)
+      (os/chmod tmp 8r600)
+      (fsync-path tmp)
+      (os/rename tmp path)
+      (fsync-path (parent-dir path)))
+    ([err]
+      (try (os/rm tmp) ([_] nil))
+      (error err))))
 
 (defn run-probes [model nodes engine latency-path probes-path]
   (def defs (label-defs model))
@@ -1171,6 +1182,15 @@
   (def many-bucket (get ((geoip-buckets many) :v4) 203))
   (label-expect (and (string? many-bucket) (= (length many-bucket) (* 32 7))) "ipv4 prefixes stay packed")
   (label-expect (= (geoip-lookup many "203.0.7.9") "jp") "packed table still matches")
+  (label-expect (= (sibling-path "/var/lib/janus/engine/latency.json" "probe-stamp.json")
+                   "/var/lib/janus/engine/probe-stamp.json")
+                "sibling-path keeps the absolute directory")
+  (label-expect (= (sibling-path "latency.json" "probe-stamp.json") "probe-stamp.json")
+                "sibling-path keeps a relative file")
+  (label-expect (= (parent-dir "/var/lib/janus/engine/latency.json") "/var/lib/janus/engine")
+                "parent-dir keeps the absolute directory")
+  (label-expect (= (parent-dir "/latency.json") "/") "parent-dir of a root file is /")
+  (label-expect (= (parent-dir "latency.json") ".") "parent-dir of a bare name is .")
   (def bad (string "/tmp/janus-label-bad-" (os/time) ".json"))
   (spit bad "{\"a\":12")
   (label-expect (nil? (read-json-file bad)) "a cache that does not parse is missing")

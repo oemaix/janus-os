@@ -1372,6 +1372,14 @@ in {
         echo "JANUS_DIG is assigned and not exported" >&2
         exit 1
       fi
+      grep -q '^export JANUS_SYNC=' ${proxyBin}
+      if grep -q '^JANUS_SYNC=' ${proxyBin}; then
+        echo "JANUS_SYNC is assigned and not exported" >&2
+        exit 1
+      fi
+      syncbin=$(sed -n 's/^export JANUS_SYNC=//p' ${proxyBin})
+      test -x "$syncbin"
+      test "$(basename "$syncbin")" = sync
       dig=$(sed -n 's/^export JANUS_DIG=//p' ${proxyBin})
       test -x "$dig"
       test "$(basename "$dig")" = dig
@@ -4669,14 +4677,15 @@ in {
       jq -e 'any(.outbounds[]; .protocol == "vmess")' xray-geo.json >/dev/null
       mkdir -p "$TMPDIR/empty-bin"
       janet_bin=$(dirname "$(command -v janet)")
+      sync_bin=$(command -v sync)
       printf '%s\n' '#!/bin/sh' 'printf "%s\n" "203.0.113.50"' > "$TMPDIR/fake-dig"
       chmod +x "$TMPDIR/fake-dig"
-      dig_env=(env JANUS_DIG="$TMPDIR/fake-dig" PATH="$TMPDIR/empty-bin:$janet_bin")
+      dig_env=(env JANUS_DIG="$TMPDIR/fake-dig" JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       "''${dig_env[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels dig-labels.json --output dig-geo.json
       jq -e '.["cnix/a"].region == "us"' dig-labels.json >/dev/null
       sing-box check -c dig-geo.json
       # A resolver that cannot be started is a failed lookup. The render still finishes.
-      miss_env=(env -u JANUS_DIG PATH="$TMPDIR/empty-bin:$janet_bin")
+      miss_env=(env -u JANUS_DIG JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       if "''${miss_env[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels miss-labels.json --output miss-geo.json; then
         :
       else
@@ -4685,7 +4694,7 @@ in {
       fi
       jq -e '.["cnix/a"] | has("region") | not' miss-labels.json >/dev/null
       sing-box check -c miss-geo.json
-      bad_dig=(env JANUS_DIG="$TMPDIR/no-such-dig" PATH="$TMPDIR/empty-bin:$janet_bin")
+      bad_dig=(env JANUS_DIG="$TMPDIR/no-such-dig" JANUS_SYNC="$sync_bin" PATH="$TMPDIR/empty-bin:$janet_bin")
       "''${bad_dig[@]}" janet "$script" render --model geo-model.json --nodes geo-nodes.json --engine sing-box --rule-set remote --resolve --geoip geo.dat --labels bad-dig-labels.json --output bad-dig-geo.json
       jq -e '.["cnix/a"] | has("region") | not' bad-dig-labels.json >/dev/null
       echo ok > "$out"
@@ -5010,7 +5019,7 @@ in {
     spec = os.config.environment.etc."janus/audit.json".text;
   in
     pkgs.runCommand "eval-audit" {
-      nativeBuildInputs = [pkgs.jq];
+      nativeBuildInputs = [pkgs.jq pkgs.util-linux];
     } ''
       set -eu
       printf '%s\n' ${lib.escapeShellArg spec} | jq -e '.enable == true and (.cidrs | index("192.168.10.1/24"))' >/dev/null
@@ -5019,12 +5028,48 @@ in {
       dir=$TMPDIR/audit
       mkdir -p "$dir"
       jq -nc --arg path "$dir/log.jsonl" '{enable:true, retention:"7d", path:$path, cidrs:["192.168.10.1/24"]}' > "$dir/audit.json"
+      now=$(date +%s)
+      {
+        printf '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":%s}\n' "$now"
+        printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":1}'
+        printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":"soon"}'
+        printf '%s' '{"proto":"tcp","trunc'
+      } > "$dir/log.jsonl"
       {
         printf '%s\n' '[DESTROY] tcp 6 src=10.0.0.8 dst=203.0.113.9 sport=1 dport=443 packets=1 bytes=1 src=203.0.113.9 dst=10.0.0.8 sport=443 dport=1 packets=1 bytes=1'
         printf '%s\n' '[DESTROY] tcp 6 src=192.168.10.20 dst=203.0.113.9 sport=40000 dport=443 packets=2 bytes=40 src=203.0.113.9 dst=192.168.10.20 sport=443 dport=40000 packets=2 bytes=60'
       } | JANUS_AUDIT_JSON=$dir/audit.json JANUS_AUDIT_FEED=1 ${bin} record
-      test "$(wc -l < "$dir/log.jsonl" | tr -d '[:space:]')" = 1
+      test "$(wc -l < "$dir/log.jsonl" | tr -d '[:space:]')" = 2
       jq -e '.src == "192.168.10.20"' "$dir/log.jsonl" >/dev/null
+      if grep -q trunc "$dir/log.jsonl"; then
+        echo "a truncated audit line still fails startup" >&2
+        exit 1
+      fi
+      if grep -q soon "$dir/log.jsonl"; then
+        echo "a non-numeric end_unix still stays in the audit log" >&2
+        exit 1
+      fi
+      jq -s -e 'map(select(.end_unix == 1)) | length == 0' "$dir/log.jsonl" >/dev/null
+      grep -q 'end_unix | numbers' ${bin}
+      real_sync=$(command -v sync)
+      mkdir -p "$dir/spy"
+      cat > "$dir/spy/sync" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$dir/sync.log"
+exec "$real_sync" "\$@"
+EOF
+      chmod +x "$dir/spy/sync"
+      sed -n '/^prune_log()/,/^}/p' ${../pkgs/janus-audit.sh} > "$dir/prune.sh"
+      . "$dir/prune.sh"
+      # prune_log assigns dir. Keep the paths from before that call.
+      sync_log=$dir/sync.log
+      beside=$dir/beside
+      mkdir -p "$beside"
+      printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":9999999999}' > "$beside/connections.jsonl"
+      : > "$sync_log"
+      PATH="$dir/spy:$PATH" prune_log "$beside/connections.jsonl" 604800
+      grep -F -- "-- $beside/.prune." "$sync_log" >/dev/null
+      grep -qxF -- "-- $beside" "$sync_log"
       echo ok > "$out"
     '';
   eval-slots = let
@@ -8123,9 +8168,11 @@ in {
       echo ok > "$out"
     '';
   eval-label-prune = pkgs.runCommand "eval-label-prune" {
-    nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils];
+    nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils pkgs.janet pkgs.sing-box pkgs.util-linux];
   } ''
     set -euo pipefail
+    # Sourced helpers assign out. The derivation output has to stay put.
+    result=$out
     root=$TMPDIR/state
     mkdir -p "$root/engine"
     latency=$root/engine/latency.json
@@ -8180,7 +8227,181 @@ in {
     fi
     test "$(cat "$latency")" = '"keep"'
     test "$(cat "$probes")" = '{}'
-    echo ok > "$out"
+    if grep -q 'mv "$out" "$cfg"' ${../pkgs/janus-engine.sh}; then
+      echo "render still moves the config across mounts" >&2
+      exit 1
+    fi
+    if grep -q 'mv "$nodes" "$dest"' ${../pkgs/janus-engine.sh}; then
+      echo "refresh still moves the subscription across mounts" >&2
+      exit 1
+    fi
+    grep -q 'mktemp "$publish_dir/.tmp.' ${../pkgs/janus-engine.sh}
+    grep -q 'sync -- "$publish_dir"' ${../pkgs/janus-engine.sh}
+    sed -n '/^publish_state()/,/^}/p' ${../pkgs/janus-engine.sh} > publish.sh
+    sed -e "s|/var/lib/janus|$root/var/lib/janus|g" -e "s|/etc/janus|$root/etc/janus|g" ${../pkgs/janus-engine.sh} > engine.sed
+    sed -n '/^ensure_dirs()/,/^}/p' engine.sed > ensure.sh
+    sed -n '/^merge_nodes()/,/^}/p' engine.sed > merge.sh
+    sed -n '/^show_nodes()/,/^}/p' engine.sed > show.sh
+    sed -n '/^picked_nodes()/,/^}/p' engine.sed > picked.sh
+    # shellcheck disable=SC1091
+    . ./publish.sh
+    . ./ensure.sh
+    . ./merge.sh
+    . ./picked.sh
+    . ./show.sh
+    mkdir -p "$root/bin" "$root/var/lib/janus/subscriptions" "$root/var/lib/janus/engine" "$root/etc/janus" "$root/hmi"
+    cat > "$root/bin/sync" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SYNC_LOG"
+exit 0
+EOF
+    chmod +x "$root/bin/sync"
+    (
+      export SYNC_LOG=$root/sync.log
+      printf 'v' > "$root/src"
+      PATH="$root/bin:$PATH" publish_state "$root/src" "$root/engine/out.json" 0640
+    )
+    test "$(stat -c %a "$root/engine/out.json")" = 640
+    test "$(cat "$root/engine/out.json")" = v
+    grep -qxF -- "-- $root/engine" "$root/sync.log"
+    grep -q '\.tmp\.' "$root/sync.log"
+    printf '%s\n' '{"a":{"format":"auto"}}' > "$root/etc/janus/subscriptions.json"
+    printf '%s\n' '[{"name":"manual"}]' > "$root/etc/janus/nodes-built.json"
+    meta=$root/etc/janus/subscriptions.json
+    built=$root/etc/janus/nodes-built.json
+    sub=$root/var/lib/janus/subscriptions/a.json
+    printf '%s' '[{"name":"a/broken"' > "$sub"
+    printf '%s\n' '[{"name":"a/prev"}]' > "''${sub}.prev"
+    merged=$(merge_nodes)
+    jq -e '.[0].name == "a/prev"' "$sub" >/dev/null
+    jq -e 'any(.[]; .name == "a/prev") and any(.[]; .name == "manual")' "$merged" >/dev/null
+    rm -f "''${sub}.prev"
+    printf '%s' '{"broken' > "$sub"
+    merged=$(merge_nodes)
+    if [ -e "$sub" ]; then
+      echo "a corrupt subscription with no previous cache was kept" >&2
+      exit 1
+    fi
+    jq -e 'any(.[]; .name == "manual") and all(.[]; .name != "a/prev")' "$merged" >/dev/null
+    labels=$root/var/lib/janus/engine/node-labels.json
+    printf '%s' '{"a/one":' > "$labels"
+    printf '%s\n' '{}' > "$root/proxies.json"
+    JANUS_ENGINE=sing-box JANUS_JSON=1 JANUS_PROXIES=$root/proxies.json show_nodes > "$root/nodes.out"
+    jq -e '.nodes == []' "$root/nodes.out" >/dev/null
+    printf 'proxy\t1\nmode\trule-based\n' > "$root/hmi/conf"
+    : > "$root/hmi/picked"
+    sed "s|/var/lib/janus/engine/node-labels.json|$labels|g" ${../pkgs/janus-hmi-snapshot.sh} > "$root/hmi/snap.sh"
+    JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/bad.out"
+    if grep -q $'node\t' "$root/hmi/bad.out"; then
+      echo "a corrupt label document still reaches the HMI snapshot" >&2
+      exit 1
+    fi
+    printf '%s\n' '{"a/one":{"vendor":"a"}}' > "$labels"
+    JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/good.out"
+    grep -q $'node\ta/one\t0\tvendor=a' "$root/hmi/good.out"
+    # render_config and refresh_one have to run. A grep for the old mv
+    # strings stays green if those functions publish some other way.
+    pub=$root/publish
+    eng=$pub/var/lib/janus/engine
+    sub=$pub/var/lib/janus/subscriptions
+    mkdir -p "$pub/etc/janus" "$eng" "$sub" "$pub/var/lib/janus/subscription-urls" "$pub/bin"
+    cat > "$pub/etc/janus/proxy-model.json" <<'EOF'
+{"mode":"rule-based","defaultTarget":{},"blockQuic":false,"rules":[],"subscriptionNames":["a"],"dns":{"domestic":{"resolvers":["https://dns.alidns.com/dns-query"],"domains":[]},"remote":{"resolvers":["https://1.1.1.1/dns-query"],"via":"direct"},"fakeIp":{"enable":false,"exclude":[]},"hosts":{},"forwarders":{},"ipv6Answers":"keep"}}
+EOF
+    printf '%s\n' '[{"name":"a/seed","protocol":"vmess","server":"203.0.113.10","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$pub/etc/janus/nodes-built.json"
+    printf '%s\n' '{}' > "$pub/etc/janus/subscriptions.json"
+    {
+      printf '%s\n' 'set -euo pipefail'
+      sed \
+        -e "s|/var/lib/janus|$pub/var/lib/janus|g" \
+        -e "s|/etc/janus|$pub/etc/janus|g" \
+        ${../pkgs/janus-engine.sh}
+    } > "$pub/engine.sh"
+    # grep -q in a pipeline exits early. Under pipefail that SIGPIPE fails the
+    # test even when the call is present (T-0064).
+    render_body=$(sed -n '/^render_config()/,/^}/p' "$pub/engine.sh")
+    refresh_body=$(sed -n '/^refresh_one()/,/^}/p' "$pub/engine.sh")
+    grep -q 'publish_cfg "$out" "$cfg"' <<< "$render_body"
+    grep -q 'publish_state "$nodes" "$dest" 0600' <<< "$refresh_body"
+    real_sync=$(command -v sync)
+    cat > "$pub/bin/sync" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$pub/sync.log"
+exec "$real_sync" "\$@"
+EOF
+    chmod +x "$pub/bin/sync"
+    : > "$pub/sync.log"
+    PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" render
+    cfg=$eng/config.json
+    labels=$eng/node-labels.json
+    test -f "$cfg"
+    test -f "$labels"
+    test ! -e "$labels.tmp"
+    if [ -n "$(find "$eng" -name '.tmp.*' -print)" ]; then
+      echo "render left a temporary file in the engine directory" >&2
+      exit 1
+    fi
+    jq -e 'any(.outbounds[]; .type == "vmess" and .server == "203.0.113.10")' "$cfg" >/dev/null
+    jq -e 'has("a/seed")' "$labels" >/dev/null
+    grep -F -- "-- $eng/.tmp." "$pub/sync.log" >/dev/null
+    grep -F -- "-- $labels.tmp" "$pub/sync.log" >/dev/null
+    grep -qxF -- "-- $eng" "$pub/sync.log"
+    test "$(stat -c %a "$labels")" = 600
+    cfg_mode=$(stat -c %a "$cfg")
+    if grep -q '^janus-engine:' /etc/group; then
+      test "$cfg_mode" = 640
+    else
+      test "$cfg_mode" = 600
+    fi
+    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1}}' > "$pub/etc/janus/subscriptions.json"
+    printf '%s\n' 'https://example.test/sub' > "$pub/var/lib/janus/subscription-urls/a"
+    printf '%s\n' '[{"name":"a/old","protocol":"vmess","server":"203.0.113.11","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$sub/a.json"
+    share_json='{"v":"2","ps":"Tokyo JP 1","add":"203.0.113.12","port":"443","id":"b831381d-6324-4d53-ad4f-8cda48b30811","aid":"0","scy":"auto","net":"tcp","tls":"tls","sni":"www.example.com"}'
+    {
+      printf 'vmess://'
+      printf '%s' "$share_json" | base64 -w0
+      printf '\n'
+    } > "$pub/share.txt"
+    cat > "$pub/bin/curl" <<EOF
+#!/bin/sh
+out=""
+prev=""
+for arg in "\$@"; do
+  if [ "\$prev" = -o ]; then
+    out=\$arg
+  fi
+  prev=\$arg
+done
+[ -n "\$out" ]
+cp "$pub/share.txt" "\$out"
+EOF
+    cat > "$pub/bin/systemctl" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+    chmod +x "$pub/bin/curl" "$pub/bin/systemctl"
+    : > "$pub/sync.log"
+    PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" refresh a
+    jq -e 'any(.[]; .name == "a/Tokyo JP 1" and .server == "203.0.113.12")' "$sub/a.json" >/dev/null
+    jq -e 'any(.[]; .name == "a/old")' "$sub/a.json.prev" >/dev/null
+    test "$(stat -c %a "$sub/a.json")" = 600
+    test "$(stat -c %a "$sub/a.json.prev")" = 600
+    grep -F -- "-- $sub/.tmp." "$pub/sync.log" >/dev/null
+    grep -qxF -- "-- $sub" "$pub/sync.log"
+    if [ -n "$(find "$sub" -name '.tmp.*' -print)" ]; then
+      echo "refresh left a temporary file in the subscription directory" >&2
+      exit 1
+    fi
+    jq -e 'any(.outbounds[]; .server == "203.0.113.12")' "$cfg" >/dev/null
+    echo ok > "$result"
   '';
   eval-engine-reentry = pkgs.runCommand "eval-engine-reentry" {} ''
     set -eu
