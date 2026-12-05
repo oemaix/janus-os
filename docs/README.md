@@ -17,7 +17,8 @@ points at `manual/ai.md`. This directory stays the definition suite.
 How to report a defect or send a change is
 [CONTRIBUTING.md](../CONTRIBUTING.md). How to report a vulnerability is
 [SECURITY.md](../SECURITY.md).
-What the code already contains, and what it does not, is *13*. Router
+What the code already contains, and what it does not, is *13*. What
+the bench has tried, and what it has not, is *24*. Router
 commands are fixed in *14*. Build-host commands are fixed in *16*.
 Choices that are not ADRs are *18*. Explanations are *19*.
 Implementation tarpits are *22*. How the kernel profiles are built is *23*.
@@ -37,6 +38,7 @@ Implementation tarpits are *22*. How the kernel profiles are built is *23*.
 | 08 | [Configuration Reference](08-configuration-reference.md) | The `janus.*` option tree exposed to users | Users, developers |
 | 09 | [Build and Deployment](09-build-and-deployment.md) | Flake layout, image build, cross-compilation, deployment workflow | Developers, users |
 | 10 | [Hardware Support](10-hardware-support.md) | Supported boards and peripherals, support tiers | Users, developers |
+| 24 | [Lab reference](24-lab-reference.md) | What the bench has tried, and what it has not | Users, developers |
 | 11 | [Security Model](11-security.md) | Threat model, access control, privacy controls | Developers, reviewers |
 | 12 | [Operations and Maintenance](12-operations.md) | Day-2 tasks: policy changes, data refresh, monitoring, recovery | Users, operators |
 | 13 | [Roadmap](13-roadmap.md) | Phased plan, current progress, notes for later work | Everyone |

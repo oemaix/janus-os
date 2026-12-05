@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-05 |
 
 ## 1. Terminology
 
@@ -22,7 +22,8 @@
 1.0 includes every Tier 1, Tier 2, and Tier 3 board in §3 and every
 peripheral marked supported in §4.3 (D-0046). A planned or unsupported
 row stays out. `x86_64-test` stays a CI image. Tier is the test
-obligation for that release, not a reason to omit the profile.
+obligation for that release, not a reason to omit the profile. What
+this bench has tried is *24*.
 
 ## 3. Boards
 
@@ -33,7 +34,7 @@ obligation for that release, not a reason to omit the profile.
 | **Raspberry Pi 4 / CM4** (`rpi4`) | BCM2711 · aarch64 | Pi 4: 1× 1 GbE. CM4: that port on the official IO board. USB 3 NICs are peripherals. Wi-Fi 5 onboard when the chip is fitted. | 2 | Tier 2 (D-0016). EEPROM firmware, FAT `config.txt`, hybrid MBR so the bootloader finds the GPT boot partition. One `eth0`; the profile does not choose a WAN. The onboard radio is a WPA2 access point, 2.4 GHz or 5 GHz, when `match.onboard` is set (§4.12, D-0064). A Compute Module 4 without the wireless chip leaves that unset. The Pi 400 is not a board: it has no Ethernet jack (D-0032). |
 | **Raspberry Pi 3 / 3+** (`rpi3`) | BCM2837 · aarch64 | 1× 100 MbE (USB 2 shared). Onboard Wi-Fi on the Pi 3 and Pi 3+. | 2 | Low throughput; fine for tunnel-only use behind another router. FAT `config.txt`, hybrid MBR so the boot ROM finds the GPT boot partition. The SD card is built-in `sdhost`. The boot files are `bcm2837-rpi-3-b.dtb` and `bcm2837-rpi-3-b-plus.dtb`. The onboard radio is a 2.4 GHz WPA2 access point when `match.onboard` is set (§4.12, D-0064). A Pi 2 v1.2 uses this profile and leaves that unset. |
 | **Raspberry Pi Zero 2 W** | BCM2710A1 · aarch64 | Wi-Fi 4 + Bluetooth, no Ethernet | 1 | Owner's lab. 512 MiB RAM. Needs a USB Ethernet peripheral for a wired WAN or LAN. The micro-USB port is a host (§3.7, D-0072). FAT `config.txt`, hybrid MBR. The onboard radio is a 2.4 GHz WPA2 access point (§4.7, D-0043). Bluetooth is present and unused. Later audio output is *13*. Not a 500-node target. INA219 UPS overlay is part of this board's lab setup (FR-HW-008). |
-| **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8192EU as the access point (§4.4), CSR Bluetooth. |
+| **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
@@ -60,7 +61,8 @@ profile lists `ahci`, and that board builds `SATA_AHCI` as a module.
 
 ### 3.1 Yanyu STX-R19F
 
-Measured on the lab unit (OpenWrt kernel 4.14, hostname Mercury).
+Measured on the lab unit (OpenWrt kernel 4.14, hostname Mercury). The
+Janus image has since booted on that board, including Limine (*24*).
 
 | Item | Value |
 |------|--------|
@@ -348,7 +350,7 @@ are not part of the profile. QMI and MBIM are not how this unit attaches.
 | MediaTek MT7921AU | `0e8d:7961` | wifi (AP, STA, concurrent) | supported (§4.8, D-0066) |
 | Realtek RTL8812AU | `0bda:8812` | wifi | unsupported (out-of-tree driver) |
 | Realtek RTL8188CUS | `0bda:8176` | wifi (STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` (§4.4) |
-| Realtek RTL8188EUS | `0bda:8179` | wifi (STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` (§4.4) |
+| Realtek RTL8188EUS | `0bda:8179` | wifi (STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` (§4.4). A FAST FW150US without 免驱版 2.0 is this id. |
 | Realtek RTL8192EU | `0bda:818b` | wifi (AP or STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` (§4.4) |
 | Realtek RTL8188FU | `0bda:f179` | wifi (AP or STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` (§4.4) |
 | Realtek RTL8188GU (RTL8710BU, FAST FW150US 免驱版 2.0) | `0bda:b711` (cold plug `0bda:1a2b`) | wifi (AP or STA, 2.4 GHz HT20) | supported via in-tree `rtl8xxxu` after StandardEject (§4.4, D-0074) |
@@ -425,15 +427,17 @@ picks `rtl8710bufw_SMIC.bin` or `rtl8710bufw_UMC.bin` from the package
 revision, so the image ships both. `rtl8710bu_fops` sets `supports_ap`
 and does not set `supports_concurrent`. The profile is an access point
 or a station, 2.4 GHz. On the measured station the interface came up
-HT20. The access point was not exercised on that unit.
+HT20. The Le Potato access point on this stick works (*24*). A FAST
+FW150US without the mark 免驱版 2.0 is RTL8188EUS (`0bda:8179`). That
+stick is a station and does not use this eject.
 
 RTL8188CUS is a station. The same driver sets `supports_ap` for that
 family, and the measured access-point rate was about 4 Mbit/s. Janus
 does not offer the role. RTL8188EUS does not set the flag. The driver
 picks one of the three RTL8188CUS names from the chip revision.
 
-The lab Le Potato uses RTL8188CUS as the station and RTL8192EU as the
-access point. The ids differ, so `match.usbPath` is optional. Two
+The lab Le Potato uses RTL8188CUS as the station and RTL8188GU as the
+access point (*24*). The ids differ, so `match.usbPath` is optional. Two
 sticks of one id still need a distinct port or a distinct MAC. The
 port is the kernel USB name, such as `1-1.2`, the directory under
 `/sys/bus/usb/devices/` that has no colon. The role follows that
@@ -658,7 +662,7 @@ RTL8192EU (`0bda:818b`), RTL8188FU (`0bda:f179`), and RTL8188GU
 (`0bda:b711`) are an access point or a station (§4.4). The RTL8188GU
 configuration names `b711`. The image ejects the cold-plug id
 `0bda:1a2b` (D-0074). The lab Le Potato uses RTL8188CUS as
-`role = "backup"` and RTL8192EU as the LAN access point. Both radios
+`role = "backup"` and RTL8188GU as the LAN access point (*24*). Both radios
 are 2.4 GHz HT20. The access point keeps its configured channel.
 Unset, that is 6. The expected load is a few clients. With a lease
 on the Ethernet WAN, that WAN keeps the default route (D-0036).

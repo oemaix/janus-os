@@ -1,0 +1,84 @@
+# 24 — Lab reference
+
+| Field | Value |
+|-------|-------|
+| Status | Draft |
+| Version | 0.1.0 |
+| Last updated | 2026-12-05 |
+
+This file is a quick reference for the lab bench. Read it before
+treating a board profile, or a finished item in *13*, as something the
+bench has already seen. *10* is the hardware the image accepts, and the
+test a release owes. *13* is what the code contains. A row here can say
+"not tested" while the image still contains that feature. This file
+adds no requirement.
+
+Change a cell when a named board has an outcome. Leave "not tested"
+until then.
+
+| Word | Meaning |
+|------|---------|
+| works | The bench has seen this succeed. |
+| partial | It came up. The row names the limit. |
+| not tested | This bench has no result. |
+
+`x86_64-test` is the CI guest. It is not a lab board.
+
+## 1. Boards
+
+| Board | Profile | Lab |
+|-------|---------|-----|
+| Raspberry Pi Zero 2 W | `rpi-zero-2w` | works |
+| Libre Computer Le Potato | `le-potato` | works |
+| NanoPi R4S | `nanopi-r4s` | works |
+| Yanyu STX-R19F | `yanyu-stx-r19f` | works. Janus boots, including Limine. The jack map in *10* §3.1 was read on OpenWrt. |
+| StarFive VisionFive 2 | `visionfive2` | works |
+| ROCK Pi 4C v1.2 | `rockpi-4c` | not tested. The unit is in the lab. The Janus image has not been booted. |
+| Raspberry Pi 4 / CM4 | `rpi4` | not tested |
+| Raspberry Pi 3 / 3+ | `rpi3` | not tested |
+| Raspberry Pi 2 v1.1 | `rpi2` | not tested |
+
+## 2. Peripherals
+
+| Peripheral | Board | Lab |
+|------------|-------|-----|
+| Onboard radio, 2.4 GHz WPA2 access point | Zero 2 W | works |
+| RTL8188CUS (`0bda:8176`) station, backup beside Ethernet | Le Potato | works |
+| RTL8188GU (`0bda:b711`), FAST FW150US 免驱版 2.0 | Le Potato | works. Access point. The same retail name without 免驱版 2.0 is RTL8188EUS (`0bda:8179`), a station. |
+| RTL8192EU (`0bda:818b`) access point, 2.4 GHz | Le Potato | partial. Tried briefly. |
+| Fibocom NL668 (`05c6:90b6`), Ethernet mode | Le Potato | works. DHCP answers when the SIM and the antennas are fitted. Janus sends no APN. |
+| EigenComm (`19d1:0001`), Ethernet WWAN | Zero 2 W | works |
+| Waveshare 1.3" panel, SPI | Zero 2 W | works |
+| mcuzone INA219 (`0x40`) | Zero 2 W | works |
+| CSR dongle (`0a12:0001`) | Le Potato | partial. The dongle is present. Audio has not been tried. |
+
+Every other peripheral marked supported in *10* §4.3 is not tested on
+this bench. That includes the USB Ethernet adapters, the MediaTek
+sticks, the Huawei and Quectel modems, and the Pi 3 and Pi 4 onboard
+radios.
+
+RTL8188CUS as an access point measured about 4 Mbit/s. Janus does not
+offer that role.
+
+## 3. Major features
+
+| Feature | Lab |
+|---------|-----|
+| Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. |
+| Power cut | works. Repeated cuts in the lab. |
+| Ethernet WAN and LAN, DHCP, NAT, firewall | works on the boards that boot Janus. |
+| PPPoE | works |
+| Wi-Fi access point | works. Zero 2 W onboard radio, and Le Potato with RTL8188GU. Pi 3 and Pi 4 onboard radios are not tested. |
+| Wi-Fi station as a backup WAN | works. RTL8188CUS on Le Potato, beside Ethernet. |
+| WWAN | works. NL668 on Le Potato, and EigenComm on the Zero 2 W. |
+| A second WAN taking over | not tested |
+| Proxy carrying LAN traffic | works. An older image on wuxiao (2026-10-18) failed TCP on the sing-box system stack. This image uses the gvisor stack. |
+| Subscription refresh | works |
+| Maintenance page | partial. It does the job. It is still awkward to use. |
+| Status panel | partial. It does the job on the Zero 2 W. It is still awkward to use. |
+| Tailscale | works |
+| WireGuard | not tested |
+| A/B slot update | partial. Writing the inactive slot and booting it works. The next boot without `janus-build deploy --confirm` has not been tried, so the return to the previous slot is not tested. |
+
+Figures in *10* §5 are targets for a later bench. ROCK Pi 4C and the
+Yanyu are marked untested there.

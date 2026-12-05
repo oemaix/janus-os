@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-19 |
+| Last updated | 2026-12-05 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -87,3 +87,4 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0071 | Why is a closed-fail log not a rule at the end of the forward chain? | sing-box drops that traffic with a blackhole route in table 2022. The packet never reaches the forward chain. The log looks up that blackhole and leaves the route in place. xray drops it by tproxy while the process is down. The log matches mark `0x4a02` after that tproxy sets the mark, and it is removed when the process is up. See D-0069 and T-0029. |
 | Q-0072 | Why does the Zero 2 W micro-USB port register a root hub and show no device? | The mainline tree leaves that port in OTG mode, with gadget FIFO sizes and no `vbus-supply`. `dwc2` registers the hub and does not enumerate the stick. The Pi 2 and Pi 3 use the host include for the same controller. OpenWrt on this board uses downstream `dwc_otg`, which this kernel does not have. See D-0072 and *10* §3.7. |
 | Q-0073 | Why does RTL8188GU name `0bda:b711` when a cold plug shows `0bda:1a2b`? | `1a2b` is the CD-ROM identity. `usb-storage` ignores it, and `rtl8xxxu` binds `0bda:b711` after StandardEject. The rename rule matches the USB id on the netdev, which is `b711`. Naming `1a2b` fails evaluation. See D-0074 and *10* §4.4. |
+| Q-0074 | Why is one FAST FW150US `0bda:b711` and another `0bda:8179`? | The mark 免驱版 2.0 is RTL8188GU (`0bda:b711`), an access point or a station. A cold plug of that stick is `0bda:1a2b`. The same retail name without that mark is RTL8188EUS (`0bda:8179`), a station. See D-0074 and *10* §4.4. |

@@ -4,10 +4,11 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-22 |
+| Last updated | 2026-12-05 |
 
 This file is the implementation plan, the progress of the code, and the
-notes for work that is specified but not started. Choices are *18*.
+notes for work that is specified but not started. What the lab has
+tried is *24*. Choices are *18*.
 Explanations are *19*. Implementation tarpits are *22*. Accepted ADRs
 are `docs/adr/`.
 
@@ -176,8 +177,9 @@ tree does not mean that behavior exists. Stubs are not finished features.
   is set, D-0053). The regulatory country follows the region unless
   `janus.network.wifiCountry` is set (D-0054). The ROCK Pi 4C image has not been booted on the lab unit.
   Yanyu names `lan1`–`lan4` by PCI path and installs Limine
-  (D-0029). The image has not been booted on the lab AMI board. Tier 3
-  images are not boot-tested here.
+  (D-0029). That image has booted on the lab AMI board. The VisionFive 2
+  image has booted in the lab. The Pi 2 image has not. The lab record
+  is *24*.
 * The Raspberry Pi Zero 2 W onboard radio is a 2.4 GHz WPA2 access
   point (D-0043). `match.onboard = true`. `hostapd` uses in-tree
   `brcmfmac` and `raspberrypiWirelessFirmware`. The NixOS arm64 config
@@ -301,8 +303,8 @@ tree does not mean that behavior exists. Stubs are not finished features.
   RA names the IPv6 link-local. Which engine to keep, including different
   DNS policies per LAN, is *07* §2.1.
 * The Yanyu profile names `lan1`–`lan4` by PCI address (*10* §3.1). It
-  does not pick which jack is WAN. Limine on that image has not been
-  booted on the lab AMI board.
+  does not pick which jack is WAN. Limine on that image has booted on
+  the lab AMI board (*24*).
 * Battery shutdown arms on the mcuzone `0x40` profile, where a
   negative current means discharge. The Waveshare `0x43` profile stays
   unarmed.

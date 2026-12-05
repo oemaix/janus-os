@@ -34,6 +34,10 @@ Pi 4, and a Compute Module 4 that has the wireless chip, are a WPA2
 access point at 2.4 GHz or 5 GHz, 20 MHz. A Compute Module 4 without
 the chip leaves `match.onboard` unset.
 
+A profile on that list is not a lab result. What this bench has tried,
+and what it has not, is
+[docs/24-lab-reference.md](../../docs/24-lab-reference.md).
+
 A development shell exists for people working on the source: from a
 clone of this repository, run `nix develop`. Operating a router does
 not need that clone.

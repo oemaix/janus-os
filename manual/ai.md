@@ -248,6 +248,15 @@ Read this file before answering a question about using Janus OS.
   `janus-build update --train <train>` switches train (`main` or
   `MAJOR.MINOR`). Tags are `vMAJOR.MINOR.PATCH`. A bugfix or backport
   is a short-lived `X.Y-<topic>` branch, not a train and not `X.Y-dev`.
+- `docs/24-lab-reference.md` is what the lab bench has tried.
+  A board profile, a supported peripheral in `docs/10-hardware-support.md`,
+  and an item marked done in `docs/13-roadmap.md` are not that record.
+  `works` has been seen succeeding. `partial` came up with a limit
+  written in the row. `not tested` means this bench has no result, even
+  when the image contains the feature. When someone asks what has been
+  tried, use that file. A FAST FW150US marked 免驱版 2.0 is RTL8188GU
+  (`0bda:b711`). The same name without that mark is RTL8188EUS
+  (`0bda:8179`). See Q-0074.
 - `docs/13-roadmap.md` says what the repository can already
   do. A placeholder module is not a finished feature.
   The NXP Ara240 runtime and the Hailo-10H runtime are future work in
