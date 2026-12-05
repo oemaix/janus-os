@@ -882,9 +882,14 @@
 (defn hex-token [n]
   (string/join (map |(string/format "%02x" $) (os/cryptorand n)) ""))
 
+# 20000–32767 stays below the ephemeral range. A source port in
+# 32768–60999 otherwise lands on another worker's listen port (T-0101).
+(def probe-port-base 20000)
+(def probe-port-span 12768)
+
 (defn random-port []
   (def raw (os/cryptorand 2))
-  (+ 20000 (mod (+ (* (get raw 0) 256) (get raw 1)) 20000)))
+  (+ probe-port-base (mod (+ (* (get raw 0) 256) (get raw 1)) probe-port-span)))
 
 # This file is compiled before outbound-for-node exists. The environment
 # then stores that defn as a slot. Calling the slot returns nil, the
@@ -922,9 +927,21 @@
   (os/chmod dir 8r700)
   dir)
 
+# echo writes 0x0A. sing-box reads that byte as a SOCKS version and logs
+# invalid argument (T-0101). Open the socket and write nothing. The remote
+# TCP precheck still uses echo, because that byte is unused there.
+(defn port-open-argv [port]
+  (def p (if (number? port) port (scan-number (string port))))
+  (when (and (number? p)
+             (= p (math/floor p))
+             (>= p 1)
+             (<= p 65535))
+    ["timeout" "1" "bash" "-c" "exec 3<>/dev/tcp/127.0.0.1/\"$1\"" "_" (string (math/floor p))]))
+
 (defn port-open? [port]
-  (def res (command-out ["timeout" "1" "bash" "-c" "echo >/dev/tcp/127.0.0.1/\"$1\"" "_" (string port)]))
-  (= (res :exit) 0))
+  (def argv (port-open-argv port))
+  (when argv
+    (= ((command-out argv) :exit) 0)))
 
 (defn proc-running? [proc]
   (def path (string "/proc/" (proc :pid) "/stat"))
@@ -972,6 +989,55 @@
       (:close err)
       @{:exit (os/proc-wait proc) :out (if buf (string buf) "")})))
 
+# sing-box and xray both print the Go bind error when the kernel rejects
+# the bind. Only that collision keeps the previous sample. A rejected
+# config still stores the timeout (T-0084, T-0101).
+(defn readiness-failure [tail]
+  (def text (if (string? tail) tail ""))
+  (if (not (nil? (string/find "address already in use" text)))
+    @{:kind :listen :detail text}
+    @{:kind :harness
+      :detail (if (= text "") "probe engine did not listen" text)}))
+
+# /proc/net/tcp stores 127.0.0.1 as 0100007F and LISTEN as 0A.
+# xray 26 sets SO_REUSEPORT, so a second process listens and writes
+# nothing. More than one LISTEN row is the bind failure (T-0101).
+# slurp returns a buffer, and string? is false for it (T-0103).
+(defn tcp-fields [line]
+  (def out @[])
+  (each part (string/split " " line)
+    (when (not= part "") (array/push out part)))
+  out)
+
+(defn loopback-listen? [local port]
+  (def p (if (number? port) port (scan-number (string port))))
+  (and (number? p)
+       (= p (math/floor p))
+       (= local (string "0100007F:" (string/format "%04X" (math/floor p))))))
+
+(defn tcp-text [text]
+  (cond
+    (string? text) text
+    (buffer? text) (string text)
+    ""))
+
+(defn count-loopback-listeners [text port]
+  (var n 0)
+  (each line (string/split "\n" (tcp-text text))
+    (def fields (tcp-fields line))
+    (when (and (>= (length fields) 4)
+               (= (get fields 3) "0A")
+               (loopback-listen? (get fields 1) port))
+      (++ n)))
+  n)
+
+(defn shared-listen [text port]
+  (when (> (count-loopback-listeners text port) 1)
+    @{:kind :listen :detail "bind: address already in use"}))
+
+(defn proc-tcp []
+  (if (os/stat "/proc/net/tcp") (string (slurp "/proc/net/tcp")) ""))
+
 (defn http-exchange [engine node url timeout-ms port bootstrap]
   (def dir (ensure-probe-dir))
   (def path (string dir "/" port ".json"))
@@ -994,10 +1060,11 @@
       @{:kind :harness :detail "probe engine did not start"}
       (defer (stop-proc proc)
         (if (not (wait-port port proc))
-          @{:kind :harness
-            :detail (let [tail (read-tail logf 400)]
-                      (if (= tail "") "probe engine did not listen" tail))}
-          (let [sec (string (max 1 (div (+ timeout-ms 999) 1000)))
+          (readiness-failure (read-tail logf 400))
+          (let [shared (shared-listen (proc-tcp) port)]
+            (if shared
+              shared
+              (let [sec (string (max 1 (div (+ timeout-ms 999) 1000)))
                 res (spawn-captured ["curl" "-sS" "-o" "/dev/null" "-w" "%{http_code} %{time_total}"
                                      "--max-time" sec
                                      "-x" (string "socks5h://" user ":" pass "@127.0.0.1:" port) url]
@@ -1017,7 +1084,7 @@
                   (and (>= status 200) (<= status 299))
                   @{:kind :harness :detail "time did not parse"}
                   @{:kind :probe :status status :ms ms
-                    :detail (when (= status 0) (if (= tail "") nil tail))})))))))))
+                    :detail (when (= status 0) (if (= tail "") nil tail))})))))))))))
 
 (defn http-status [engine node url timeout-ms port bootstrap]
   (def ex (http-exchange engine node url timeout-ms port bootstrap))
@@ -1037,13 +1104,17 @@
 (defn record-latency [table name status ms timeout-ms]
   (put table name (latency-result status ms timeout-ms)))
 
-# Every outcome other than a 2xx sample stores the timeout over the
-# previous number (ADR-0030, T-0078). The error is still printed.
+(defn listen-failure? [ex]
+  (and ex (= (get ex :kind) :listen)))
+
+# A bind failure leaves the previous sample (T-0101). Every other
+# outcome still stores the timeout (ADR-0030).
 (defn apply-sample [table name ex timeout-ms]
-  (record-latency table name
-    (when ex (get ex :status))
-    (when ex (get ex :ms))
-    timeout-ms))
+  (unless (listen-failure? ex)
+    (record-latency table name
+      (when ex (get ex :status))
+      (when ex (get ex :ms))
+      timeout-ms)))
 
 (defn probe-note [name text]
   (def flat (string/replace-all "\n" " " (string text)))
@@ -1193,13 +1264,19 @@
 (def probe-workers 16)
 
 (defn next-port [port]
-  (+ 20000 (mod (+ (- port 20000) 1) 20000)))
+  (+ probe-port-base (mod (+ (- port probe-port-base) 1) probe-port-span)))
 
+# A port that already accepts a connection is a leftover listener.
+# Skip it. The next probe does not bind that port (T-0101).
 (defn assign-ports [nodes port pred]
   (var p port)
   (def jobs @[])
   (each node nodes
     (when (pred node)
+      (var spins 0)
+      (while (and (port-open? p) (< spins probe-port-span))
+        (set p (next-port p))
+        (++ spins))
       (array/push jobs [node p])
       (set p (next-port p))))
   [jobs p])
@@ -1234,7 +1311,7 @@
       (error (state :err)))))
 
 (defn note-exchange [name ex]
-  (when (and ex (= (get ex :kind) :harness))
+  (when (and ex (or (= (get ex :kind) :harness) (listen-failure? ex)))
     (probe-note name (or (get ex :detail) "probe harness failed")))
   (when (and ex (= (get ex :kind) :probe) (get ex :detail))
     (probe-note name (get ex :detail))))
@@ -1260,12 +1337,19 @@
           (note-exchange name ex)
           (apply-sample latency name ex timeout))))))
 
+# A bind failure leaves a stored mark. Any other missing status clears it
+# (T-0081, T-0101).
+(defn finish-http [row name ex]
+  (unless (listen-failure? ex)
+    (def status (when (and ex (not= (get ex :kind) :harness)) (get ex :status)))
+    (record-http row name status))
+  row)
+
 (defn probe-http-job [engine url timeout row bootstrap job]
   (def node (in job 0))
   (def ex (exchange-node engine node url timeout (in job 1) bootstrap))
   (note-exchange (tag-of node) ex)
-  (def status (when (and ex (not= (get ex :kind) :harness)) (get ex :status)))
-  (record-http row (tag-of node) status))
+  (finish-http row (tag-of node) ex))
 
 (defn sibling-path [path name]
   (var slash -1)
@@ -1358,6 +1442,24 @@
 (defn label-expect [ok msg]
   (unless ok (die (string "janus: label-check " msg))))
 
+# This stays its own function. label-self-check has more than 255 slots,
+# and Janet's upvalue index is one byte, so a closure there reads the
+# wrong local (T-0102).
+(defn check-probe-workers []
+  (var inflight 0)
+  (var peak 0)
+  (def seen @{})
+  (run-workers (seq [i :range [0 20]] [i])
+    (fn [job]
+      (++ inflight)
+      (when (> inflight peak) (set peak inflight))
+      (command-out ["sleep" "0.05"])
+      (-- inflight)
+      (put seen (in job 0) true)))
+  (label-expect (= (length seen) 20) "workers cover every job")
+  (label-expect (<= peak probe-workers) "workers stay at the cap")
+  (label-expect (> peak 1) "workers overlap"))
+
 (defn unhex [s]
   (def b (buffer/new (div (length s) 2)))
   (var i 0)
@@ -1392,6 +1494,10 @@
   (def argv (tcp-argv "127.0.0.1;id" 443 1000))
   (label-expect (= (get argv 4) "echo >/dev/tcp/\"$1\"/\"$2\"") "tcp script stays a template")
   (label-expect (= (get argv 6) "127.0.0.1;id") "tcp host is one argument")
+  (def ready (port-open-argv 9))
+  (label-expect (= (get ready 4) "exec 3<>/dev/tcp/127.0.0.1/\"$1\"") "readiness script writes nothing")
+  (label-expect (nil? (string/find "echo" (get ready 4))) "readiness script has no echo")
+  (label-expect (= (get ready 6) "9") "readiness port is one argument")
   (label-expect (nil? (tcp-argv "h" 0 1000)) "port 0 is rejected")
   (label-expect (nil? (tcp-argv "h" 70000 1000)) "port above 65535 is rejected")
   (label-expect (= (get (get (label-defs @{}) "latency") "interval") "25m") "unset latency interval is 25m")
@@ -1411,6 +1517,39 @@
   (def kept @{"n" 292})
   (apply-sample kept "n" @{:kind :harness :detail "engine did not start"} 3000)
   (label-expect (= (get kept "n") 3000) "a harness failure stores the timeout")
+  (put kept "n" 292)
+  (def bound (readiness-failure "listen tcp 127.0.0.1:38216: bind: address already in use"))
+  (label-expect (listen-failure? bound) "a bind failure is a listen failure")
+  (apply-sample kept "n" bound 3000)
+  (label-expect (= (get kept "n") 292) "a bind failure keeps the sample")
+  (def rejected (readiness-failure "unknown transport type: h2"))
+  (label-expect (= (get rejected :kind) :harness) "a rejected config is a harness failure")
+  (apply-sample kept "n" rejected 3000)
+  (label-expect (= (get kept "n") 3000) "a rejected config stores the timeout")
+  (def quiet (readiness-failure ""))
+  (label-expect (= (get quiet :kind) :harness) "a silent exit is a harness failure")
+  (label-expect (= (get quiet :detail) "probe engine did not listen") "a silent exit names the miss")
+  (def one-listen "   4: 0100007F:4E20 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 1 1\n")
+  (label-expect (nil? (shared-listen one-listen 20000)) "one listener is the probe")
+  (def two-listen (string one-listen one-listen))
+  (def shared (shared-listen two-listen 20000))
+  (label-expect (listen-failure? shared) "two listeners are a bind failure")
+  (put kept "n" 292)
+  (apply-sample kept "n" shared 3000)
+  (label-expect (= (get kept "n") 292) "a shared listen keeps the sample")
+  (def two-buf (buffer two-listen))
+  (label-expect (buffer? two-buf) "the live table is a buffer")
+  (label-expect (not (string? two-buf)) "a slurp buffer is not a string")
+  (def shared-buf (shared-listen two-buf 20000))
+  (label-expect (listen-failure? shared-buf) "a slurp buffer still counts two listeners")
+  (put kept "n" 292)
+  (apply-sample kept "n" shared-buf 3000)
+  (label-expect (= (get kept "n") 292) "a shared listen in a buffer keeps the sample")
+  (label-expect (nil? (shared-listen (buffer one-listen) 20000)) "one listener buffer is the probe")
+  (def established "   0: 0100007F:4E20 0100007F:0050 01 00000000:00000000 00:00000000 00000000 0 0 1 1\n")
+  (label-expect (= (count-loopback-listeners established 20000) 0) "an established socket is not a listener")
+  (def wildcard "   0: 00000000:4E20 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 1 1\n")
+  (label-expect (= (count-loopback-listeners wildcard 20000) 0) "a wildcard listen is not the probe port")
   (apply-sample kept "n" @{:kind :probe :status 0 :ms 10} 3000)
   (label-expect (= (get kept "n") 3000) "a connect failure stores the timeout")
   (apply-sample kept "n" @{:kind :ok :status 204 :ms 180} 3000)
@@ -1605,25 +1744,14 @@
   (label-expect (stamp-due? 990 1000 5000) "old stamp is due")
   (label-expect (= probe-workers 16) "sixteen probes at once")
   (label-expect (= (next-port 20000) 20001) "port steps")
-  (label-expect (= (next-port 39999) 20000) "port wraps")
-  (def assigned (assign-ports [:a :b :c] 39998 (fn [node] (not= node :b))))
+  (label-expect (= (next-port 32767) 20000) "port wraps")
+  (label-expect (< (random-port) 32768) "a probe port stays below the ephemeral range")
+  (def assigned (assign-ports [:a :b :c] 32766 (fn [node] (not= node :b))))
   (label-expect (= (length (in assigned 0)) 2) "assign skips a node that waits")
-  (label-expect (= (in (in (in assigned 0) 0) 1) 39998) "first port is the start")
-  (label-expect (= (in (in (in assigned 0) 1) 1) 39999) "second port steps")
+  (label-expect (= (in (in (in assigned 0) 0) 1) 32766) "first port is the start")
+  (label-expect (= (in (in (in assigned 0) 1) 1) 32767) "second port steps")
   (label-expect (= (in assigned 1) 20000) "the next port wraps")
-  (var inflight 0)
-  (var peak 0)
-  (def seen @{})
-  (run-workers (seq [i :range [0 20]] [i])
-    (fn [job]
-      (++ inflight)
-      (when (> inflight peak) (set peak inflight))
-      (command-out ["sleep" "0.05"])
-      (-- inflight)
-      (put seen (in job 0) true)))
-  (label-expect (= (length seen) 20) "workers cover every job")
-  (label-expect (<= peak probe-workers) "workers stay at the cap")
-  (label-expect (> peak 1) "workers overlap")
+  (check-probe-workers)
   (label-expect (full-probe? true false) "force is a full run")
   (label-expect (not (full-probe? false false)) "a fresh stamp is not a full run")
   (label-expect (full-probe? false true) "a due stamp is a full run")
@@ -1641,6 +1769,18 @@
   (label-expect (= (get http-row "new") true) "204 stores the http mark")
   (record-http http-row "new" 503)
   (label-expect (= (get http-row "new") false) "503 clears the http mark")
+  (put http-row "keep" true)
+  (finish-http http-row "keep" (readiness-failure "bind: address already in use"))
+  (label-expect (= (get http-row "keep") true) "a bind failure keeps the http mark")
+  (put http-row "keep" true)
+  (finish-http http-row "keep" (shared-listen (string "   4: 0100007F:4E20 00000000:0000 0A 0 0 0A 0 0 0 0 1 1\n" "   5: 0100007F:4E20 00000000:0000 0A 0 0 0A 0 0 0 0 1 1\n") 20000))
+  (label-expect (= (get http-row "keep") true) "a shared listen keeps the http mark")
+  (put http-row "keep" true)
+  (finish-http http-row "keep" (readiness-failure "unknown transport type: h2"))
+  (label-expect (= (get http-row "keep") false) "a rejected config clears the http mark")
+  (put http-row "keep" true)
+  (finish-http http-row "keep" @{:kind :harness :detail "curl did not start"})
+  (label-expect (= (get http-row "keep") false) "a harness failure clears the http mark")
   (label-expect (match-constraint? "bool" "flag" false @{"not" true} @{}) "present false matches not true")
   (label-expect (not (match-constraint? "bool" "flag" true @{"not" true} @{})) "present true fails not true")
   (label-expect (not (match-constraint? "bool" "flag" nil @{"not" true} @{})) "absent bool fails a key not")

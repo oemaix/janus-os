@@ -106,7 +106,7 @@ bridge, subnet and policy.
 
 **Maintenance action** — A runtime operation that does not change
 configuration or hot overrides: refresh proxy subscriptions, refresh Geo
-data, select a proxy node temporarily, restart a WAN, run a DNS self-test.
+data, probe proxy labels, restart a WAN, run a DNS self-test.
 
 **Maintenance page** — The optional browser surface in *20*. It calls the
 CLI for status, maintenance actions, and the hot-override allowlist. It

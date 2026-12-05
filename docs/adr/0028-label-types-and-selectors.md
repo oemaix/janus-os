@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted; the protocol label values are refined by ADR-0029; the latency probe is refined by ADR-0030 |
+| Status | Accepted; the protocol label values are refined by ADR-0029; the latency probe is refined by ADR-0030; an HTTP bind failure leaves the mark (T-0101) |
 | Date | 2026-11-12 |
 | Affects | 03 FR-PRX-029; 07 §11; refines ADR-0027 |
 

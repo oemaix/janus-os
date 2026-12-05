@@ -33,9 +33,9 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0025](0025-tun-gvisor-stack.md) | tun runs the gvisor stack | Accepted; refines 0011 |
 | [0026](0026-explicit-groups.md) | Explicit groups omit the implicit Auto and subscription groups | Accepted; refines 0006 |
 | [0027](0027-node-labels.md) | The operator configures labels; the engine still receives a group | Accepted; the *13* item has landed; refines 0006; value kinds and failover refined by 0028; the latency probe is refined by 0030 |
-| [0028](0028-label-types-and-selectors.md) | Label types, selectors, and region codes | Accepted; the protocol label values are refined by 0029; the latency probe is refined by 0030 |
+| [0028](0028-label-types-and-selectors.md) | Label types, selectors, and region codes | Accepted; the protocol label values are refined by 0029; the latency probe is refined by 0030; an HTTP bind failure leaves the mark (T-0101) |
 | [0029](0029-subscription-protocols-the-engine-cannot-speak.md) | Subscription protocols the engine cannot speak | Accepted; refines 0006 and 0028; transports xray 26 removed are refined by 0031 |
-| [0030](0030-latency-is-an-https-probe.md) | Latency is an HTTPS probe through the node | Accepted; refines 0028; the probe resolves the node through the engine bootstrap before the TCP check, as *07* §11.4 |
+| [0030](0030-latency-is-an-https-probe.md) | Latency is an HTTPS probe through the node | Accepted; refines 0028; the probe resolves the node through the engine bootstrap before the TCP check, as *07* §11.4; a bind failure leaves the stored sample (T-0101) |
 | [0031](0031-xray-removed-transports.md) | Transports xray 26 removed | Accepted; refines 0029; sing-box `h2` and `h3` are refined by 0032; a QUIC header and key are refined by 0036 |
 | [0032](0032-sing-box-h2-and-h3.md) | sing-box renders h2 as http and omits h3 | Accepted; refines 0031; other transports sing-box 1.14 cannot speak are refined by 0033 |
 | [0033](0033-sing-box-transport-whitelist.md) | sing-box transport whitelist | Accepted; refines 0032; mKCP header and seed are refined by 0034 |

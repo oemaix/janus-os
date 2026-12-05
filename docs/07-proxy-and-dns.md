@@ -715,8 +715,12 @@ T-0078). That includes a status outside 2xx, a connect or TLS failure,
 a timeout of the request, a TCP connect that does not complete, a
 resolver that returns no address, a probe engine that does not start,
 curl producing no status, and a time that does not parse. The error is
-printed (D-0080, T-0083). The file is not deleted when the meaning of
-the number changes. The next probe overwrites a sample. A hostname is
+printed (D-0080, T-0083). A bind failure leaves the previous sample.
+That is the log text `address already in use`, and a second LISTEN
+socket on the same `127.0.0.1` port. xray 26 can open that second
+socket and print nothing (T-0101). An engine that exits for another
+reason stores the timeout. The file is not deleted
+when the meaning of the number changes. The next probe overwrites a sample. A hostname is
 resolved through the same first bootstrap address the engine uses,
 before the TCP connect and before the request timeout. The TCP connect
 uses that address. It skips a server that does not accept TCP. It is
@@ -753,8 +757,8 @@ starts the next full probe that long after the previous full probe
 finishes (T-0080). A full run writes the stamp when it finishes. A
 shorter timer, from an HTTP label, does not repeat this probe until
 the stamp is that old. Up to 16 nodes are in flight (D-0079, T-0082).
-Each of those has its own port. A node that accepts TCP gets its own
-short-lived engine for that request. The other nodes wait. `janus proxy
+Each of those has its own port in 20000–32767 (T-0101). A node that
+accepts TCP gets its own short-lived engine for that request. The other nodes wait. `janus proxy
 probe` runs that probe now and does not wait for that interval. Before the
 first probe the stored number is the timeout, so the
 key exists. A node that left the subscription drops its sample.
@@ -791,7 +795,9 @@ service from many proxy addresses, so a name that contains "gemini" does
 not answer the question. The request is sent through that node. The
 first response status 200–299 sets the label. A redirect is not
 success. Any other outcome, including a timeout, clears the label. A
-block page that itself returns 200–299 sets the label. The operator
+bind failure leaves the label: the log text `address already in use`,
+or a second listener on the same port (T-0101). A block page that
+itself returns 200–299 sets the label. The operator
 chooses a URL for which that status means the service accepted the
 exit. The engine url-test (§11.9) stays the check among members of a
 selector. It does not set this label.
@@ -831,8 +837,10 @@ probe does not move the stamp (T-0081). A stored timeout is an entry.
 A stored HTTP mark, including a cleared one, is an entry. A failed
 probe therefore waits for the interval. Any HTTP outcome other than
 2xx stores a cleared mark, including a probe that returns no status
-(T-0081). `janus proxy
-probe` runs a full sample of both at once. A new sample
+(T-0081). A bind failure leaves that mark. That is the log text
+`address already in use`, and a second listener on the same port
+(T-0101). An engine that exits for another reason clears it. `janus
+proxy probe` runs a full sample of both at once. A new sample
 replaces that label and the renderer runs again. An `http` probe does
 not run at image build. Until the
 router has probed, that `empty` label is absent. A hostname for `geoip`
