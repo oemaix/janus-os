@@ -149,12 +149,19 @@
     then {
       ${file} = {
         matchConfig.Name = resolve member;
-        linkConfig.Unmanaged = true;
+        linkConfig = {
+          Unmanaged = true;
+          RequiredForOnline = "no";
+        };
       };
     }
     else {
       ${file} = {
         matchConfig.Name = resolve member;
+        # ConfigureWithoutCarrier is unset. Without carrier, IPv6
+        # link-local is not assigned and the port stays configuring
+        # (T-0072).
+        linkConfig.RequiredForOnline = "no";
         networkConfig =
           {Bridge = "br-${lanName}";}
           // lib.optionalAttrs (vlans != []) {VLAN = vlans;};
@@ -166,6 +173,7 @@
     lib.optionalAttrs (vlans != [] && !(lib.any (lan: lib.elem name cfg.lans.${lan}.members) lanNames)) {
       "20-port-${name}" = {
         matchConfig.Name = portIface name;
+        linkConfig.RequiredForOnline = "no";
         networkConfig.VLAN = vlans;
       };
     };
@@ -255,6 +263,9 @@
   in {
     "50-lan-${name}" = {
       matchConfig.Name = "br-${name}";
+      # A tentative static IPv6 address keeps the bridge configuring.
+      # An IPv4-only bridge still must not count as online (T-0072).
+      linkConfig.RequiredForOnline = "no";
       address =
         ["${lan.address}/${toString lan.prefixLength}"]
         ++ lib.optional (mode == "ula-only") "${ula}::1/64";
@@ -644,9 +655,13 @@ in {
         })
         (lib.mkMerge (map pppService wanNames))
         (lib.mkIf (wanNames != []) {
+          # network-online.target waits while any required link is still
+          # configuring. The 15s timer does not run this oneshot until
+          # that wait ends, so a PPPoE session has no default route
+          # (T-0072).
           janus-wan-policy = {
             description = "Record WAN DNS and reply-path routes";
-            after = ["systemd-networkd.service" "network-online.target"];
+            after = ["systemd-networkd.service"];
             wantedBy = ["multi-user.target"];
             serviceConfig = {
               Type = "oneshot";

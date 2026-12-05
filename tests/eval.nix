@@ -220,6 +220,10 @@ in {
     pkgs.runCommand "eval-vlan" {} ''
       test ${lib.escapeShellArg vlan} = lan.20
       test ${lib.escapeShellArg (lib.concatStringsSep " " os.config.systemd.network.networks."20-port-lan".networkConfig.VLAN)} = lan.20
+      test ${lib.escapeShellArg os.config.systemd.network.networks."20-port-lan".linkConfig.RequiredForOnline} = no
+      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan-20".linkConfig.RequiredForOnline} = no
+      test ${lib.escapeShellArg os.config.systemd.network.networks."50-lan-lan".linkConfig.RequiredForOnline} = no
+      test ${lib.escapeShellArg (os.config.systemd.network.networks."40-wan-main".linkConfig.RequiredForOnline or "yes")} = yes
       echo ok > "$out"
     '';
   cli-usage = let
@@ -2016,6 +2020,9 @@ in {
         then "yes"
         else "no"
       } = yes
+      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".linkConfig.RequiredForOnline} = no
+      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".linkConfig.RequiredForOnline} = no
+      test ${lib.escapeShellArg os.config.systemd.network.networks."50-lan-lan".linkConfig.RequiredForOnline} = no
       test ${
         if os.config.systemd.network.networks."30-member-lan-home".networkConfig ? Bridge
         then "yes"
@@ -3904,6 +3911,7 @@ in {
       }
     ];
     script = os.config.systemd.services.janus-wan-policy.serviceConfig.ExecStart;
+    policyAfter = os.config.systemd.services.janus-wan-policy.after or [];
     ipStub = pkgs.writeShellScript "wan-policy-ip-stub" ''
       printf '%s\n' "$*" >> "$JANUS_IP_LOG"
       if [ -n "''${JANUS_IP_FAIL:-}" ]; then
@@ -3939,6 +3947,17 @@ in {
   in
     pkgs.runCommand "eval-wan-policy" {} ''
       set -eu
+      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" policyAfter)} | grep -qx systemd-networkd.service
+      if printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" policyAfter)} | grep -qx network-online.target; then
+        echo "wan policy waits for network-online" >&2
+        exit 1
+      fi
+      test ${
+        if os.config.systemd.network.wait-online.anyInterface
+        then "yes"
+        else "no"
+      } = no
+      test ${lib.escapeShellArg (os.config.systemd.network.networks."40-wan-main".linkConfig.RequiredForOnline or "yes")} = yes
       grep -q '/bin/ip ' ${script}
       grep -q '/bin/awk ' ${script}
       grep -q 'set -euo pipefail' ${script}
@@ -4092,6 +4111,10 @@ in {
   in
     pkgs.runCommand "eval-pppoe-default" {} ''
       set -eu
+      test ${lib.escapeShellArg os.config.systemd.timers.janus-wan-policy.timerConfig.OnBootSec} = 10s
+      test ${lib.escapeShellArg os.config.systemd.timers.janus-wan-policy.timerConfig.OnUnitActiveSec} = 15s
+      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" (os.config.systemd.timers.janus-wan-policy.wantedBy or []))} | grep -qx timers.target
+      test ${lib.escapeShellArg (os.config.systemd.network.networks."40-wan-parent-wan".linkConfig.RequiredForOnline or "yes")} = yes
       grep -q nodefaultroute ${prep}
       if grep -E '^[[:space:]]*defaultroute$' ${prep}; then
         echo "pppd installs a metric-0 default" >&2

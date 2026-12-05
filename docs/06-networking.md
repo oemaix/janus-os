@@ -95,6 +95,15 @@ Semantics:
   default from that device into the WAN table. `iptv` and `custom` install
   neither. DHCP and static keep their routes in networkd. IPv6CP +
   DHCPv6-PD on the ppp interface is the `passthrough` IPv6 mode.
+  `janus-wan-policy` is ordered after `systemd-networkd.service`.
+  Its timer is `OnBootSec=10s` and `OnUnitActiveSec=15s`.
+  `network-online.target` is not an ordering dependency of this unit.
+  That target waits while a managed link with `RequiredForOnline=yes` is
+  still in setup state `configuring`. The waiter has no `--any`, and its
+  timeout is 120s. `OnUnitActiveSec` starts only after the oneshot has
+  run, so a job queued behind the target does not get the 15s repeat.
+  The same timer copies a DHCP or static default into the WAN table. A
+  lease that arrives after the first pass is copied on the next pass.
 * WAN DNS servers learned via DHCP/PPPoE are recorded to
   `/run/janus/wan/<name>/dns` for the DNS policy layer but are **not**
   installed into `resolv.conf` (FR-DNS-002).
@@ -136,6 +145,19 @@ janus.network.lans.<name> = {
 Each LAN is a Linux bridge `br-<name>`. Bridging a Wi-Fi AP means the
 `hostapd` interface is a bridge member. Static leases feed both DHCP and
 local DNS (FR-NET-012).
+
+`br-<name>`, each bridge member, and a port that only carries LAN VLANs
+set `RequiredForOnline=no`. A member leaves `ConfigureWithoutCarrier`
+unset. Without carrier, networkd assigns no IPv6 link-local address on
+that port, and the port stays in setup state `configuring`. A bridge
+stays in that state when a static IPv6 address, such as a ULA, remains
+tentative. An IPv4-only bridge has `ConfigureWithoutCarrier=true` and
+reaches `configured` without carrier. `systemd-networkd-wait-online`
+treats `configuring` as busy and ignores a link that is `configured`
+and merely offline. These LAN links stay out of that wait in both
+cases, so a configured LAN does not mark the router online. A WAN link
+keeps the default, so its lease can still hold `network-online.target`.
+The waiter is started without `--any`.
 
 `proxy.mode` is `bypass`, `rule-based`, or `proxy-all`. Unset, it is
 `janus.proxy.mode`. Unset `proxy.rules`, `defaultTarget`, and `exceptions`

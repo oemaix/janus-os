@@ -289,7 +289,8 @@ after 1.0. The other modes are `dhcp`, `static`, `pppoe`, and `wwan`.
 `pppd` keeps `nodefaultroute`. While `ppp-<name>` has an IPv4 address,
 `janus-wan-policy` installs the metric default and the same on-link
 default in table `100 + n` for `default` and `backup`, and removes both
-plus metric 50 when that address is gone (*06* §4).
+plus metric 50 when that address is gone. The policy unit is ordered
+after `systemd-networkd.service` (*06* §4).
 Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
 (role == "backup" || >1 default WANs)`.
