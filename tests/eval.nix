@@ -3947,6 +3947,10 @@ in {
   in
     pkgs.runCommand "eval-wan-policy" {} ''
       set -eu
+      test ${toString os.config.boot.kernel.sysctl."net.ipv4.conf.all.ignore_routes_with_linkdown"} = 1
+      test ${toString os.config.boot.kernel.sysctl."net.ipv4.conf.default.ignore_routes_with_linkdown"} = 1
+      test ${toString os.config.boot.kernel.sysctl."net.ipv6.conf.all.ignore_routes_with_linkdown"} = 1
+      test ${toString os.config.boot.kernel.sysctl."net.ipv6.conf.default.ignore_routes_with_linkdown"} = 1
       printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" policyAfter)} | grep -qx systemd-networkd.service
       if printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" policyAfter)} | grep -qx network-online.target; then
         echo "wan policy waits for network-online" >&2
@@ -4075,11 +4079,29 @@ in {
     metric = pppoe "default" {metric = 50;};
     scriptOf = cfg: cfg.config.systemd.services.janus-wan-policy.serviceConfig.ExecStart;
     script = scriptOf os;
-    pre = os.config.systemd.services.janus-pppoe-wan.serviceConfig.ExecStartPre;
-    prep =
+    prepOf = cfg: let
+      pre = cfg.config.systemd.services.janus-pppoe-wan.serviceConfig.ExecStartPre;
+    in
       if builtins.isList pre
       then builtins.head pre
       else pre;
+    prep = prepOf os;
+    silent = pppoe "default" {
+      pppoe = {
+        username = "alice";
+        passwordFile = "/var/lib/janus/secrets/pppoe";
+        lcpEchoInterval = null;
+        lcpEchoFailure = null;
+      };
+    };
+    tuned = pppoe "default" {
+      pppoe = {
+        username = "alice";
+        passwordFile = "/var/lib/janus/secrets/pppoe";
+        lcpEchoInterval = 30;
+        lcpEchoFailure = 4;
+      };
+    };
     pppFiles = lib.filterAttrs (_: net: (net.matchConfig.Name or "") == "ppp-wan") os.config.systemd.network.networks;
     ipStub = pkgs.writeShellScript "pppoe-policy-ip-stub" ''
       printf '%s\n' "$*" >> "$JANUS_IP_LOG"
@@ -4109,13 +4131,29 @@ in {
       esac
     '';
   in
-    pkgs.runCommand "eval-pppoe-default" {} ''
+    pkgs.runCommand "eval-pppoe-default" {
+      nativeBuildInputs = [pkgs.jq];
+    } ''
       set -eu
       test ${lib.escapeShellArg os.config.systemd.timers.janus-wan-policy.timerConfig.OnBootSec} = 10s
       test ${lib.escapeShellArg os.config.systemd.timers.janus-wan-policy.timerConfig.OnUnitActiveSec} = 15s
       printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" (os.config.systemd.timers.janus-wan-policy.wantedBy or []))} | grep -qx timers.target
       test ${lib.escapeShellArg (os.config.systemd.network.networks."40-wan-parent-wan".linkConfig.RequiredForOnline or "yes")} = yes
       grep -q nodefaultroute ${prep}
+      grep -q 'lcp-echo-interval 10' ${prep}
+      grep -q 'lcp-echo-failure 5' ${prep}
+      if grep -q lcp-echo ${prepOf silent}; then
+        echo "null lcp echo was emitted" >&2
+        exit 1
+      fi
+      grep -q 'lcp-echo-interval 30' ${prepOf tuned}
+      grep -q 'lcp-echo-failure 4' ${prepOf tuned}
+      if grep -q 'lcp-echo-interval 10' ${prepOf tuned}; then
+        echo "explicit lcp echo interval was ignored" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg os.config.environment.etc."janus/wans.json".text} > wans.json
+      jq -e '.wan.mode == "pppoe" and .wan.role == "default" and .wan.link == "ppp-wan" and .wan.parent == "eth0"' wans.json >/dev/null
       if grep -E '^[[:space:]]*defaultroute$' ${prep}; then
         echo "pppd installs a metric-0 default" >&2
         exit 1
@@ -4270,7 +4308,9 @@ in {
       printf '%s\n' "$*" >> "$JANUS_IP_LOG"
       case "$1 $2 $3" in
         "-4 route show")
-          if [ -n "''${JANUS_HEALTH_ONLINK:-}" ]; then
+          if [ "$4" = dev ] && [ "$5" = eth0 ] && [ -n "''${JANUS_HEALTH_LINKDOWN:-}" ]; then
+            printf '%s\n' "default via 10.0.0.1 dev eth0 proto dhcp metric 100 linkdown"
+          elif [ -n "''${JANUS_HEALTH_ONLINK:-}" ]; then
             printf '%s\n' "default dev eth1 scope link metric 1100"
           else
             printf '%s\n' "default via 10.1.1.1 dev eth1 proto dhcp metric 1100"
@@ -4298,6 +4338,8 @@ in {
       grep -q 'healthy=' ${script}
       grep -q 'route replace default dev "$bif" metric 50' ${script}
       grep -q 'route replace default via "$gw" dev "$bif" metric 50' ${script}
+      grep -q 'linkdown' ${script}
+      grep -q '/sys/class/net/$iface/carrier' ${script}
       if grep -q 'print $3' ${script}; then
         echo "backup health treats field 3 as a gateway" >&2
         exit 1
@@ -4310,7 +4352,7 @@ in {
       mkdir -p "$root/wan/main" "$root/bin"
       printf '%s\n' '#!/bin/sh' 'exit 1' > "$root/bin/ping"
       chmod +x "$root/bin/ping"
-      sed -e "s|$ip|${ipStub}|g" -e "s|$ping|$root/bin/ping|g" -e "s|/run/janus|$root|g" ${script} > "$root/health"
+      sed -e "s|$ip|${ipStub}|g" -e "s|$ping|$root/bin/ping|g" -e "s|/run/janus|$root|g" -e "s|/sys/class/net|$root/sys/class/net|g" ${script} > "$root/health"
       chmod +x "$root/health"
       printf '2\n' > "$root/wan/main/fails"
       export JANUS_IP_LOG=$root/ip.log
@@ -4329,6 +4371,35 @@ in {
         echo "a via backup was promoted on-link" >&2
         exit 1
       fi
+      printf '2\n' > "$root/wan/main/fails"
+      mkdir -p "$root/sys/class/net/eth0"
+      : > "$JANUS_IP_LOG"
+      JANUS_HEALTH_LINKDOWN=1 "$root/health"
+      if grep -q 'route replace' "$JANUS_IP_LOG"; then
+        echo "a linkdown default installed metric 50" >&2
+        exit 1
+      fi
+      grep -qx 'route del default dev eth1 metric 50' "$JANUS_IP_LOG"
+      test "$(cat "$root/wan/main/fails")" = 0
+      unset JANUS_HEALTH_LINKDOWN
+      printf '0\n' > "$root/sys/class/net/eth0/carrier"
+      printf '2\n' > "$root/wan/main/fails"
+      : > "$JANUS_IP_LOG"
+      "$root/health"
+      if grep -q 'route replace' "$JANUS_IP_LOG"; then
+        echo "a carrier-down default installed metric 50" >&2
+        exit 1
+      fi
+      grep -qx 'route del default dev eth1 metric 50' "$JANUS_IP_LOG"
+      test "$(cat "$root/wan/main/fails")" = 0
+      rm -f "$root/sys/class/net/eth0/carrier"
+      : > "$JANUS_IP_LOG"
+      "$root/health"
+      if grep -q 'route replace' "$JANUS_IP_LOG"; then
+        echo "one probe after carrier returned installed metric 50" >&2
+        exit 1
+      fi
+      test "$(cat "$root/wan/main/fails")" = 1
       echo ok > "$out"
     '';
   eval-groups-explicit = let
@@ -8828,6 +8899,49 @@ EOF
       code=$?
       set -e
       test "$code" = 2
+      echo ok > "$out"
+    '';
+  eval-status-wans =
+    pkgs.runCommand "eval-status-wans" {
+      nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils pkgs.gnugrep];
+    } ''
+      set -eu
+      set -o pipefail
+      root=$TMPDIR/status
+      mkdir -p "$root/etc" "$root/sys/class/net/ppp-wan" "$root/bin"
+      printf '%s\n' '{"wan":{"mode":"pppoe","role":"default","link":"ppp-wan","parent":"eth0"},"cell":{"mode":"wwan","role":"backup","link":"wwan-lte"}}' > "$root/etc/wans.json"
+      printf 'unknown\n' > "$root/sys/class/net/ppp-wan/operstate"
+      printf '%s\n' '#!/bin/sh' 'printf "%s\n" "IDX LINK TYPE OPERATIONAL SETUP" "10 ppp-wan ppp routable unmanaged"' > "$root/bin/networkctl"
+      printf '%s\n' '#!/bin/sh' 'case " $* " in *" ppp-wan "*) printf "%s\n" "2: ppp-wan inet 100.64.1.2/32 scope global ppp-wan" ;; esac' > "$root/bin/ip"
+      chmod +x "$root/bin/ip"
+      chmod +x "$root/bin/networkctl"
+      {
+        printf '%s\n' 'set -u' 'set -o pipefail'
+        sed -e "s|/sys/class/net|$root/sys/class/net|g" ${../pkgs/janus.sh}
+      } > "$root/janus.sh"
+      export PATH="$root/bin:$PATH"
+      text=$(JANUS_ETC="$root/etc" bash "$root/janus.sh" status)
+      printf '%s\n' "$text" | grep -q 'wan  mode pppoe  role default  link ppp-wan  parent eth0  operstate=unknown  session=up'
+      printf '%s\n' "$text" | grep -q 'cell  mode wwan  role backup  link wwan-lte  operstate=absent'
+      printf '%s\n' "$text" | grep -q '^Links:$'
+      printf '%s\n' "$text" | grep -q 'ppp-wan ppp routable unmanaged'
+      wan_line=$(printf '%s\n' "$text" | grep -n 'link ppp-wan' | cut -d: -f1)
+      link_line=$(printf '%s\n' "$text" | grep -n '^Links:$' | cut -d: -f1)
+      test "$wan_line" -lt "$link_line"
+      bare=$(JANUS_ETC="$root/missing" bash "$root/janus.sh" status)
+      if printf '%s\n' "$bare" | grep -q '^Links:$'; then
+        echo "missing WAN manifest invented a link section" >&2
+        exit 1
+      fi
+      printf '%s\n' "$bare" | grep -q '^WANs:$'
+      printf '%s\n' "$bare" | grep -q 'ppp-wan ppp routable unmanaged'
+      printf '%s\n' '#!/bin/sh' 'exit 0' > "$root/bin/ip"
+      chmod +x "$root/bin/ip"
+      quiet=$(JANUS_ETC="$root/etc" bash "$root/janus.sh" status)
+      printf '%s\n' "$quiet" | grep -q 'operstate=unknown  session=down'
+      rm -rf "$root/sys/class/net/ppp-wan"
+      gone=$(JANUS_ETC="$root/etc" bash "$root/janus.sh" status)
+      printf '%s\n' "$gone" | grep -q 'operstate=absent  session=absent'
       echo ok > "$out"
     '';
   cli-runtime-deps = let

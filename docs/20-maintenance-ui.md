@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.9.3 |
-| Last updated | 2026-11-17 |
+| Last updated | 2026-12-05 |
 
 The maintenance page is the browser surface deferred by ADR-0007 and
 bounded by FR-ACC-005 and D-0012. It calls the `janus` commands in *14*.
@@ -139,7 +139,7 @@ not change. Where each action sits is §7.5.
 
 | Section | Contents | Actions |
 |---------|----------|---------|
-| `status` | The fields of `janus status`: one row per WAN (name, up or down, address), one row per LAN (name, lease count), engine, one row per node when the status payload has nodes, last subscription refresh, last Geo refresh, drift, state-partition use, power readings when a `power` peripheral exists | none |
+| `status` | The keys of `janus --json status`. That object is still the flat counter (`wans`, `leases`, `var`, and `power` when a reading exists), so those keys are the rows. When `wans` is an array, one row per WAN is the name, `up` or `down`, and the address. When `lans` is an array, one row per LAN is the name and the lease count. Engine, one row per node, refresh, geo, drift, and state are drawn when the payload has them. The text command's WAN lines are not this section (*14* §2, *13*) | none |
 | `tunnel` | Each node's labels and a mark on the node the engine picked, plus subscription names | `refresh` every subscription, `geo`, `probe`, `refresh` one subscription |
 | `network` | One typed WAN name, LAN names from the image | `show` and `restart` that WAN. `leases` for one LAN. |
 | `bluetooth` | Paired speakers when `janus.audio.playback.output` is `bluetooth`, and nearby speakers after `discover` | `discover`. `pair` on a nearby row or on a typed address. Optional `code`. `connect`, `disconnect`, and `remove` on a paired device. Omitted when Bluetooth playback is not configured. The speech routes are not on this page (D-0062). |
@@ -449,7 +449,7 @@ members keeps its head and `test`, and draws no member choice.
 | Place | Pattern |
 |-------|---------|
 | Login | Read-only `host`. Read-only `fingerprint`. Row action `passphrase` with `enter`. There is no strip. The result line sits under the passphrase row. `rejected` and `closed` use it. |
-| `status` | Read-only rows only. One row per WAN: label `wan` and the name, value `up` or `down` and the address. One row per LAN: label `lan` and the name, value `leases` and the count. Then `engine`, `refresh`, `geo`, `drift`, `state`, and `power` when a reading exists. One row per node: label `node` and the name, value the node's labels. The picked name is inverse. A label is the key, one space, the value, then two spaces before the next key. There is no asterisk and no equals sign. |
+| `status` | Read-only rows for the keys in the status payload. `wans` and `lans` as arrays are one row each, as in §4. A flat `wans` count is one row whose value is that count. Then `engine`, `refresh`, `geo`, `drift`, `state`, and `power` when the payload has them. One row per node when the payload has nodes: label `node` and the name, value the node's labels. The picked name is inverse. A label is the key, one space, the value, then two spaces before the next key. There is no asterisk and no equals sign. |
 | `tunnel` | Section actions `refresh`, `geo`, and `probe`, sharing edges, at the start under the heading. `refresh` here has no field and refreshes every subscription. Each node is a read-only row. The label is the node name, inverse when the engine picked it. The value is that node's labels, drawn as on `status`. One row action `subscription`: the field is a choice of names, the action is `refresh` for that name only. The same catalog word as the section action. The place is the difference. No subscription omits that row. |
 | `network` | Row action `wan`. The field is the typed name. The action is the segmented pair `show` and `restart`. Row action `lan`. The field is a choice of LAN names from the image facts. The action is `leases`. No LAN omits that row. |
 | `bluetooth` | Section action `discover`. One row per nearby speaker: the label is the name, or the address when the name is empty, the value is the address, and the action is `pair` when it is not already paired. The `code` field has no button of its own. Every `pair` in the section reads it. Empty is Just Works. A code that is not 1 to 16 letters or digits is rejected. Row action `address` with `pair`. An address that is not six hex bytes does nothing. Then one row per paired speaker. The label is the name, or the address when the name is empty. The value is `paired`, `connected`, `trusted`, and `last` for the flags that are set. The action is the segmented group `connect`, `disconnect`, `remove`. |

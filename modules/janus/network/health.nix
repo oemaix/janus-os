@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# Backup WAN failover. docs/06: a backup becomes active when the health
-# checks of every lower-metric default fail. A backup's targets are used
+# Backup WAN failover. A linkdown default is already skipped by lookup
+# (T-0075). It is not a failed probe, and it must not keep metric 50.
+# Metric 50 is installed only when every lower-metric default still has
+# carrier and has reached its failure count. A backup's targets are used
 # for a default that has none. Empty targets and no backup install no timer.
 {
   config,
@@ -73,6 +75,17 @@
       done
       return 1
     }
+    # A linkdown route is not selected. Counting it as a probe failure
+    # installs metric 50, which then stays ahead of the restored default.
+    link_down() {
+      iface=$1
+      routes=$(${pkgs.iproute2}/bin/ip -4 route show dev "$iface" 2>/dev/null || true)
+      case "$routes" in
+        *linkdown*) return 0 ;;
+      esac
+      carrier=$(cat "/sys/class/net/$iface/carrier" 2>/dev/null || true)
+      [ "$carrier" = 0 ]
+    }
     healthy=0
     failed=0
     ${lib.concatMapStrings (name: ''
@@ -81,24 +94,29 @@
         iface=${lib.escapeShellArg (wanIface name)}
         fails=/run/janus/wan/$name/fails
         install -d -m 0755 "/run/janus/wan/$name"
-        count=0
-        if [ -f "$fails" ]; then
-          count=$(cat "$fails" || echo 0)
-        fi
-        if probe "$iface" ${lib.escapeShellArgs (targetsOf name)}; then
-          count=0
-          echo up > "/run/janus/wan/$name/health"
-        else
-          count=$((count + 1))
+        if link_down "$iface"; then
+          printf '%s\n' 0 > "$fails"
           echo down > "/run/janus/wan/$name/health"
-        fi
-        printf '%s\n' "$count" > "$fails"
-        limit=${toString cfg.wans.${name}.healthCheck.failures}
-        if [ "$role" = default ]; then
-          if [ "$count" -ge "$limit" ]; then
-            failed=$((failed + 1))
+        else
+          count=0
+          if [ -f "$fails" ]; then
+            count=$(cat "$fails" || echo 0)
+          fi
+          if probe "$iface" ${lib.escapeShellArgs (targetsOf name)}; then
+            count=0
+            echo up > "/run/janus/wan/$name/health"
           else
-            healthy=$((healthy + 1))
+            count=$((count + 1))
+            echo down > "/run/janus/wan/$name/health"
+          fi
+          printf '%s\n' "$count" > "$fails"
+          limit=${toString cfg.wans.${name}.healthCheck.failures}
+          if [ "$role" = default ]; then
+            if [ "$count" -ge "$limit" ]; then
+              failed=$((failed + 1))
+            else
+              healthy=$((healthy + 1))
+            fi
           fi
         fi
       '')

@@ -236,13 +236,13 @@ in {
                 };
                 lcpEchoInterval = mkOption {
                   type = types.nullOr types.int;
-                  default = null;
-                  description = "LCP echo interval in seconds.";
+                  default = 10;
+                  description = "LCP echo interval in seconds. Null omits the option. Unset is 10. Echoes without lcpEchoFailure do not drop the session.";
                 };
                 lcpEchoFailure = mkOption {
                   type = types.nullOr types.int;
-                  default = null;
-                  description = "LCP echo failures before the link is dropped.";
+                  default = 5;
+                  description = "Unanswered LCP echoes before the session is dropped. Null omits the option. Unset is 5.";
                 };
                 ipv6 = mkOption {
                   type = types.bool;

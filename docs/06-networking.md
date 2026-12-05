@@ -71,11 +71,18 @@ janus.network.wans.<name> = {
 Semantics:
 
 * **`default`** WAN installs the default route (metric ordering when several
-  `default`s exist). **`backup`** installs a higher-metric default route and
-  becomes active when health checks of all lower-metric defaults fail.
-  The promotion is metric 50: `default via <gateway> dev <iface>` when
-  that backup route has a gateway, and `default dev <iface>` when it is
-  on-link.
+  `default`s exist). **`backup`** installs a higher-metric default route.
+  It carries traffic in two cases. Lookup skips a lower-metric default
+  whose route is `linkdown`, so the next live default, or else this
+  backup at its own metric, carries traffic with no promotion. Health
+  promotes this backup to metric 50 when every lower-metric default
+  still has carrier and its probes have reached the failure count.
+  The promotion is `default via <gateway> dev <iface>` when that backup
+  route has a gateway, and `default dev <iface>` when it is on-link.
+  A `linkdown` default is not a failed probe. A health run that still
+  sees it `linkdown` deletes metric 50 and resets that WAN's failure
+  count, so the returning carrier is selected at its own metric
+  (T-0075).
   An unset metric is 100 plus the WAN index, or 1100 plus the index for
   a backup, so a backup stays above every default (D-0036).
   **`iptv`** installs *no* default route; it exists to receive multicast and
@@ -104,9 +111,40 @@ Semantics:
   run, so a job queued behind the target does not get the 15s repeat.
   The same timer copies a DHCP or static default into the WAN table. A
   lease that arrives after the first pass is copied on the next pass.
+  The peer sets `lcp-echo-interval` and `lcp-echo-failure` unless that
+  option is null. Unset, they are 10 and 5. Five missed echoes close
+  the session, the IPv4 address leaves, and the next policy pass
+  deletes the default. `persist` dials again. An interval with no
+  failure count sends echoes and does not close the session (T-0076).
+  rp-pppoe clamps the MRU to the parent MTU minus 8 before LCP, so an
+  unset `mtu` on a 1500-byte parent negotiates 1492. A missing `mtu`
+  line in the peer file is not a 1500-byte PPP interface.
+  networkd has no `.network` file for `ppp-<name>`. `networkctl`
+  reports setup `unmanaged` and operational `routable` while the
+  session has a route. The parent has IPv6 link-local only, so its
+  operational state is `degraded`. That split stays. `janus status`
+  prints `operstate`, which stays `unknown` while the session has an
+  IPv4 address, and `session=up`, `session=down`, or `session=absent`
+  from that address and the link. A `.network` file for the PPP
+  interface would let networkd take the address and the default
+  (T-0071, T-0077).
 * WAN DNS servers learned via DHCP/PPPoE are recorded to
   `/run/janus/wan/<name>/dns` for the DNS policy layer but are **not**
   installed into `resolv.conf` (FR-DNS-002).
+* A DHCP or static default stays in the main table when the carrier
+  drops. WAN `.network` files set `ConfigureWithoutCarrier=true`, so
+  networkd keeps the lease and the kernel marks the route `linkdown`.
+  `net.ipv4.conf.all.ignore_routes_with_linkdown`,
+  `net.ipv4.conf.default.ignore_routes_with_linkdown`, and the IPv6
+  `all` and `default` keys are 1. Lookup skips a linkdown route and
+  leaves it installed. The next live default carries traffic: a
+  higher-metric `default`, or else the `backup` at its own metric.
+  When the carrier returns, the lower metric is selected again without
+  a new lease. A health run that still sees that default `linkdown`
+  does not install metric 50. It deletes a metric 50 that is still
+  present and resets the failure count. Promotion starts again only
+  after the restored link fails its probes while it has carrier
+  (T-0075).
 * **`wifi`** associates with `wpa_supplicant` and then takes DHCP, the
   same client path as `dhcp` (D-0063, FR-NET-018). `uplink` is a `wifi`
   peripheral whose profile lists `sta`. That peripheral is not also an
@@ -117,9 +155,10 @@ Semantics:
   station uses the dongle's permanent MAC. The interface name is
   `wifi-<uplink>`. Health targets stay the existing option: an upstream
   that does not route `1.1.1.1` and `9.9.9.9` needs targets it does
-  route. On a portable board the
-  Ethernet WAN is `default` and this WAN is `backup`, so a cable with a
-  lease keeps the default route (D-0036).
+  route. On a portable board the Ethernet WAN is `default` and this WAN
+  is `backup`. While that cable has carrier, its lease keeps the
+  lower-metric default (D-0036). When the Ethernet route is `linkdown`,
+  lookup skips it and this backup carries traffic.
 
 ## 5. LAN
 

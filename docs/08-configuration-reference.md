@@ -291,6 +291,11 @@ after 1.0. The other modes are `dhcp`, `static`, `pppoe`, and `wwan`.
 default in table `100 + n` for `default` and `backup`, and removes both
 plus metric 50 when that address is gone. The policy unit is ordered
 after `systemd-networkd.service` (*06* §4).
+Unset `pppoe.lcpEchoInterval` and `pppoe.lcpEchoFailure` are 10 and 5.
+`null` omits that line. rp-pppoe clamps the MRU to the parent MTU minus
+8. A DHCP or static default that loses carrier stays installed and is
+not selected. That outage is not a failed health probe and does not
+keep metric 50 (*06* §4).
 Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
 (role == "backup" || >1 default WANs)`.

@@ -541,6 +541,13 @@ in {
       boot.kernel.sysctl = {
         "net.ipv4.ip_forward" = lib.mkDefault 1;
         "net.ipv6.conf.all.forwarding" = lib.mkDefault 1;
+        # The lease stays after carrier loss. Lookup must skip that
+        # linkdown route. IPv4 ORs all. IPv6 copies default onto a
+        # device that appears later (T-0075).
+        "net.ipv4.conf.all.ignore_routes_with_linkdown" = lib.mkDefault 1;
+        "net.ipv4.conf.default.ignore_routes_with_linkdown" = lib.mkDefault 1;
+        "net.ipv6.conf.all.ignore_routes_with_linkdown" = lib.mkDefault 1;
+        "net.ipv6.conf.default.ignore_routes_with_linkdown" = lib.mkDefault 1;
       };
 
       systemd.network.netdevs = lib.mkMerge [
@@ -584,6 +591,18 @@ in {
               lib.mapAttrs (_: lan: lan.dhcp.staticLeases) cfg.lans
             );
             "janus/lans.json".text = builtins.toJSON lanNames;
+            # networkd does not own ppp-<name> (T-0071, T-0077).
+            "janus/wans.json".text = builtins.toJSON (
+              lib.mapAttrs (name: wan:
+                {
+                  inherit (wan) mode role;
+                  link = wanIface name;
+                }
+                // lib.optionalAttrs (wan.mode == "pppoe") {
+                  parent = resolve wan.uplink;
+                })
+              cfg.wans
+            );
             "janus/lan-nets.json".text = builtins.toJSON (
               lib.mapAttrs (_: lan: {inherit (lan) address prefixLength;}) cfg.lans
             );

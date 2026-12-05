@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-12 |
+| Last updated | 2026-12-05 |
 
 This is the contract for the on-router `janus` command. Implementation
 follows this file. The user manual will later show the same commands with
@@ -38,7 +38,7 @@ These do not change configuration or hot overrides.
 
 | Command | Effect |
 |---------|--------|
-| `janus status` | WANs, LANs, lease count, engine health, last subscription and Geo refresh (time and error), drift, state-partition use, power-sensor readings when a `power` peripheral exists |
+| `janus status` | Configured WANs from `/etc/janus/wans.json` (name, mode, role, link, PPPoE parent, operstate). A PPPoE row also has `session=up` when the link has an IPv4 address, `session=down` when the link exists without one, and `session=absent` when the link is missing. `operstate` stays `unknown` while that session is up. Then the networkd link list under `Links:`. Also the lease count, engine health, last subscription and Geo refresh (time and error), drift, state-partition use, and power-sensor readings when a `power` peripheral exists. `--json` stays the flat counter object. A PPPoE session networkd reports as `unmanaged` is still the WAN named here (*06* §4). |
 | `janus proxy refresh [name]` | Fetch subscriptions now. No name means all. |
 | `janus proxy geodata refresh` | Fetch Geo data now. |
 | `janus proxy nodes` | Each node's labels, and a mark on the node the engine picked. |

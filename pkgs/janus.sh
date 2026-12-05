@@ -316,6 +316,44 @@ wan_show() {
   echo "Health:   ${health}"
 }
 
+print_wans() {
+  manifest=${JANUS_ETC:-/etc/janus}/wans.json
+  if [ ! -f "$manifest" ]; then
+    return 1
+  fi
+  rows=$(jq -r 'to_entries[] | [.key, .value.mode, .value.role, .value.link, (.value.parent // "")] | @tsv' "$manifest") || return 1
+  printf '%s\n' "$rows" | while IFS=$(printf '\t') read -r name mode role link parent; do
+    [ -n "${name:-}" ] || continue
+    state=$(cat "/sys/class/net/$link/operstate" 2>/dev/null || true)
+    parent=${parent:-}
+    session=""
+    if [ "$mode" = pppoe ]; then
+      if [ ! -e "/sys/class/net/$link" ]; then
+        session=absent
+      else
+        addr=$(ip -4 -o addr show dev "$link" 2>/dev/null || true)
+        if [ -n "$addr" ]; then
+          session=up
+        else
+          session=down
+        fi
+      fi
+    fi
+    if [ -n "$parent" ]; then
+      printf '%s  mode %s  role %s  link %s  parent %s  operstate=%s' \
+        "$name" "$mode" "$role" "$link" "$parent" "${state:-absent}"
+    else
+      printf '%s  mode %s  role %s  link %s  operstate=%s' \
+        "$name" "$mode" "$role" "$link" "${state:-absent}"
+    fi
+    if [ -n "$session" ]; then
+      printf '  session=%s' "$session"
+    fi
+    printf '\n'
+  done
+  return 0
+}
+
 case "$cmd" in
   deploy|fleet)
     echo "janus ${cmd} runs on the build host as janus-build. See docs/16-build-host-cli.md." >&2
@@ -480,6 +518,9 @@ case "$cmd" in
       fi
     else
       echo "WANs:"
+      if print_wans; then
+        echo "Links:"
+      fi
       networkctl list 2>/dev/null || true
       echo "Leases:"
       wc -l /var/lib/janus/leases/dnsmasq.leases 2>/dev/null || echo 0
