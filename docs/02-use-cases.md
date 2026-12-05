@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-14 |
+| Last updated | 2026-12-06 |
 
 ## 1. Personas
 
@@ -65,7 +65,7 @@ requirements it drives (see *03 — Requirements*).
   `proxy.mode = "bypass"`: every recursive name from the domestic encrypted
   resolvers, not the carrier and not the tunnel. `iot` sets `bypass` and
   `dns.recursive = false`. An `ai` LAN sets `proxy-all` and reuses the
-  same groups. Nodes and groups stay on the router. A LAN's rules replace
+  same rules. Nodes and subscriptions stay on the router. A LAN's rules replace
   the inherited list when set.
 * **Drives:** FR-NET-010..016, FR-FW-*, FR-DNS-014
 
@@ -87,16 +87,15 @@ requirements it drives (see *03 — Requirements*).
   are read-only in the configuration.
 * **Drives:** FR-PRX-001..008, NFR-009
 
-### UC-06 Group nodes by region and by application
+### UC-06 Label nodes and constrain them from a rule
 
 * **Actor:** Mei, Jonas
-* **Flow:** Define groups `JP`, `US`, `HK`, `SG` via regex over node names;
-  define `Streaming` group as a manual list; assign a selection strategy
-  (`url-test`) to each group. Example configuration ships commented-out
-  templates for `Telegram`, `Gemini`, `Claude`, `Netflix`.
-* **Drives:** FR-PRX-010..015. A later flow sets labels on the nodes and
-  constrains them from the rule, and does not ask Mei to name a group
-  (ADR-0027, *07* §11, *13*). This use case stays until that work lands.
+* **Flow:** `labels.region` is a region label. Name patterns fill `jp`,
+  `us`, `hk`, `sg`, and the other codes in *07* §10. Commented usage
+  rules constrain a label or walk a failover list: Telegram, Gemini,
+  Claude, Netflix. Uncommenting one rule enables that use. There is no
+  group.
+* **Drives:** FR-PRX-010..015, FR-PRX-029
 
 ### UC-07 Rule-based routing with domestic bypass
 
@@ -104,8 +103,9 @@ requirements it drives (see *03 — Requirements*).
 * **Flow:** Set traffic mode `rule-based` and write the rules. The
   example's `cn` list sends `geosite:cn`, `geosite:geolocation-cn`, and
   `geoip:cn` → `direct`, and `geosite:category-ads-all` → `block`.
-  `geosite:netflix` → group `Streaming` is a commented usage template.
-  Default → group `Auto`. `janus.system.region` does not write this list.
+  `geosite:netflix` is a commented usage template that constrains a
+  label. The default target is `{}`, every node, unless the user set a
+  selector. `janus.system.region` does not write this list.
 * **Drives:** FR-PRX-020..025
 
 ### UC-08 DNS that does not trust the carrier
@@ -113,7 +113,7 @@ requirements it drives (see *03 — Requirements*).
 * **Actor:** Mei
 * **Flow:** On the owner's `rule-based` LAN, domestic domains resolve via
   a domestic public encrypted resolver (CDN-friendly). A name that LAN will
-  proxy, including one that follows a group default target, is a fake-IP or
+  proxy, including one that follows a selector default target, is a fake-IP or
   resolves through the tunnel. A guest `bypass` LAN resolves every recursive
   name on the domestic encrypted resolvers and does not use the tunnel. A
   `proxy-all` LAN fake-IPs the names it will proxy. The carrier's
@@ -233,8 +233,9 @@ requirements it drives (see *03 — Requirements*).
   stays encrypted to every router. `hosts/one` sets
   `subscriptions.C.enable = false`. `hosts/two` sets
   `subscriptions.B.enable = false`. Router one refreshes A and B. Router
-  two refreshes A and C. A router that sets neither uses all three. A
-  group that names a disabled subscription fails evaluation. A refresh
+  two refreshes A and C. A router that sets neither uses all three.
+  Disabling a subscription leaves its nodes out. A selector with no
+  members on the full list warns and uses `direct`. A refresh
   of `0 4 * * 2,4,6` runs at 04:00 on Tuesday, Thursday, and Saturday.
 * **Drives:** D-0044, FR-CFG-011
 

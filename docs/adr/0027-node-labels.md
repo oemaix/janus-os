@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted; future work; refines 0006 when it lands; value kinds and failover refined by 0028; the latency probe is refined by 0030 |
+| Status | Accepted; the *13* item has landed; refines 0006; value kinds and failover refined by 0028; the latency probe is refined by 0030 |
 | Date | 2026-10-30 |
 | Affects | 03 FR-PRX-029; 07 §11; *13* Future; refines ADR-0006 when that work lands |
 

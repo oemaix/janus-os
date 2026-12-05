@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; refines 0028; the probe resolves the node through the engine bootstrap before the TCP check, as *07* §11.4 |
 | Date | 2026-12-05 |
 | Affects | 07 §11.4, 07 §11.5, 07 §11.9; refines ADR-0028 |
 

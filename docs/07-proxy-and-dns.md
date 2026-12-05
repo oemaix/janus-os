@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 ## 1. Scope
 
@@ -31,11 +31,11 @@ for one engine:
 | Transparent inbound | TUN, TPROXY, redirect | TPROXY, redirect, (TUN via external) | default: sing-box TUN, auto-route off, gvisor stack (ADR-0025; Janus owns routing); Xray TPROXY |
 | Rule sets | binary `.srs` (remote/local) | `geosite.dat`/`geoip.dat` | fetched per engine format at build; refreshable |
 | DNS server | built-in with fake-IP, per-LAN rules | one DNS module, per-domain servers | sing-box keeps a DNS policy per LAN. xray 26 has one policy for every LAN (§2.1) |
-| Selector/URL-test groups | `selector`, `urltest` | `balancer` (leastPing, roundRobin) — no persistent manual selector | Xray: manual strategy emulated by regenerating config on `janus select` |
-| Clash-API for runtime selection | yes | no | `janus select` uses Clash API on sing-box, config regen on Xray |
+| Selector | one `urltest` per selector | one `leastPing` balancer per selector | The operator does not name it. The tag stays inside the renderer (§11.9). |
+| Clash API | the engine listens | no | Janus does not use it to pick a node. The probe and the render decide membership (§11.4, §11.9). |
 
-**Default engine: sing-box** (broader protocol coverage, native rule sets,
-runtime selection API, single binary). Xray is offered for users who prefer
+**Default engine: sing-box** (broader protocol coverage, per-LAN DNS,
+single binary). Xray is offered for users who prefer
 its XTLS implementation or have Xray-only nodes (ADR-0006).
 
 ### 2.1 Which engine to keep
@@ -45,6 +45,28 @@ A setting the selected engine cannot express fails evaluation. It is not
 dropped. A subscription node whose protocol that engine cannot speak is
 omitted from that render and from the labels written with it. The other
 nodes stay. A manual node of that protocol still fails evaluation.
+xray 26 also omits a subscription node whose transport is `http`, `h2`,
+`h3`, or `quic`. A manual node with one of those transports fails
+evaluation on xray (ADR-0031). sing-box renders `http` and `quic`, and
+renders `h2` as `http`. sing-box 1.14 has no `h3` transport, so a
+subscription node with `h3` is omitted, and a manual `h3` node fails
+evaluation (ADR-0032). sing-box renders `websocket` as `ws`. It has no
+`xhttp`, `splithttp`, `kcp`, or `mkcp` transport, so a subscription
+node with one of those is omitted, and a manual node fails evaluation
+(ADR-0033). xray still speaks `xhttp` and `splithttp`. xray speaks
+`kcp` and `mkcp` when they carry no seed and no header other than
+`none`. A seed or any other header is omitted, because xray 26 removed
+those fields (ADR-0034). gRPC `multi` is a different handshake from
+`gun`. xray writes `grpcSettings.multiMode`. sing-box 1.14 has no such
+field, so a subscription node with mode `multi` is omitted, and a
+manual node fails evaluation (ADR-0035). `gun` and an unset mode stay
+on both engines.
+A `quic` node with a key or a header other than `none` is omitted from
+sing-box. A plain `quic` node stays. xray still omits every `quic` node
+(ADR-0031, ADR-0036). xray writes an XHTTP mode of `auto`,
+`packet-up`, `stream-up`, or `stream-one`, and an `extra` object. Any
+other mode, or an extra that is not a JSON object, is omitted. sing-box
+still omits every `xhttp` node (ADR-0037).
 When the omitted nodes were the only members of a selector that model
 uses, the render fails and the refresh keeps the previous engine file.
 A selector that is already empty on the full node list still warns and
@@ -54,6 +76,16 @@ uses `direct` (ADR-0029).
 |-------------|------|
 | LANs that do not share one DNS policy: mode, resolvers, `recursive`, fake-IP, `ipv6Answers`, forwarders, name rules, or the same host name with two addresses | sing-box. xray 26 has one DNS module and matches names, not the LAN a query came from. A guest LAN on `bypass` beside a home LAN on `rule-based` fails evaluation. |
 | Hysteria2, TUIC, anytls, `tls.insecure`, or a Shadowsocks plugin | sing-box |
+| A node whose transport is `http` or `h2` | sing-box. `h2` is rendered as `http`. xray 26 removed those transports (ADR-0031, ADR-0032). |
+| A node whose transport is `quic`, with no key and no header other than `none` | sing-box, as type `quic` only. xray 26 removed `quic` (ADR-0031). |
+| A node whose transport is `quic` and sets a key or a header other than `none` | neither. sing-box 1.14 has no such fields (ADR-0036). xray 26 removed `quic` (ADR-0031). |
+| A node whose transport is `h3` | neither. xray 26 removed it. sing-box 1.14 has no such transport (ADR-0032). |
+| A node whose transport is `ws` or `websocket` | both. sing-box renders `websocket` as `ws` (ADR-0033). |
+| A node whose transport is `xhttp` or `splithttp`, with no mode or a mode of `auto`, `packet-up`, `stream-up`, or `stream-one`, and with no extra or a JSON object | xray. sing-box 1.14 has no such transport (ADR-0033, ADR-0037). |
+| A node whose XHTTP mode is anything else, or whose extra is not a JSON object | neither. sing-box 1.14 has no `xhttp` (ADR-0033). xray omits that node (ADR-0037). |
+| A node whose transport is `kcp` or `mkcp`, with no seed and no header other than `none` | xray. sing-box 1.14 has no such transport (ADR-0033). |
+| A node whose transport is `kcp` or `mkcp` and sets a seed or a header other than `none` | neither. xray 26 removed those fields (ADR-0034). sing-box 1.14 has no such transport (ADR-0033). |
+| A node whose gRPC mode is `multi` | xray. sing-box 1.14 has no mode field (ADR-0035). |
 | A DNS cache size other than 4096, or a written TTL other than 60 | sing-box. xray 26 has neither knob. Another value fails evaluation. The defaults are accepted and left to xray's own cache. |
 | A blocked name answered by a DNS reject | sing-box. xray 26 has no reject code. The lookup is sent to a closed port on the router, and the client receives the failure. |
 | Nodes written for xray, with every LAN on one DNS policy | xray |
@@ -103,8 +135,44 @@ Hysteria2, and TUIC are TLS. A share link, a Clash item, and a sing-box
 outbound enable it without `security=tls`, a Clash `tls` field, or
 `tls.enabled`. `sni`, `peer`, `fp`, and `allowInsecure` still apply.
 Clash Meta's `client-fingerprint` and `skip-cert-verify` are those same
-two fields. A missing `sni` is the server host. The rendered outbound
-has `tls.enabled` set. The password is kept. An `ss://` link is
+two fields. A missing `sni` on Trojan, anytls, Hysteria2, and TUIC is the server host. The rendered outbound
+has `tls.enabled` set. The password is kept. A Clash document is the `proxies` list, or a
+root list of the same items. One line `{...}` and an indented block
+are both that list. `network` becomes the transport type. `tcp` stays
+unset. `ws-opts`, `grpc-opts`, `h2-opts`, `http-opts`,
+`httpupgrade-opts`, `quic-opts`, and `xhttp-opts` supply the path, the
+host, the gRPC service name, the QUIC header and key, and the XHTTP
+mode and extra. A sing-box outbound's `transport` object supplies the
+path, the host, and the gRPC service name,
+and `headers.Host` is the host. A quoted scalar is the text inside
+the quotes. A share link's `headerType` and `seed` stay on the node. A
+`vmess://` link stores the mKCP header in `type` and the seed in `path`,
+and stores the gRPC service name in `path`. A `grpc` link that sets
+`path` and not `serviceName` uses that path as the service name. A `kcp`
+or `mkcp` link that sets `path` and not `seed` uses that path as the
+seed. An empty `sni`, including `""`, is unset. The TLS name is then
+the transport host when the first comma-separated value is a domain.
+An IP stays off the TLS name. A `vmess://` gRPC `type` of `gun` or
+`multi` is the mode. A share link stores that mode in `mode`. Clash
+stores it in `grpc-mode`. xray writes `multiMode` for `multi`. sing-box
+1.14 has no mode field, so a `multi` node is omitted from that render
+(ADR-0035). A `vmess://` `quic` link stores the header in `type` and
+the key in `path`. A share link stores the header in `headerType`
+and the key in `key`, or that key in `path`. `quicSecurity` of `none`
+does not clear `headerType`. Any other `quicSecurity`, when
+`headerType` is unset or `none`, is kept as that header (T-0100).
+Clash stores them in `quic-opts`. sing-box 1.14
+has no header and no key, so that node is omitted from that render
+(ADR-0036). A plain `quic` node stays. The `vmess://` host stays on
+that node so an empty `sni` can use its first domain. sing-box does
+not emit the host on `quic` (T-0097). A `vmess://` XHTTP `type` of
+`auto`, `packet-up`, `stream-up`, or `stream-one` is the mode. `none`
+is unset (T-0098). An XHTTP `mode` and `extra`
+stay on the node. xray writes both. `extra` is a JSON object. Any
+other mode, or an extra that is not an object, is omitted from that
+render (ADR-0037). xray 26 removed mKCP header and seed, so a node that
+sets a seed or a header other than `none` is omitted from that render
+(ADR-0034). An `ss://` link is
 protocol `shadowsocks`. xray has no anytls, Hysteria2, or TUIC outbound,
 so those subscription nodes are omitted from an xray render and from the
 labels written with it. The render fails when that omission would send a
@@ -148,11 +216,10 @@ provider's node name, before `<subscription>/` is prepended.
 3. Normalize (schema, name filter, name exclude), then refuse a result below
    `minimumNodes`.
 4. Atomic replace of `/var/lib/janus/subscriptions/<name>.json`.
-5. Runtime renderer (Janet, using the same group/rule definitions exported
+5. Runtime renderer (Janet, using the same label and rule definitions exported
    from Nix as JSON) regenerates the engine config into
    `/var/lib/janus/engine/config.json`.
-6. `systemctl reload` engine; health check (DNS query via engine + URL test
-   of default group). On failure: restore previous files, reload, log.
+6. `systemctl reload` engine. On failure: restore previous files, reload, log.
 
 The engine config therefore lives in two places: the store copy (from the
 build snapshot) used for first boot / recovery, and the runtime copy. The
@@ -434,11 +501,11 @@ query from a LAN
          ├─ name ∈ domestic sets   → domestic encrypted resolver (ECS allowed)
          ├─ rule target block      → reject
          ├─ rule target direct     → domestic resolver
-         ├─ rule target group      → fake-IP, or the remote resolver through the tunnel
+         ├─ rule target selector   → fake-IP, or the remote resolver through the tunnel
          └─ no rule matches        → the same as that LAN's defaultTarget
 ```
 
-A group `defaultTarget` is proxied, so an unmatched name on a
+A selector `defaultTarget` is proxied, so an unmatched name on a
 `rule-based` LAN is a fake-IP when fake-IP is on. A name in
 `fakeIp.exclude`, or a proxied name while fake-IP is off, is resolved
 through the tunnel.
@@ -642,18 +709,53 @@ protocol. `labels.protocol` fails evaluation. `protocol` has no rules.
 `latency` is `number` and is always present. The sample is an HTTPS
 request through the node to `https://www.gstatic.com/generate_204`.
 The stored number is that request's elapsed time in milliseconds, and
-only when the status is 2xx. 204 counts. A status outside 2xx, a
-connect or TLS failure, and a timeout do not store the elapsed time.
-The stored number becomes the timeout in milliseconds and replaces the
-previous entry (ADR-0030, T-0078). A TCP connect to the node's server
-and port runs first. It skips a server that does not accept TCP. It is not the
-stored number. The default timeout is `3s`. The default interval is
+only when the status is 2xx. 204 counts. Every other outcome stores
+the timeout in milliseconds and replaces the previous entry (ADR-0030,
+T-0078). That includes a status outside 2xx, a connect or TLS failure,
+a timeout of the request, a TCP connect that does not complete, a
+resolver that returns no address, a probe engine that does not start,
+curl producing no status, and a time that does not parse. The error is
+printed (D-0080, T-0083). The file is not deleted when the meaning of
+the number changes. The next probe overwrites a sample. A hostname is
+resolved through the same first bootstrap address the engine uses,
+before the TCP connect and before the request timeout. The TCP connect
+uses that address. It skips a server that does not accept TCP. It is
+not the stored number. The probe dials that address. The TLS name is
+the node's TLS name, and the original hostname when the node has none.
+An empty transport host stays empty when that TLS name is set, on
+xray websocket, httpupgrade, and xhttp, on sing-box httpupgrade, and
+on gRPC. The live outbound uses the TLS name for those fields, and
+xray leaves gRPC `authority` unset. sing-box websocket still receives
+the original hostname: an empty Host is the dial address, and the
+probe dials the IP (T-0099). With no TLS name, an empty host becomes
+that hostname. sing-box writes it as `headers.Host` on websocket and as
+`host` on httpupgrade. xray writes it as `host`, and as gRPC
+`authority`. On http,
+including `h2` rendered as `http`, an
+empty host stays empty when TLS is on. sing-box then sends
+`www.example.com`, which is the Host the live outbound sends (T-0087).
+Without TLS, that empty host still becomes the original hostname.
+grpc and quic take no host field (T-0084). xray writes
+websocket, httpupgrade, and xhttp `host`, and gRPC `serviceName` plus
+`authority`. It does not write `headers.Host` (T-0085). xray 26 does
+not load transport `http`, `h2`, `h3`, or `quic`. Those subscription
+nodes are omitted from that render and from this probe (ADR-0031).
+sing-box renders `h2` as transport `http` and omits `h3` (ADR-0032,
+T-0086). sing-box renders `websocket` as `ws` and omits `xhttp`,
+`splithttp`, `kcp`, and `mkcp` (ADR-0033, T-0088). sing-box sends a
+remaining lookup through `default_domain_resolver`, which is that
+bootstrap server, on the direct outbound with routing mark 74. xray
+sends the probe URL through the tunnel and marks the node outbound 74.
+The default timeout is `3s` and starts once the probe engine
+is listening. The default interval is
 `25m`. `janus.proxy.labels.latency.interval` replaces it. The timer
 starts the next full probe that long after the previous full probe
 finishes (T-0080). A full run writes the stamp when it finishes. A
 shorter timer, from an HTTP label, does not repeat this probe until
-the stamp is that old. `janus proxy probe` samples every node at once
-and does not wait for that interval. Before the
+the stamp is that old. Up to 16 nodes are in flight (D-0079, T-0082).
+Each of those has its own port. A node that accepts TCP gets its own
+short-lived engine for that request. The other nodes wait. `janus proxy
+probe` runs that probe now and does not wait for that interval. Before the
 first probe the stored number is the timeout, so the
 key exists. A node that left the subscription drops its sample.
 Samples live at `/var/lib/janus/engine/latency.json` on the state
@@ -727,9 +829,9 @@ the end of the previous run (T-0080). A refresh probes a node that has
 no entry in the sample file yet, before the renderer runs, and that
 probe does not move the stamp (T-0081). A stored timeout is an entry.
 A stored HTTP mark, including a cleared one, is an entry. A failed
-probe therefore waits for the interval. An HTTP probe that returns no
-status stores a cleared mark when the node had no entry, and leaves a
-mark that is already set until a probe returns a status. `janus proxy
+probe therefore waits for the interval. Any HTTP outcome other than
+2xx stores a cleared mark, including a probe that returns no status
+(T-0081). `janus proxy
 probe` runs a full sample of both at once. A new sample
 replaces that label and the renderer runs again. An `http` probe does
 not run at image build. Until the
@@ -956,7 +1058,7 @@ every probe in that group has failed. That dial does not install the
 next Janus selector.
 
 `load-balance` and `manual` are not strategies of this model.
-`janus proxy select` has no group argument. The CLI shows the labels on
+There is no `janus proxy select`. The CLI shows the labels on
 each node and the node the engine picked, and the latency probe is the
 test action. The panel tunnel page and the maintenance `tunnel` section
 follow that CLI.

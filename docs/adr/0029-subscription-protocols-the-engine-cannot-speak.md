@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; transports xray 26 removed are refined by ADR-0031 |
 | Date | 2026-11-28 |
 | Affects | 03 FR-PRX-002, 04 §4, 07 §2, 07 §3.2, 07 §11.4, 08 §6; refines ADR-0006 and ADR-0028 |
 

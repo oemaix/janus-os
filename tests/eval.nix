@@ -4593,6 +4593,111 @@ in {
     base
     {janus.proxy.groupsAuto = false;}
   ];
+  eval-xray-kcp-seed-manual = fail "eval-xray-kcp-seed-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "xray";
+        defaultTarget = "direct";
+        nodes.k = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "kcp";
+          transport.seed = "secretseed";
+        };
+      };
+    }
+  ];
+  eval-sing-grpc-multi-manual = fail "eval-sing-grpc-multi-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "sing-box";
+        defaultTarget = "direct";
+        nodes.g = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "grpc";
+          transport.mode = "multi";
+        };
+      };
+    }
+  ];
+  eval-sing-quic-key-manual = fail "eval-sing-quic-key-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "sing-box";
+        defaultTarget = "direct";
+        nodes.q = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "quic";
+          transport.key = "quic-key";
+        };
+      };
+    }
+  ];
+  eval-sing-xhttp-manual = fail "eval-sing-xhttp-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "sing-box";
+        defaultTarget = "direct";
+        nodes.x = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "xhttp";
+        };
+      };
+    }
+  ];
+  eval-sing-h3-manual = fail "eval-sing-h3-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "sing-box";
+        defaultTarget = "direct";
+        nodes.h = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "h3";
+        };
+      };
+    }
+  ];
+  eval-xray-quic-manual = fail "eval-xray-quic-manual" [
+    base
+    {
+      janus.proxy = {
+        enable = true;
+        engine = "xray";
+        defaultTarget = "direct";
+        nodes.q = {
+          protocol = "vless";
+          server = "203.0.113.10";
+          port = 443;
+          vless.uuid = "b831381d-6324-4d53-ad4f-8cda48b30811";
+          transport.type = "quic";
+        };
+      };
+    }
+  ];
   eval-groups-auto-xray = fail "eval-groups-auto-xray" [
     base
     {
@@ -4892,7 +4997,7 @@ in {
     '';
   janet-normalizer =
     pkgs.runCommand "janet-normalizer" {
-      nativeBuildInputs = [pkgs.janet pkgs.sing-box pkgs.jq pkgs.coreutils];
+      nativeBuildInputs = [pkgs.janet pkgs.sing-box pkgs.xray pkgs.jq pkgs.coreutils];
     } ''
       set -eu
       script=${../janet}/janus.janet
@@ -4904,7 +5009,22 @@ in {
       test "$(janet "$script" match regex '\bhk\b' HKRelay)" = no
       test "$(janet "$script" match glob 'Premium*' 'Premium-HK')" = yes
       test "$(janet "$script" match peg '(some "a")' aaa)" = yes
-      test "$(janet "$script" label-check)" = ok
+      label_out=$(JANUS_PROBE_CONFIG=$TMPDIR/probe.json JANUS_XRAY_PROBE_CONFIG=$TMPDIR/probe-xray.json JANUS_WS_PROBE_CONFIG=$TMPDIR/probe-ws.json JANUS_WS_XRAY_PROBE_CONFIG=$TMPDIR/probe-ws-xray.json JANUS_GRPC_PROBE_CONFIG=$TMPDIR/probe-grpc.json JANUS_GRPC_XRAY_PROBE_CONFIG=$TMPDIR/probe-grpc-xray.json JANUS_HU_XRAY_PROBE_CONFIG=$TMPDIR/probe-hu-xray.json janet "$script" label-check)
+      test "$label_out" = ok
+      sing-box check -c "$TMPDIR/probe.json"
+      jq -e '.route.default_domain_resolver == "probe-dns" and .dns.servers[0].server == "223.5.5.5" and .dns.servers[0].detour == "direct" and .outbounds[0].server == "203.0.113.10" and .outbounds[0].tls.server_name == "node.example"' "$TMPDIR/probe.json" >/dev/null
+      xray run -test -c "$TMPDIR/probe-xray.json"
+      jq -e '.outbounds[0].settings.servers[0].address == "203.0.113.10" and .outbounds[0].streamSettings.tlsSettings.serverName == "node.example" and .outbounds[0].streamSettings.sockopt.mark == 74 and .inbounds[0].protocol == "socks"' "$TMPDIR/probe-xray.json" >/dev/null
+      sing-box check -c "$TMPDIR/probe-ws.json"
+      jq -e '.outbounds[0].transport.headers.Host == "ws.example" and .outbounds[0].transport.host == null and .outbounds[0].transport.type == "ws"' "$TMPDIR/probe-ws.json" >/dev/null
+      xray run -test -c "$TMPDIR/probe-ws-xray.json"
+      jq -e '.outbounds[0].streamSettings.wsSettings.host == "ws.example" and .outbounds[0].streamSettings.wsSettings.headers == null' "$TMPDIR/probe-ws-xray.json" >/dev/null
+      sing-box check -c "$TMPDIR/probe-grpc.json"
+      jq -e '.outbounds[0].transport.service_name == "GunService" and .outbounds[0].transport.host == null and .outbounds[0].transport.type == "grpc"' "$TMPDIR/probe-grpc.json" >/dev/null
+      xray run -test -c "$TMPDIR/probe-grpc-xray.json"
+      jq -e '.outbounds[0].streamSettings.grpcSettings.serviceName == "GunService" and .outbounds[0].streamSettings.grpcSettings.authority == null and .outbounds[0].streamSettings.grpcSettings.headers == null and .outbounds[0].streamSettings.tlsSettings.serverName == "grpc.example"' "$TMPDIR/probe-grpc-xray.json" >/dev/null
+      xray run -test -c "$TMPDIR/probe-hu-xray.json"
+      jq -e '.outbounds[0].streamSettings.httpupgradeSettings.host == "hu.example" and .outbounds[0].streamSettings.httpupgradeSettings.headers == null' "$TMPDIR/probe-hu-xray.json" >/dev/null
       json='{"v":"2","ps":"Tokyo JP 1","add":"203.0.113.10","port":"443","id":"b831381d-6324-4d53-ad4f-8cda48b30811","aid":"0","scy":"auto","net":"tcp","tls":"tls","sni":"www.example.com"}'
       {
         printf 'vmess://'
@@ -4994,6 +5114,323 @@ in {
       jq -e 'any(.outbounds[]; .protocol == "vless" and .settings.vnext[0].address == "keep.example")' any-xray.json >/dev/null
       jq -e 'all(.outbounds[]; .protocol != "anytls" and .protocol != "hysteria2" and .protocol != "tuic")' any-xray.json >/dev/null
       jq -e 'has("keep") and (has("any") | not) and (has("hy") | not) and (has("hy2") | not) and (has("tuic") | not) and (has("bare-any") | not)' any-xray-labels.json >/dev/null
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@ws.example:443?type=ws&path=/ray&host=ws.example&security=tls&sni=ws.example#ws' > trans.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@hu.example:443?type=httpupgrade&path=/up&host=hu.example&security=tls&sni=hu.example#hu' >> trans.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@grpc.example:443?type=grpc&serviceName=GunService&host=grpc.example&security=tls&sni=grpc.example#g' >> trans.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@quic.example:443?type=quic&security=tls&sni=quic.example#q' >> trans.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@http.example:443?type=http&path=/&host=http.example&security=tls&sni=http.example#h' >> trans.txt
+      janet "$script" normalize --format share-links --input trans.txt --output trans.json
+      janet "$script" render --model model.json --nodes trans.json --rule-set remote --output trans-engine.json
+      jq -e 'any(.outbounds[]; .type == "vless" and .transport.type == "quic") and any(.outbounds[]; .type == "vless" and .transport.type == "http")' trans-engine.json >/dev/null
+      sing-box check -c trans-engine.json
+      janet "$script" render --model model.json --nodes trans.json --engine xray --rule-set remote --labels trans-xray-labels.json --output trans-xray.json
+      jq -e 'any(.outbounds[]; .protocol == "vless" and .streamSettings.network == "ws" and .streamSettings.wsSettings.host == "ws.example" and .streamSettings.wsSettings.headers == null)' trans-xray.json >/dev/null
+      jq -e 'any(.outbounds[]; .protocol == "vless" and .streamSettings.network == "httpupgrade" and .streamSettings.httpupgradeSettings.host == "hu.example" and .streamSettings.httpupgradeSettings.headers == null)' trans-xray.json >/dev/null
+      jq -e 'any(.outbounds[]; .protocol == "vless" and .streamSettings.network == "grpc" and .streamSettings.grpcSettings.serviceName == "GunService" and .streamSettings.grpcSettings.authority == "grpc.example")' trans-xray.json >/dev/null
+      jq -e 'all(.outbounds[]; .streamSettings.network != "quic" and .streamSettings.network != "http")' trans-xray.json >/dev/null
+      jq -e 'has("ws") and has("hu") and has("g") and (has("q") | not) and (has("h") | not)' trans-xray-labels.json >/dev/null
+      xray run -test -c trans-xray.json
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@only-quic.example:443?type=quic&security=tls#only-quic' > only-quic.txt
+      janet "$script" normalize --format share-links --input only-quic.txt --output only-quic.json
+      if janet "$script" render --model model.json --nodes only-quic.json --engine xray --rule-set remote --output only-quic-xray.json >only-quic.out 2>only-quic.err; then
+        echo "xray render of only quic installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-quic.err
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@h2.example:443?type=h2&path=/h2&host=h2.example&security=tls&sni=h2.example#h2' > h2.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keep.example:443?security=tls&sni=keep.example#keep' >> h2.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@h3.example:443?type=h3&security=tls&sni=h3.example#h3' >> h2.txt
+      janet "$script" normalize --format share-links --input h2.txt --output h2.json
+      janet "$script" render --model model.json --nodes h2.json --rule-set remote --labels h2-labels.json --output h2-engine.json
+      jq -e 'any(.outbounds[]; .tag == "h2" and .transport.type == "http" and .transport.host == "h2.example" and .transport.path == "/h2") and all(.outbounds[]; .transport.type != "h2" and .transport.type != "h3")' h2-engine.json >/dev/null
+      jq -e 'has("h2") and has("keep") and (has("h3") | not)' h2-labels.json >/dev/null
+      sing-box check -c h2-engine.json
+      janet "$script" render --model model.json --nodes h2.json --engine xray --rule-set remote --labels h2-xray-labels.json --output h2-xray.json
+      jq -e 'all(.outbounds[]; .streamSettings.network != "h2" and .streamSettings.network != "h3" and .streamSettings.network != "http")' h2-xray.json >/dev/null
+      jq -e 'has("keep") and (has("h2") | not) and (has("h3") | not)' h2-xray-labels.json >/dev/null
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@only-h3.example:443?type=h3&security=tls#only-h3' > only-h3.txt
+      janet "$script" normalize --format share-links --input only-h3.txt --output only-h3.json
+      if janet "$script" render --model model.json --nodes only-h3.json --rule-set remote --output only-h3-engine.json >only-h3.out 2>only-h3.err; then
+        echo "sing-box render of only h3 installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-h3.err
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@ws.example:443?type=websocket&path=/ws&host=ws.example&security=tls&sni=ws.example#wslong' > gap.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@xhttp.example:443?type=xhttp&path=/xh&host=xhttp.example&security=tls&sni=xhttp.example#xh' >> gap.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@kcp.example:443?type=kcp#kcp' >> gap.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keep2.example:443?security=tls&sni=keep2.example#keep2' >> gap.txt
+      janet "$script" normalize --format share-links --input gap.txt --output gap.json
+      janet "$script" render --model model.json --nodes gap.json --rule-set remote --labels gap-labels.json --output gap-engine.json
+      jq -e 'any(.outbounds[]; .tag == "wslong" and .transport.type == "ws" and .transport.headers.Host == "ws.example") and all(.outbounds[]; .transport.type != "xhttp" and .transport.type != "splithttp" and .transport.type != "kcp" and .transport.type != "mkcp" and .transport.type != "websocket" and .transport.type != "h2" and .transport.type != "h3")' gap-engine.json >/dev/null
+      jq -e 'has("wslong") and has("keep2") and (has("xh") | not) and (has("kcp") | not)' gap-labels.json >/dev/null
+      sing-box check -c gap-engine.json
+      janet "$script" render --model model.json --nodes gap.json --engine xray --rule-set remote --labels gap-xray-labels.json --output gap-xray.json
+      jq -e 'any(.outbounds[]; .streamSettings.network == "websocket" and .streamSettings.wsSettings.host == "ws.example") and any(.outbounds[]; .streamSettings.network == "xhttp" and .streamSettings.xhttpSettings.host == "xhttp.example") and any(.outbounds[]; .streamSettings.network == "kcp")' gap-xray.json >/dev/null
+      jq -e 'has("wslong") and has("xh") and has("kcp") and has("keep2")' gap-xray-labels.json >/dev/null
+      xray run -test -c gap-xray.json
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@only-xhttp.example:443?type=xhttp&security=tls#only-xh' > only-xhttp.txt
+      janet "$script" normalize --format share-links --input only-xhttp.txt --output only-xhttp.json
+      if janet "$script" render --model model.json --nodes only-xhttp.json --rule-set remote --output only-xhttp-engine.json >only-xhttp.out 2>only-xhttp.err; then
+        echo "sing-box render of only xhttp installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-xhttp.err
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@kcp-seed.example:443?type=kcp&headerType=srtp&seed=secretseed#kcpseed' > kcp-seed.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keep3.example:443?security=tls&sni=keep3.example#keep3' >> kcp-seed.txt
+      janet "$script" normalize --format share-links --input kcp-seed.txt --output kcp-seed.json
+      jq -e '.[0].transport.type == "kcp" and .[0].transport.headerType == "srtp" and .[0].transport.seed == "secretseed"' kcp-seed.json >/dev/null
+      janet "$script" render --model model.json --nodes kcp-seed.json --engine xray --rule-set remote --labels kcp-seed-labels.json --output kcp-seed-xray.json
+      jq -e 'all(.outbounds[]; .streamSettings.network != "kcp" and .streamSettings.network != "mkcp" and .streamSettings.kcpSettings == null) and any(.outbounds[]; .tag == "keep3")' kcp-seed-xray.json >/dev/null
+      jq -e 'has("keep3") and (has("kcpseed") | not)' kcp-seed-labels.json >/dev/null
+      xray run -test -c kcp-seed-xray.json
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@only-kcp.example:443?type=kcp&seed=secretseed#only-kcp' > only-kcp.txt
+      janet "$script" normalize --format share-links --input only-kcp.txt --output only-kcp.json
+      if janet "$script" render --model model.json --nodes only-kcp.json --engine xray --rule-set remote --output only-kcp-xray.json >only-kcp.out 2>only-kcp.err; then
+        echo "xray render of seeded kcp installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-kcp.err
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@qkey.example:443?type=quic&quicSecurity=srtp&key=quic-key&security=tls&sni=qkey.example#qkey' > quic-key.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepq.example:443?security=tls&sni=keepq.example#keepq' >> quic-key.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@plainq.example:443?type=quic&security=tls&sni=plainq.example#qplain' >> quic-key.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@qhdr.example:443?type=quic&quicSecurity=none&headerType=srtp&security=tls&sni=qhdr.example#qhdr' >> quic-key.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@qaes.example:443?type=quic&quicSecurity=aes-128-gcm&headerType=none&security=tls&sni=qaes.example#qaes' >> quic-key.txt
+      janet "$script" normalize --format share-links --input quic-key.txt --output quic-key.json
+      jq -e '.[0].transport.type == "quic" and .[0].transport.headerType == "srtp" and .[0].transport.key == "quic-key" and .[0].transport.path == null' quic-key.json >/dev/null
+      jq -e '.[2].transport.type == "quic" and .[2].transport.key == null and .[2].transport.headerType == null' quic-key.json >/dev/null
+      jq -e '.[3].transport.type == "quic" and .[3].transport.headerType == "srtp" and .[3].transport.key == null' quic-key.json >/dev/null
+      jq -e '.[4].transport.type == "quic" and .[4].transport.headerType == "aes-128-gcm" and .[4].transport.key == null' quic-key.json >/dev/null
+      janet "$script" render --model model.json --nodes quic-key.json --rule-set remote --labels quic-key-labels.json --output quic-key-engine.json
+      jq -e 'all(.outbounds[]; .tag != "qkey" and .tag != "qhdr" and .tag != "qaes") and any(.outbounds[]; .tag == "qplain" and .transport.type == "quic") and any(.outbounds[]; .tag == "keepq")' quic-key-engine.json >/dev/null
+      jq -e 'has("qplain") and has("keepq") and (has("qkey") | not) and (has("qhdr") | not) and (has("qaes") | not)' quic-key-labels.json >/dev/null
+      sing-box check -c quic-key-engine.json
+      janet "$script" render --model model.json --nodes quic-key.json --engine xray --rule-set remote --labels quic-key-xray-labels.json --output quic-key-xray.json
+      jq -e 'all(.outbounds[]; .streamSettings.network != "quic") and any(.outbounds[]; .tag == "keepq")' quic-key-xray.json >/dev/null
+      jq -e 'has("keepq") and (has("qkey") | not) and (has("qplain") | not)' quic-key-xray-labels.json >/dev/null
+      xray run -test -c quic-key-xray.json
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@only-qkey.example:443?type=quic&key=quic-key&security=tls#only-qkey' > only-qkey.txt
+      janet "$script" normalize --format share-links --input only-qkey.txt --output only-qkey.json
+      if janet "$script" render --model model.json --nodes only-qkey.json --rule-set remote --output only-qkey-engine.json >only-qkey.out 2>only-qkey.err; then
+        echo "sing-box render of keyed quic installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-qkey.err
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@xhmode.example:443?type=xhttp&path=/xh&host=xh.example&mode=stream-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%7D&security=tls&sni=xh.example#xhmode' > xhttp-mode.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepx.example:443?security=tls&sni=keepx.example#keepx' >> xhttp-mode.txt
+      janet "$script" normalize --format share-links --input xhttp-mode.txt --output xhttp-mode.json
+      jq -e '.[0].transport.type == "xhttp" and .[0].transport.mode == "stream-up" and .[0].transport.extra == "{\"xPaddingBytes\":\"100-1000\"}"' xhttp-mode.json >/dev/null
+      janet "$script" render --model model.json --nodes xhttp-mode.json --rule-set remote --labels xhttp-mode-labels.json --output xhttp-mode-engine.json
+      jq -e 'all(.outbounds[]; .tag != "xhmode") and any(.outbounds[]; .tag == "keepx")' xhttp-mode-engine.json >/dev/null
+      jq -e 'has("keepx") and (has("xhmode") | not)' xhttp-mode-labels.json >/dev/null
+      sing-box check -c xhttp-mode-engine.json
+      janet "$script" render --model model.json --nodes xhttp-mode.json --engine xray --rule-set remote --labels xhttp-mode-xray-labels.json --output xhttp-mode-xray.json
+      jq -e 'any(.outbounds[]; .tag == "xhmode" and .streamSettings.network == "xhttp" and .streamSettings.xhttpSettings.mode == "stream-up" and .streamSettings.xhttpSettings.extra.xPaddingBytes == "100-1000" and .streamSettings.xhttpSettings.path == "/xh" and .streamSettings.xhttpSettings.host == "xh.example")' xhttp-mode-xray.json >/dev/null
+      jq -e 'has("xhmode") and has("keepx")' xhttp-mode-xray-labels.json >/dev/null
+      xray run -test -c xhttp-mode-xray.json
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@badxh.example:443?type=xhttp&mode=sideways&security=tls#badxh' > xhttp-bad.txt
+      printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepb.example:443?security=tls&sni=keepb.example#keepb' >> xhttp-bad.txt
+      janet "$script" normalize --format share-links --input xhttp-bad.txt --output xhttp-bad.json
+      janet "$script" render --model model.json --nodes xhttp-bad.json --engine xray --rule-set remote --labels xhttp-bad-labels.json --output xhttp-bad-xray.json
+      jq -e 'all(.outbounds[]; .tag != "badxh") and any(.outbounds[]; .tag == "keepb")' xhttp-bad-xray.json >/dev/null
+      jq -e 'has("keepb") and (has("badxh") | not)' xhttp-bad-labels.json >/dev/null
+      xray run -test -c xhttp-bad-xray.json
+      vmess_link() {
+        jq -nc --arg ps "$1" --arg net "$2" --arg typ "$3" --arg path "$4" --arg host "$5" \
+          '{v:"2",ps:$ps,add:"vmess.example",port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:$net,type:$typ,host:$host,path:$path,tls:"tls",sni:"vmess.example"}' \
+          | base64 -w0
+      }
+      vmess_empty() {
+        jq -nc --arg ps "$1" --arg add "$2" --arg host "$3" --arg path "$4" --arg sni "$5" \
+          '{v:"2",ps:$ps,add:$add,port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"ws",type:"none",host:$host,path:$path,tls:"tls",sni:$sni}' \
+          | base64 -w0
+      }
+      {
+        printf 'vmess://'; vmess_link vkcp kcp srtp secretseed ""; printf '\n'
+        printf 'vmess://'; vmess_link vkcpnone kcp none secretseed ""; printf '\n'
+        printf 'vmess://'; vmess_link vkcpplain kcp none "" ""; printf '\n'
+        printf 'vmess://'; vmess_link vgrpc grpc gun GunService grpc.example; printf '\n'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@grpc.example:443?type=grpc&path=GunService&security=tls&sni=grpc.example#vpgrpc'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@kcp.example:443?type=kcp&path=secretseed#vpseed'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keep.example:443?security=tls&sni=keep.example#vkeep'
+        printf 'vmess://'; vmess_link vws ws none /ws ws.example; printf '\n'
+        printf 'vmess://'; vmess_empty vempty 1.2.3.4 cdn.example /ws ""; printf '\n'
+        printf 'vmess://'; vmess_link vmulti grpc multi GunService grpc.example; printf '\n'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@grpc.example:443?type=grpc&serviceName=GunService&mode=multi&security=tls&sni=grpc.example#vpmulti'
+      } > vmess-trans.txt
+      janet "$script" normalize --format share-links --input vmess-trans.txt --output vmess-trans.json
+      jq -e '.[0].transport.type == "kcp" and .[0].transport.headerType == "srtp" and .[0].transport.seed == "secretseed" and .[0].transport.path == null' vmess-trans.json >/dev/null
+      jq -e '.[1].transport.headerType == null and .[1].transport.seed == "secretseed" and .[1].transport.path == null' vmess-trans.json >/dev/null
+      jq -e '.[2].transport.type == "kcp" and .[2].transport.headerType == null and .[2].transport.seed == null' vmess-trans.json >/dev/null
+      jq -e '.[3].transport.type == "grpc" and .[3].transport.serviceName == "GunService" and .[3].transport.host == "grpc.example" and .[3].transport.path == null and .[3].transport.mode == "gun"' vmess-trans.json >/dev/null
+      jq -e '.[4].transport.serviceName == "GunService" and .[4].transport.path == null' vmess-trans.json >/dev/null
+      jq -e '.[5].transport.type == "kcp" and .[5].transport.seed == "secretseed" and .[5].transport.path == null' vmess-trans.json >/dev/null
+      jq -e '.[7].transport.type == "ws" and .[7].transport.path == "/ws" and .[7].transport.host == "ws.example" and .[7].transport.headerType == null' vmess-trans.json >/dev/null
+      jq -e '.[8].server == "1.2.3.4" and .[8].tls.serverName == "cdn.example" and .[8].transport.host == "cdn.example" and .[8].transport.path == "/ws"' vmess-trans.json >/dev/null
+      jq -e '.[9].transport.mode == "multi" and .[9].transport.serviceName == "GunService"' vmess-trans.json >/dev/null
+      jq -e '.[10].transport.mode == "multi" and .[10].transport.serviceName == "GunService"' vmess-trans.json >/dev/null
+      janet "$script" render --model model.json --nodes vmess-trans.json --engine xray --rule-set remote --labels vmess-trans-xray-labels.json --output vmess-trans-xray.json
+      jq -e 'all(.outbounds[]; .tag != "vkcp" and .tag != "vkcpnone" and .tag != "vpseed") and any(.outbounds[]; .tag == "vkcpplain" and .streamSettings.network == "kcp" and .streamSettings.kcpSettings == null) and any(.outbounds[]; .tag == "vgrpc" and .streamSettings.grpcSettings.serviceName == "GunService" and .streamSettings.grpcSettings.authority == "grpc.example" and .streamSettings.grpcSettings.multiMode == null) and any(.outbounds[]; .tag == "vpgrpc" and .streamSettings.grpcSettings.serviceName == "GunService") and any(.outbounds[]; .tag == "vkeep") and any(.outbounds[]; .tag == "vempty" and .streamSettings.tlsSettings.serverName == "cdn.example" and .streamSettings.wsSettings.host == "cdn.example") and any(.outbounds[]; .tag == "vmulti" and .streamSettings.grpcSettings.multiMode == true and .streamSettings.grpcSettings.serviceName == "GunService") and any(.outbounds[]; .tag == "vpmulti" and .streamSettings.grpcSettings.multiMode == true)' vmess-trans-xray.json >/dev/null
+      jq -e 'has("vkcpplain") and has("vgrpc") and has("vpgrpc") and has("vkeep") and has("vempty") and has("vmulti") and has("vpmulti") and (has("vkcp") | not) and (has("vkcpnone") | not) and (has("vpseed") | not)' vmess-trans-xray-labels.json >/dev/null
+      xray run -test -c vmess-trans-xray.json
+      janet "$script" render --model model.json --nodes vmess-trans.json --rule-set remote --labels vmess-trans-labels.json --output vmess-trans-engine.json
+      jq -e 'all(.outbounds[]; .transport.type != "kcp" and .transport.type != "mkcp" and .tag != "vmulti" and .tag != "vpmulti") and any(.outbounds[]; .tag == "vgrpc" and .transport.type == "grpc" and .transport.service_name == "GunService") and any(.outbounds[]; .tag == "vpgrpc" and .transport.service_name == "GunService") and any(.outbounds[]; .tag == "vkeep") and any(.outbounds[]; .tag == "vempty" and .tls.server_name == "cdn.example" and .transport.headers.Host == "cdn.example")' vmess-trans-engine.json >/dev/null
+      jq -e '(has("vkcp") | not) and (has("vkcpplain") | not) and (has("vmulti") | not) and (has("vpmulti") | not) and has("vgrpc") and has("vpgrpc") and has("vempty")' vmess-trans-labels.json >/dev/null
+      sing-box check -c vmess-trans-engine.json
+      {
+        printf 'vmess://'
+        vmess_link onlykcp kcp srtp secretseed ""
+        printf '\n'
+      } > only-vmess-kcp.txt
+      janet "$script" normalize --format share-links --input only-vmess-kcp.txt --output only-vmess-kcp.json
+      if janet "$script" render --model model.json --nodes only-vmess-kcp.json --engine xray --rule-set remote --output only-vmess-kcp-xray.json >only-vmess-kcp.out 2>only-vmess-kcp.err; then
+        echo "xray render of vmess seeded kcp installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-vmess-kcp.err
+      {
+        printf 'vmess://'
+        vmess_link onlymulti grpc multi GunService grpc.example
+        printf '\n'
+      } > only-vmess-multi.txt
+      janet "$script" normalize --format share-links --input only-vmess-multi.txt --output only-vmess-multi.json
+      if janet "$script" render --model model.json --nodes only-vmess-multi.json --rule-set remote --output only-vmess-multi-engine.json >only-vmess-multi.out 2>only-vmess-multi.err; then
+        echo "sing-box render of vmess grpc multi installed direct" >&2
+        exit 1
+      fi
+      grep -q 'refusing direct' only-vmess-multi.err
+      {
+        printf 'vmess://'; vmess_link vquic quic srtp quic-key ""; printf '\n'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepq2.example:443?security=tls&sni=keepq2.example#keepq2'
+      } > vmess-quic.txt
+      janet "$script" normalize --format share-links --input vmess-quic.txt --output vmess-quic.json
+      jq -e '.[0].transport.type == "quic" and .[0].transport.headerType == "srtp" and .[0].transport.key == "quic-key" and .[0].transport.path == null' vmess-quic.json >/dev/null
+      janet "$script" render --model model.json --nodes vmess-quic.json --rule-set remote --labels vmess-quic-labels.json --output vmess-quic-engine.json
+      jq -e 'all(.outbounds[]; .tag != "vquic") and any(.outbounds[]; .tag == "keepq2")' vmess-quic-engine.json >/dev/null
+      jq -e 'has("keepq2") and (has("vquic") | not)' vmess-quic-labels.json >/dev/null
+      sing-box check -c vmess-quic-engine.json
+      janet "$script" render --model model.json --nodes vmess-quic.json --engine xray --rule-set remote --output vmess-quic-xray.json
+      jq -e 'all(.outbounds[]; .streamSettings.network != "quic") and any(.outbounds[]; .tag == "keepq2")' vmess-quic-xray.json >/dev/null
+      xray run -test -c vmess-quic-xray.json
+      {
+        printf 'vmess://'
+        jq -nc '{v:"2",ps:"vqplain",add:"1.2.3.4",port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"quic",type:"none",host:"cdn.example",path:"",tls:"tls",sni:""}' | base64 -w0
+        printf '\n'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepq3.example:443?security=tls&sni=keepq3.example#keepq3'
+      } > vmess-quic-sni.txt
+      janet "$script" normalize --format share-links --input vmess-quic-sni.txt --output vmess-quic-sni.json
+      jq -e '.[0].transport.type == "quic" and .[0].transport.host == "cdn.example" and .[0].transport.key == null and .[0].tls.serverName == "cdn.example"' vmess-quic-sni.json >/dev/null
+      janet "$script" render --model model.json --nodes vmess-quic-sni.json --rule-set remote --output vmess-quic-sni-engine.json
+      jq -e 'any(.outbounds[]; .tag == "vqplain" and .transport.type == "quic" and .transport.host == null and .tls.server_name == "cdn.example") and any(.outbounds[]; .tag == "keepq3")' vmess-quic-sni-engine.json >/dev/null
+      sing-box check -c vmess-quic-sni-engine.json
+      {
+        printf 'vmess://'
+        jq -nc '{v:"2",ps:"vxh",add:"xh.example",port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"xhttp",type:"stream-up",host:"xh.example",path:"/xh",tls:"tls",sni:"xh.example"}' | base64 -w0
+        printf '\n'
+        printf '%s\n' 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@keepx2.example:443?security=tls&sni=keepx2.example#keepx2'
+      } > vmess-xhttp.txt
+      janet "$script" normalize --format share-links --input vmess-xhttp.txt --output vmess-xhttp.json
+      jq -e '.[0].transport.type == "xhttp" and .[0].transport.mode == "stream-up" and .[0].transport.path == "/xh" and .[0].transport.host == "xh.example"' vmess-xhttp.json >/dev/null
+      janet "$script" render --model model.json --nodes vmess-xhttp.json --rule-set remote --output vmess-xhttp-engine.json
+      jq -e 'all(.outbounds[]; .tag != "vxh") and any(.outbounds[]; .tag == "keepx2")' vmess-xhttp-engine.json >/dev/null
+      sing-box check -c vmess-xhttp-engine.json
+      janet "$script" render --model model.json --nodes vmess-xhttp.json --engine xray --rule-set remote --output vmess-xhttp-xray.json
+      jq -e 'any(.outbounds[]; .tag == "vxh" and .streamSettings.xhttpSettings.mode == "stream-up" and .streamSettings.xhttpSettings.path == "/xh" and .streamSettings.xhttpSettings.host == "xh.example")' vmess-xhttp-xray.json >/dev/null
+      xray run -test -c vmess-xhttp-xray.json
+      {
+        printf '%s\n' 'proxies:'
+        printf '%s\n' '  - name: cws'
+        printf '%s\n' '    type: vless'
+        printf '%s\n' '    server: ws.example'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    network: ws'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    servername: "sni.example"'
+        printf '%s\n' '    ws-opts:'
+        printf '%s\n' '      path: "/ws"'
+        printf '%s\n' '      headers:'
+        printf '%s\n' '        Host: "cdn.example"'
+        printf '%s\n' '  - name: cgrpc'
+        printf '%s\n' '    type: vless'
+        printf '%s\n' '    server: grpc.example'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    network: grpc'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    servername: "grpc.example"'
+        printf '%s\n' '    grpc-opts:'
+        printf '%s\n' '      grpc-service-name: GunService'
+        printf '%s\n' '      grpc-mode: gun'
+        printf '%s\n' '  - {name: qline, type: vless, server: "q.example", port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, network: ws, tls: true, servername: '"'"'q.example'"'"', ws-opts: {path: "/q", headers: {Host: "q.example"}}}'
+        printf '%s\n' '  - name: cmulti'
+        printf '%s\n' '    type: vless'
+        printf '%s\n' '    server: multi.example'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    network: grpc'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    servername: "multi.example"'
+        printf '%s\n' '    grpc-opts:'
+        printf '%s\n' '      grpc-service-name: GunService'
+        printf '%s\n' '      grpc-mode: multi'
+        printf '%s\n' '  - name: cempty'
+        printf '%s\n' '    type: vmess'
+        printf '%s\n' '    server: 1.2.3.4'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    alterId: 0'
+        printf '%s\n' '    cipher: auto'
+        printf '%s\n' '    network: ws'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    servername: ""'
+        printf '%s\n' '    ws-opts:'
+        printf '%s\n' '      path: "/empty"'
+        printf '%s\n' '      headers:'
+        printf '%s\n' '        Host: "cdn.example"'
+        printf '%s\n' '  - name: cquic'
+        printf '%s\n' '    type: vless'
+        printf '%s\n' '    server: quic.example'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    network: quic'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    quic-opts:'
+        printf '%s\n' '      security: srtp'
+        printf '%s\n' '      key: clash-key'
+        printf '%s\n' '  - name: cxhttp'
+        printf '%s\n' '    type: vless'
+        printf '%s\n' '    server: xh.example'
+        printf '%s\n' '    port: 443'
+        printf '%s\n' '    uuid: b831381d-6324-4d53-ad4f-8cda48b30811'
+        printf '%s\n' '    network: xhttp'
+        printf '%s\n' '    tls: true'
+        printf '%s\n' '    xhttp-opts:'
+        printf '%s\n' '      path: /xh'
+        printf '%s\n' '      host: xh.example'
+        printf '%s\n' '      mode: stream-up'
+        printf '%s\n' '      extra:'
+        printf '%s\n' '        xPaddingBytes: "100-1000"'
+      } > clash-ws.yml
+      janet "$script" normalize --format clash --input clash-ws.yml --output clash-ws.json
+      jq -e '.[0].transport.type == "ws" and .[0].transport.path == "/ws" and .[0].transport.host == "cdn.example" and .[0].tls.serverName == "sni.example"' clash-ws.json >/dev/null
+      jq -e '.[1].transport.type == "grpc" and .[1].transport.serviceName == "GunService" and .[1].transport.mode == "gun"' clash-ws.json >/dev/null
+      jq -e '.[2].name == "qline" and .[2].transport.path == "/q" and .[2].transport.host == "q.example" and .[2].tls.serverName == "q.example"' clash-ws.json >/dev/null
+      jq -e '.[3].name == "cmulti" and .[3].transport.mode == "multi" and .[3].transport.serviceName == "GunService"' clash-ws.json >/dev/null
+      jq -e '.[4].name == "cempty" and .[4].server == "1.2.3.4" and .[4].tls.serverName == "cdn.example" and .[4].transport.host == "cdn.example" and .[4].transport.path == "/empty"' clash-ws.json >/dev/null
+      jq -e '.[5].name == "cquic" and .[5].transport.type == "quic" and .[5].transport.headerType == "srtp" and .[5].transport.key == "clash-key" and .[5].transport.path == null' clash-ws.json >/dev/null
+      jq -e '.[6].name == "cxhttp" and .[6].transport.type == "xhttp" and .[6].transport.mode == "stream-up" and .[6].transport.path == "/xh" and .[6].transport.extra.xPaddingBytes == "100-1000"' clash-ws.json >/dev/null
+      janet "$script" render --model model.json --nodes clash-ws.json --rule-set remote --labels clash-ws-labels.json --output clash-ws-engine.json
+      jq -e 'any(.outbounds[]; .tag == "cws" and .transport.type == "ws" and .transport.path == "/ws" and .transport.headers.Host == "cdn.example") and any(.outbounds[]; .tag == "cgrpc" and .transport.type == "grpc" and .transport.service_name == "GunService") and all(.outbounds[]; .tag != "cmulti" and .tag != "cquic" and .tag != "cxhttp") and any(.outbounds[]; .tag == "cempty" and .tls.server_name == "cdn.example" and .transport.headers.Host == "cdn.example")' clash-ws-engine.json >/dev/null
+      sing-box check -c clash-ws-engine.json
+      janet "$script" render --model model.json --nodes clash-ws.json --engine xray --rule-set remote --labels clash-ws-xray-labels.json --output clash-ws-xray.json
+      jq -e 'any(.outbounds[]; .streamSettings.network == "ws" and .streamSettings.wsSettings.path == "/ws" and .streamSettings.wsSettings.host == "cdn.example") and any(.outbounds[]; .streamSettings.network == "grpc" and .streamSettings.grpcSettings.serviceName == "GunService" and .tag == "cgrpc" and .streamSettings.grpcSettings.multiMode == null) and any(.outbounds[]; .tag == "cmulti" and .streamSettings.grpcSettings.multiMode == true) and any(.outbounds[]; .tag == "cempty" and .streamSettings.tlsSettings.serverName == "cdn.example" and .streamSettings.wsSettings.host == "cdn.example") and any(.outbounds[]; .tag == "cxhttp" and .streamSettings.xhttpSettings.mode == "stream-up" and .streamSettings.xhttpSettings.extra.xPaddingBytes == "100-1000") and all(.outbounds[]; .streamSettings.network != "quic")' clash-ws-xray.json >/dev/null
+      xray run -test -c clash-ws-xray.json
+      printf '%s\n' '{"outbounds":[{"type":"vless","tag":"sbws","server":"ws.example","server_port":443,"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","tls":{"enabled":true,"server_name":"sni.example"},"transport":{"type":"ws","path":"/ws","headers":{"Host":"cdn.example"}}}]}' > sb-ws.json
+      janet "$script" normalize --format sing-box --input sb-ws.json --output sb-ws-nodes.json
+      jq -e '.[0].transport.type == "ws" and .[0].transport.path == "/ws" and .[0].transport.host == "cdn.example" and .[0].tls.enable == true and .[0].tls.serverName == "sni.example"' sb-ws-nodes.json >/dev/null
+      janet "$script" render --model model.json --nodes sb-ws-nodes.json --rule-set remote --output sb-ws-engine.json
+      jq -e 'any(.outbounds[]; .tag == "sbws" and .transport.type == "ws" and .transport.headers.Host == "cdn.example" and .transport.path == "/ws")' sb-ws-engine.json >/dev/null
+      sing-box check -c sb-ws-engine.json
       jq '.defaultTarget = {"protocol": ["hysteria2"]}' model.json > hy-target.json
       if janet "$script" render --model hy-target.json --nodes any.json --engine xray --rule-set remote --output hy-target-xray.json >hy-target.out 2>hy-target.err; then
         echo "hysteria2 defaultTarget became direct on xray" >&2

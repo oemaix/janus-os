@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 This file is the implementation plan, the progress of the code, and the
 notes for work that is specified but not started. What the lab has
@@ -240,9 +240,10 @@ tree does not mean that behavior exists. Stubs are not finished features.
 * `janus.storage.slots.enable` duplicates `ROOT` and `NIX`. `janus-build
   deploy` then writes the inactive slot and toggles the boot entry (*09* §8.4).
 * The Waveshare 1.3" OLED HAT on `rpi-zero-2w`, `rpi3`, or `rpi4` is a status
-  panel (*15*, *10* §4.6). It runs `janus proxy refresh`, `janus proxy
-  select`, `janus reboot`, and `janus reset --state --yes`. It does not
-  edit configuration, hot overrides, or secrets.
+  panel (*15*, *10* §4.6). It runs `janus proxy refresh`, `janus reboot`,
+  and `janus reset --state --yes`. It does not choose a node, and there
+  is no `janus proxy select`. It does not edit configuration, hot
+  overrides, or secrets.
 * `janus.access.web.enable` includes the maintenance page (*20*). It is
   off unless set. `janus web stop` pauses the listener without a rebuild.
   Login is a per-host sops passphrase (`secrets/web/<host>.yaml`), not the root password. The page calls the
@@ -274,7 +275,6 @@ tree does not mean that behavior exists. Stubs are not finished features.
 ## 3. Notes for later implementation
 
 * Accepted ADRs bind. They are listed in `docs/adr/` and are not restated here.
-* ADR-0027 and ADR-0028 are accepted and do not replace the group model yet. Implement labels from *07* §11 when the Future item starts. Do not add `janus.proxy.labels` before then.
 * Undecided choices, if any, are *18* §2. Do not invent an answer for one.
   D-0045 asks whether every remaining plaintext credential goes, so a credential arrives only as a sops name. That includes the board-local file path and an inline subscription `url`. The `url` path has not been tried on hardware. The current options stay until that row is decided.
   D-0048 asks whether an existing PPPoE username and password join the

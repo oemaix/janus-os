@@ -258,6 +258,31 @@ in {
             default = null;
             description = "gRPC service name.";
           };
+          transport.mode = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "gRPC mode, gun or multi, or an XHTTP mode. sing-box 1.14 speaks gRPC gun and no XHTTP.";
+          };
+          transport.key = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "QUIC key. sing-box 1.14 has no such field.";
+          };
+          transport.extra = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "XHTTP extra JSON object. sing-box 1.14 has no XHTTP.";
+          };
+          transport.headerType = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "KCP header. xray 26 removed this field.";
+          };
+          transport.seed = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "KCP seed. xray 26 removed this field.";
+          };
           vmess.uuid = mkOption {
             type = types.nullOr types.str;
             default = null;
@@ -596,6 +621,80 @@ in {
           {
             assertion = cfg.engine == "sing-box" || !(lib.elem node.protocol ["hysteria2" "tuic"]);
             message = "janus.proxy.nodes.${name}.protocol ${node.protocol} is not supported by xray.";
+          }
+          {
+            assertion = cfg.engine == "sing-box" || !(lib.elem node.transport.type ["http" "h2" "h3" "quic"]);
+            message = "janus.proxy.nodes.${name}.transport.type ${toString node.transport.type} is not supported by xray 26 (ADR-0031).";
+          }
+          {
+            assertion = node.transport.type != "h3";
+            message = "janus.proxy.nodes.${name}.transport.type h3 is not supported (ADR-0032).";
+          }
+          {
+            assertion =
+              cfg.engine != "sing-box"
+              || node.transport.type == null
+              || node.transport.type == "h3"
+              || lib.elem node.transport.type [
+                "tcp"
+                "raw"
+                "http"
+                "h2"
+                "ws"
+                "websocket"
+                "quic"
+                "grpc"
+                "httpupgrade"
+              ];
+            message = "janus.proxy.nodes.${name}.transport.type ${toString node.transport.type} is not supported by sing-box 1.14 (ADR-0033).";
+          }
+          {
+            assertion =
+              cfg.engine != "xray"
+              || !(lib.elem node.transport.type ["kcp" "mkcp"])
+              || (
+                node.transport.seed == null
+                && (node.transport.headerType == null || node.transport.headerType == "none")
+              );
+            message = "janus.proxy.nodes.${name}.transport kcp header and seed are not supported by xray 26 (ADR-0034).";
+          }
+          {
+            assertion =
+              node.transport.mode == null
+              || (
+                node.transport.type == "grpc"
+                && (node.transport.mode == "gun" || node.transport.mode == "multi")
+              )
+              || (
+                lib.elem node.transport.type ["xhttp" "splithttp"]
+                && lib.elem node.transport.mode ["auto" "packet-up" "stream-up" "stream-one"]
+              );
+            message = "janus.proxy.nodes.${name}.transport.mode ${toString node.transport.mode} is not supported (ADR-0035, ADR-0037).";
+          }
+          {
+            assertion = cfg.engine != "sing-box" || node.transport.mode != "multi";
+            message = "janus.proxy.nodes.${name}.transport.mode multi is not supported by sing-box 1.14 (ADR-0035).";
+          }
+          {
+            assertion =
+              node.transport.extra == null
+              || (
+                lib.elem node.transport.type ["xhttp" "splithttp"]
+                && (builtins.tryEval (builtins.fromJSON node.transport.extra)).success
+                && builtins.isAttrs (builtins.fromJSON node.transport.extra)
+              );
+            message = "janus.proxy.nodes.${name}.transport.extra must be a JSON object on xhttp (ADR-0037).";
+          }
+          {
+            assertion =
+              cfg.engine != "sing-box"
+              || node.transport.type != "quic"
+              || (
+                (node.transport.key == null || node.transport.key == "")
+                && (node.transport.path == null || node.transport.path == "")
+                && (node.transport.headerType == null || node.transport.headerType == "" || node.transport.headerType == "none")
+              );
+            message = "janus.proxy.nodes.${name}.transport quic header and key are not supported by sing-box 1.14 (ADR-0036).";
           }
           {
             assertion = cfg.engine == "sing-box" || !node.tls.insecure;

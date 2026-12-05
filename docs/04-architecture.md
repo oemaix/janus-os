@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-06 |
 
 ## 1. Architectural drivers
 
@@ -55,8 +55,8 @@
 | `lib.mkRouter` | Helper that turns `{ board, modules }` into a `nixosConfiguration` plus an image derivation. |
 | **Subscription snapshotter** | Fixed-output or impure derivation that fetches configured subscription URLs at build time, normalizes them to Janus node JSON, and embeds the snapshot. Pinning by hash is optional (FR-BLD-006). |
 | **Geo data fetcher** | Fetches GeoIP/GeoSite in the engine's native format (`.srs` for sing-box, `.dat` for Xray) plus a Janus-normalized domain list for DNS. |
-| **Node normalizer** | Janet program that parses share links / Clash YAML / sing-box JSON into a canonical node schema; also evaluates matchers (regex, glob, PEG) to compute group membership at build time and to validate PEG syntax. |
-| **Engine renderer** | Janet renders the engine configuration from the canonical model. Two backends. A setting the engine cannot express raises an assertion. A subscription protocol it cannot speak is ADR-0029. |
+| **Node normalizer** | Janet program that parses share links / Clash YAML / sing-box JSON into a canonical node schema; also evaluates matchers (regex, glob, PEG) to compute label membership at build time and to validate PEG syntax. |
+| **Engine renderer** | Janet renders the engine configuration from the canonical model. Two backends. A setting the engine cannot express raises an assertion. A subscription protocol it cannot speak is ADR-0029. Transports xray 26 removed are ADR-0031. sing-box `h2` and `h3` are ADR-0032. Other transports sing-box 1.14 cannot speak are ADR-0033. mKCP header and seed are ADR-0034. gRPC `multi` is ADR-0035. A QUIC header and key are ADR-0036. XHTTP mode and extra are ADR-0037. |
 | **Image builder** | Creates the partition table and file systems (mkfs.f2fs + sload.f2fs, mkfs.vfat + mcopy), installs board firmware/U-Boot at required offsets, writes the image. |
 | **Checks** | Evaluation tests, renderer golden tests, VM boot tests for x86_64 test target, board build tests. |
 
@@ -122,7 +122,9 @@ engine cannot express is an evaluation-time assertion, not a silent drop.
 A subscription node whose protocol that engine cannot speak is omitted
 from that render and from the labels written with it. The render fails
 when that omission would send a selector `direct` that still had members
-in the full list (ADR-0029). sing-box renders D-0037
+in the full list (ADR-0029). xray 26 omits transport `http`, `h2`, `h3`,
+and `quic` on the same terms (ADR-0031). sing-box renders `h2` as `http`
+and omits `h3` (ADR-0032). sing-box renders `websocket` as `ws` and omits `xhttp`, `splithttp`, `kcp`, and `mkcp` (ADR-0033). xray omits a `kcp` or `mkcp` node that sets a seed or a header other than `none` (ADR-0034). sing-box omits a gRPC node whose mode is `multi`; xray writes `multiMode` (ADR-0035). sing-box omits a `quic` node that sets a key or a header other than `none` (ADR-0036). xray writes an XHTTP mode and a JSON `extra` object, and omits any other mode or a value that is not an object (ADR-0037). sing-box renders D-0037
 through D-0042 per LAN, plus ECS and the DNS cache. xray 26 has one DNS
 module, so LANs that do not share a DNS policy fail evaluation. Which
 engine to keep is *07* §2.1.
@@ -204,7 +206,7 @@ janus-os/
 │   │   ├── storage/          partitions, mounts, etc-overlay, seed
 │   │   ├── network/          ports, wan, lan, vlan, ipv6, dhcp, igmp
 │   │   ├── firewall/         zones, rules, nat, hooks
-│   │   ├── proxy/            engine, nodes, subscriptions, groups, rules
+│   │   ├── proxy/            engine, nodes, subscriptions, labels, rules
 │   │   ├── dns/              policy
 │   │   ├── monitoring/
 │   │   ├── hmi/              status panel

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-06 |
 
 The panel is a status and maintenance surface. It does not edit
 `configuration.nix`, hot overrides, or secrets. Anything it can change is
@@ -57,7 +57,7 @@ joystick directions of the 1.3" HAT are capabilities, not free actions.
 |------------|--------|
 | `page-prev`, `page-next` | Move along the page ring. Inside a pushed screen, `page-prev` is back. |
 | `item-prev`, `item-next` | Move the focus row. On Overview and Battery, which have no list, they do nothing. |
-| `confirm` | On Tunnel, push the node list. On the node list, select that node. Elsewhere, nothing. |
+| `confirm` | Enters a page from the page-name list. On Tunnel it does not choose a node. Elsewhere, nothing. |
 | `back` | Leave a pushed screen. On a page, nothing. |
 | `refresh` | Refresh subscriptions. |
 | `reboot-hold` | Reboot only after the control has been held for 3 seconds. A shorter press does nothing. |
@@ -101,10 +101,9 @@ rule. There is still no help line.
 
 `wide` splits the framebuffer. The left pane is the body of the current
 page, with the same `>` focus. The right pane is the focused row in full:
-for a WAN, state, IPv4, IPv6, and uptime of the link; for a group, the
-selected node and the strategy; for a LAN, the subnet and the lease count.
-The right pane is empty on Overview. A pushed node list replaces the left
-pane, and the right pane shows that node's name only. The alarm letter
+for a WAN, state, IPv4, IPv6, and uptime of the link; for a tunnel node,
+the labels; for a LAN, the subnet and the lease count.
+The right pane is empty on Overview. The alarm letter
 stays on row 0 across both panes.
 
 A 2.x" or 3.x" module whose framebuffer falls in `compact` uses §4. The
@@ -123,8 +122,8 @@ This is the profile `waveshare-1.3-oled-hat`. Pins are in *10* §4.6.
 | KEY2 | unbound |
 | KEY3 | `reboot-hold` |
 
-Left at the top level moves to the previous page. Left inside the node
-list is back, because this profile has no `back` control.
+Left moves to the previous page. This profile has no `back` control.
+Confirm on Tunnel does not open another screen.
 
 The panel writes one line per edge: the control name, a space, then
 `press` or `release`. The daemon applies that control. A line that

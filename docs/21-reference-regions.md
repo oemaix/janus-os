@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-10-28 |
+| Last updated | 2026-12-06 |
 
 This document is the preset that makes one Janus router practical in
 mainland China, Russia, or Iran. The module is `modules/janus/region.nix`.
@@ -26,8 +26,9 @@ The five proposed changes collapse to one option and a table of data.
 | An explicit target region `cn`, `ru`, or `ir` | Yes. `janus.system.region`. |
 
 `janus.system.region` is the censorship environment the router is built for. It
-is not a language, not a time zone, and not an exit-node country. Exit
-groups such as JP, US, and HK stay FR-PRX-014. The Wi-Fi regulatory
+is not a language, not a time zone, and not an exit-node country. The
+example's region label covers `jp`, `us`, `hk`, and the other codes in
+FR-PRX-014. Those are labels, not groups. The Wi-Fi regulatory
 country defaults from the same letters and is a different option,
 `janus.network.wifiCountry` (D-0054, *06* §11).
 
@@ -63,7 +64,7 @@ wrote.
 
 These do not vary by region:
 
-* Protocols, engines, subscriptions, groups, and transparent interception.
+* Protocols, engines, subscriptions, labels, and transparent interception.
 * `failMode` default `closed`.
 * Remote resolvers stay `https://1.1.1.1/dns-query` and
   `https://dns.google/dns-query`, reached through the tunnel. On a
@@ -73,7 +74,7 @@ These do not vary by region:
 * IPv6 policy stays `strip-for-proxied`. A fake-IP AAAA is not a leak
   (D-0038).
 * Fake-IP stays `auto`. It covers names the router will proxy, including
-  the default target when that target is a group (D-0037).
+  the default target when that target is a label selector (D-0037).
 * Carrier resolvers stay `never`, including on a `domestic` LAN.
 
 The region changes the domestic resolvers, the fake-IP exclusions that
@@ -95,7 +96,7 @@ Rule order in every template:
 4. Domestic GeoIP → `direct`
 5. `geosite:category-ads-all` → `block`
 
-The default target is unchanged (`group:Auto` unless the user set it).
+The default target is unchanged (`{}` matches every node, unless the user set a selector).
 Each template uses the same domestic names as `domestic.domains`.
 `fakeIp.exclude` is those names, written as `*.example` for a suffix,
 plus `*.lan` and `geosite:private`. A suffix in `domestic.domains` is

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 ## 1. What maintenance is
 
@@ -15,7 +15,7 @@ keeps both constraints by splitting work into three kinds.
 
 | Kind | Examples | How it takes effect | Record |
 |------|----------|---------------------|--------|
-| **Maintenance action** | refresh subscriptions, refresh Geo data, select another node while one is dead, restart a WAN, `janus dns check` | CLI (or a later maintenance page). No rebuild. | journal + `janus status`; node selection persists until a rebuild changes that group's default |
+| **Maintenance action** | refresh subscriptions, refresh Geo data, `janus proxy probe`, restart a WAN, `janus dns check` | CLI (or the maintenance page, when the image includes it). No rebuild. | journal + `janus status`. The engine's pick is the urltest or leastPing result inside the rendered selector. There is no group default. |
 | **Hot override** | change an existing subscription URL, add a static lease, rotate a Wi-Fi passphrase | `janus override set`; a runtime renderer reloads the affected service | `/var/lib/janus/overrides.json` (passphrases in the secrets directory). `janus status` shows drift against the image |
 | **Configuration** | swap WAN/LAN ports, add a LAN or a subscription, change traffic mode, routing rules, firewall, board, engine | Edit the private config repo on the build host, commit, rebuild, deploy | git |
 
@@ -33,7 +33,7 @@ Overridable without a rebuild:
 * `network.wifi.<existing>.passphrase`
 
 Not overridable: new subscriptions, new LANs, port forwards, routing
-rules, groups, WAN mode, port assignment. Those change units, firewall,
+rules, labels, WAN mode, port assignment. Those change units, firewall,
 or identity of the router and go through a rebuild. If a requested key is
 not on the allowlist, the CLI refuses it and names the rebuild path.
 
@@ -236,7 +236,7 @@ What is actually worth archiving is whatever a rebuild cannot recreate:
 |------|-------------------|-----|
 | Age private key | required | One per router, generated on the build host and not retained there. Without it, that router's secret files cannot be decrypted. The copy to keep is a password manager. A `0600` file on the build host is not the steady state. An archive left on the build host is a private key again. |
 | Hot overrides not yet pulled | required | They are the only record until the next commit. |
-| Manual node selection, traffic statistics | included | Operational, not reconstructable from git. |
+| Traffic statistics | included | Operational, not reconstructable from git. |
 | Subscription cache, Geo cache, logs | optional | A refresh or a new boot replaces them. Useful when the WAN is down and the cache is the last good data. |
 | DHCP dynamic leases | omitted | They come back from clients. Static leases are configuration or overrides. |
 | SSH host keys | optional | Restoring them avoids a host-key warning after a reflash. |

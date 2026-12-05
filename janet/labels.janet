@@ -886,18 +886,33 @@
   (def raw (os/cryptorand 2))
   (+ 20000 (mod (+ (* (get raw 0) 256) (get raw 1)) 20000)))
 
-(defn probe-config [engine node port user pass]
-  (def env (curenv))
+# This file is compiled before outbound-for-node exists. The environment
+# then stores that defn as a slot. Calling the slot returns nil, the
+# probe config has no outbound, and every node is stored as the timeout.
+# Call the function in :value (T-0083).
+(defn env-fn [name]
+  (get (get (curenv) name) :value))
+
+# The engine dials a hostname through default_domain_resolver, which is the
+# first bootstrap address. A probe with no DNS never starts that dial (T-0083).
+(defn probe-config [engine node port user pass bootstrap]
   (if (= engine "xray")
-    (let [ob ((get env 'xray-outbound) node)]
+    (let [ob ((env-fn 'xray-outbound) node)]
       @{:inbounds @[@{:listen "127.0.0.1" :port port :protocol "socks"
                       :settings @{:auth "password" :accounts @[@{:user user :pass pass}] :udp false}}]
         :outbounds @[ob]})
-    (let [ob ((get env 'outbound-for-node) node)]
-      @{:inbounds @[@{:type "socks" :tag "in" :listen "127.0.0.1" :listen_port port
-                      :users @[@{:username user :password pass}]}]
-        :outbounds @[ob @{:type "direct" :tag "direct"}]
-        :route @{:final (tag-of node)}})))
+    (let [ob ((env-fn 'outbound-for-node) node)
+          cfg @{:log @{:level "warn"}
+                :inbounds @[@{:type "socks" :tag "in" :listen "127.0.0.1" :listen_port port
+                              :users @[@{:username user :password pass}]}]
+                :outbounds @[ob @{:type "direct" :tag "direct" :routing_mark 74}]
+                :route @{:final (tag-of node)}}]
+      (when bootstrap
+        (put cfg :dns @{:servers @[@{:type "udp" :tag "probe-dns" :server bootstrap :detour "direct"}]
+                        :final "probe-dns"
+                        :strategy "prefer_ipv4"})
+        (put-in cfg [:route :default_domain_resolver] "probe-dns"))
+      cfg)))
 
 (defn ensure-probe-dir []
   (unless (os/stat "/var/lib/janus/engine")
@@ -935,34 +950,78 @@
 
 (def latency-url "https://www.gstatic.com/generate_204")
 
-(defn http-exchange [engine node url timeout-ms port]
+(defn read-tail [path limit]
+  (if (not (os/stat path))
+    ""
+    (let [text (string (slurp path))
+          len (length text)]
+      (string/trim (string/slice text (max 0 (- len limit)))))))
+
+# stderr goes to a file. An unread :pipe fills and the probe blocks (T-0037).
+(defn spawn-captured [argv err-path]
+  (def err (file/open err-path :a))
+  (def proc
+    (try
+      (os/spawn argv :p {:out :pipe :err err})
+      ([_] nil)))
+  (if (nil? proc)
+    (do (:close err) nil)
+    (do
+      (def buf (:read (proc :out) :all))
+      (:close (proc :out))
+      (:close err)
+      @{:exit (os/proc-wait proc) :out (if buf (string buf) "")})))
+
+(defn http-exchange [engine node url timeout-ms port bootstrap]
   (def dir (ensure-probe-dir))
   (def path (string dir "/" port ".json"))
+  (def logf (string path ".log"))
   (def user (hex-token 9))
   (def pass (hex-token 9))
-  (defer (when (os/stat path) (os/rm path))
-    (spit path (json-encode (probe-config engine node port user pass)))
+  (defer (do
+           (when (os/stat path) (os/rm path))
+           (when (os/stat logf) (os/rm logf)))
+    (spit path (json-encode (probe-config engine node port user pass bootstrap)))
     (os/chmod path 8r600)
     (def args (if (= engine "xray") @["xray" "run" "-c" path] @["sing-box" "run" "-c" path]))
-    # Unread :pipe fills and the probe blocks (T-0037). The sample is the curl status.
-    (def sink (file/open "/dev/null" :w))
-    (defer (:close sink)
-      (def proc (os/spawn args :p {:out sink :err sink}))
+    (def log (file/open logf :w))
+    (def proc
+      (try
+        (os/spawn args :p {:out log :err log})
+        ([_] nil)))
+    (:close log)
+    (if (nil? proc)
+      @{:kind :harness :detail "probe engine did not start"}
       (defer (stop-proc proc)
-        (when (wait-port port proc)
-          (def sec (string (max 1 (div (+ timeout-ms 999) 1000))))
-          (def res (command-out ["curl" "-sS" "-o" "/dev/null" "-w" "%{http_code} %{time_total}" "--max-time" sec
-                                 "-x" (string "socks5h://" user ":" pass "@127.0.0.1:" port) url]))
-          (def parts (string/split " " (string/trim (string (or (res :out) "")))))
-          (def status (scan-number (or (get parts 0) "")))
-          (def seconds (scan-number (or (get parts 1) "")))
-          (when (number? status)
-            @{:status status
-              :ms (when (number? seconds) (math/floor (* seconds 1000)))}))))))
+        (if (not (wait-port port proc))
+          @{:kind :harness
+            :detail (let [tail (read-tail logf 400)]
+                      (if (= tail "") "probe engine did not listen" tail))}
+          (let [sec (string (max 1 (div (+ timeout-ms 999) 1000)))
+                res (spawn-captured ["curl" "-sS" "-o" "/dev/null" "-w" "%{http_code} %{time_total}"
+                                     "--max-time" sec
+                                     "-x" (string "socks5h://" user ":" pass "@127.0.0.1:" port) url]
+                                    logf)]
+            (if (nil? res)
+              @{:kind :harness :detail "curl did not start"}
+              (let [parts (string/split " " (string/trim (string (or (res :out) ""))))
+                    status (scan-number (or (get parts 0) ""))
+                    seconds (scan-number (or (get parts 1) ""))
+                    ms (when (number? seconds) (math/floor (* seconds 1000)))
+                    tail (read-tail logf 400)]
+                (cond
+                  (not (number? status))
+                  @{:kind :harness :detail (if (= tail "") "curl produced no status" tail)}
+                  (and (>= status 200) (<= status 299) (number? ms))
+                  @{:kind :ok :status status :ms ms}
+                  (and (>= status 200) (<= status 299))
+                  @{:kind :harness :detail "time did not parse"}
+                  @{:kind :probe :status status :ms ms
+                    :detail (when (= status 0) (if (= tail "") nil tail))})))))))))
 
-(defn http-status [engine node url timeout-ms port]
-  (def ex (http-exchange engine node url timeout-ms port))
-  (when ex (ex :status)))
+(defn http-status [engine node url timeout-ms port bootstrap]
+  (def ex (http-exchange engine node url timeout-ms port bootstrap))
+  (when (and ex (not= (get ex :kind) :harness)) (get ex :status)))
 
 # 2xx stores the HTTPS time. 204 counts. Anything else stores the timeout
 # over the previous sample (T-0078). The TCP handshake is not this number.
@@ -977,6 +1036,90 @@
 
 (defn record-latency [table name status ms timeout-ms]
   (put table name (latency-result status ms timeout-ms)))
+
+# Every outcome other than a 2xx sample stores the timeout over the
+# previous number (ADR-0030, T-0078). The error is still printed.
+(defn apply-sample [table name ex timeout-ms]
+  (record-latency table name
+    (when ex (get ex :status))
+    (when ex (get ex :ms))
+    timeout-ms))
+
+(defn probe-note [name text]
+  (def flat (string/replace-all "\n" " " (string text)))
+  (def shown (if (> (length flat) 240) (string (string/slice flat 0 240) "...") flat))
+  (eprint (string "janus: probe " name ": " shown)))
+
+(defn probe-bootstrap [model]
+  (def dns (or (get model "dns") @{}))
+  (one-address "bootstrap" (bootstrap-ips dns)))
+
+(defn table-copy [value]
+  (def copy @{})
+  (eachk k value (put copy k (in value k)))
+  copy)
+
+(defn text-set? [value]
+  (and (string? value) (not= value "")))
+
+# Dial the resolved address. A hostname that was the only TLS name, or
+# the only transport host, stays that name (T-0083).
+# A set TLS name is the live host and the live gRPC authority. Filling
+# the empty host with the server hostname makes a different handshake
+# (T-0099). sing-box websocket is the exception: an empty Host is the
+# dial address, and this probe dials the IP.
+(defn fill-probe-host? [engine typ tls-on tls-name]
+  (cond
+    (and tls-on (find |(= typ $) ["http" "h2"])) false
+    (and (= engine "sing-box") (find |(= typ $) ["ws" "websocket"])) true
+    tls-name false
+    true))
+
+(defn node-with-server [node server &opt engine]
+  (def copy @{})
+  (eachk k node
+    (put copy k (in node k)))
+  (def host (at node :server))
+  (put copy :server server)
+  (when (and (text-set? host) (not (ip-literal? host)))
+    (def tls (at node :tls))
+    (def tls-on (and tls (at tls :enable)))
+    (when (and tls-on (not (text-set? (at tls :serverName))))
+      (def tls-copy (table-copy tls))
+      (put tls-copy :serverName host)
+      (put copy :tls tls-copy))
+    (def transport (at node :transport))
+    (def typ (when transport (at transport :type)))
+    (def tls-name (and tls-on (text-set? (at tls :serverName))))
+    (when (and typ (not (text-set? (at transport :host))) (fill-probe-host? engine typ tls-on tls-name))
+      (def transport-copy (table-copy transport))
+      (put transport-copy :host host)
+      (put copy :transport transport-copy)))
+  copy)
+
+# An address is already dialable. A name is looked up through the same
+# bootstrap address the engine uses, before TCP and before the request
+# timeout. resolv.conf has no WAN DNS (T-0083).
+(defn resolve-server [host bootstrap]
+  (cond
+    (not (string? host)) nil
+    (= host "") nil
+    (ip-literal? host) host
+    (let [dig (or (os/getenv "JANUS_DIG") "dig")
+          ask (fn [qtype]
+                (def argv @[dig "+short" "+time=2" "+tries=1"])
+                (when bootstrap (array/push argv (string "@" bootstrap)))
+                (array/push argv host qtype)
+                (def res (command-out argv))
+                (when (= (get res :exit) 0) (first-ip (get res :out))))]
+      (or (ask "A") (ask "AAAA")))))
+
+(defn exchange-node [engine node url timeout-ms port bootstrap]
+  (def host (or (at node :server) ""))
+  (def dial (resolve-server host bootstrap))
+  (if (nil? dial)
+    @{:kind :harness :detail (string "resolver " (or bootstrap "system") " returned no address for " host)}
+    (http-exchange engine (node-with-server node dial engine) url timeout-ms port bootstrap)))
 
 (defn constrained-keys [value into]
   (cond
@@ -1039,13 +1182,90 @@
 (defn probe-node? [full stored name present?]
   (or full (not (present? stored name))))
 
-# A status stores true or false. No status stores false only when the
-# node had no entry, and leaves a mark that is already set (T-0081).
+# 2xx stores true. Every other outcome, including no status, stores
+# false and clears a mark that is already set (T-0081).
 (defn record-http [row name status]
-  (cond
-    (number? status) (put row name (and (>= status 200) (<= status 299)))
-    (nil? (get row name)) (put row name false))
+  (put row name (and (number? status) (>= status 200) (<= status 299)))
   row)
+
+# Sixteen in flight. One node at a time holds the engine lock for the
+# whole list. Every node at once opens that many engines (D-0079, T-0082).
+(def probe-workers 16)
+
+(defn next-port [port]
+  (+ 20000 (mod (+ (- port 20000) 1) 20000)))
+
+(defn assign-ports [nodes port pred]
+  (var p port)
+  (def jobs @[])
+  (each node nodes
+    (when (pred node)
+      (array/push jobs [node p])
+      (set p (next-port p))))
+  [jobs p])
+
+# The index moves here, and this function does not yield (T-0082).
+(defn take-job [state]
+  (def i (state :i))
+  (if (>= i (length (state :jobs)))
+    nil
+    (do
+      (put state :i (+ i 1))
+      (in (state :jobs) i))))
+
+# os/execute would stall every fiber (T-0016). Spawn and proc-wait yield.
+(defn run-workers [jobs f]
+  (def count (length jobs))
+  (when (> count 0)
+    (def width (min probe-workers count))
+    (def state @{:i 0 :jobs jobs :err nil})
+    (def done (ev/chan))
+    (for k 0 width
+      (ev/go (fn []
+               (defer (ev/give done true)
+                 (try
+                   (while (def job (take-job state))
+                     (when (nil? (state :err))
+                       (f job)))
+                   ([e] (put state :err e)))))))
+    (for k 0 width
+      (ev/take done))
+    (when (state :err)
+      (error (state :err)))))
+
+(defn note-exchange [name ex]
+  (when (and ex (= (get ex :kind) :harness))
+    (probe-note name (or (get ex :detail) "probe harness failed")))
+  (when (and ex (= (get ex :kind) :probe) (get ex :detail))
+    (probe-note name (get ex :detail))))
+
+(defn probe-latency-job [engine timeout latency bootstrap job]
+  (def node (in job 0))
+  (def port (in job 1))
+  (def name (tag-of node))
+  (def host (or (at node :server) ""))
+  # TCP uses the bootstrap address, not the system resolver (T-0083).
+  # A miss still stores the timeout (ADR-0030, T-0078).
+  (def dial (resolve-server host bootstrap))
+  (if (nil? dial)
+    (do
+      (probe-note name (string "resolver " (or bootstrap "system") " returned no address for " host))
+      (record-latency latency name nil nil timeout))
+    (let [tcp (tcp-sample dial (or (at node :port) 0) timeout)]
+      (if (nil? tcp)
+        (do
+          (probe-note name (string "tcp " dial " " (or (at node :port) 0) " did not connect"))
+          (record-latency latency name nil nil timeout))
+        (let [ex (http-exchange engine (node-with-server node dial engine) latency-url timeout port bootstrap)]
+          (note-exchange name ex)
+          (apply-sample latency name ex timeout))))))
+
+(defn probe-http-job [engine url timeout row bootstrap job]
+  (def node (in job 0))
+  (def ex (exchange-node engine node url timeout (in job 1) bootstrap))
+  (note-exchange (tag-of node) ex)
+  (def status (when (and ex (not= (get ex :kind) :harness)) (get ex :status)))
+  (record-http row (tag-of node) status))
 
 (defn sibling-path [path name]
   (var slash -1)
@@ -1099,23 +1319,15 @@
   (def now (os/time))
   (def prev-lat (or (read-json-file latency-path) @{}))
   (def latency (keep-current prev-lat names))
+  (def bootstrap (probe-bootstrap model))
   (var port (random-port))
   (when (get want "latency")
     (def full (full-probe? force (stamp-due? (get stamps "latency") now (duration-ms (get (get defs "latency") "interval") 1500000))))
     (def timeout (duration-ms (get (get defs "latency") "timeout") 3000))
-    (each node nodes
-      (def name (tag-of node))
-      (when (probe-node? full latency name stored-number?)
-        # A server that does not accept TCP is already unusable. The stored
-        # number is still the HTTPS sample, or the timeout (T-0078).
-        (def tcp (tcp-sample (or (at node :server) "") (or (at node :port) 0) timeout))
-        (if (nil? tcp)
-          (record-latency latency name nil nil timeout)
-          (let [ex (http-exchange engine node latency-url timeout port)]
-            (if ex
-              (record-latency latency name (ex :status) (ex :ms) timeout)
-              (record-latency latency name nil nil timeout))))
-        (set port (+ 20000 (mod (+ (- port 20000) 1) 20000)))))
+    (ensure-probe-dir)
+    (def assigned (assign-ports nodes port (fn [node] (probe-node? full latency (tag-of node) stored-number?))))
+    (set port (in assigned 1))
+    (run-workers (in assigned 0) (fn [job] (probe-latency-job engine timeout latency bootstrap job)))
     # The timer measures from the end of the run (T-0080). A gap fill
     # does not move this stamp (T-0081).
     (when full (put stamps "latency" now)))
@@ -1132,11 +1344,10 @@
       (def full (full-probe? force (stamp-due? (get http-stamps name) now interval)))
       (def url (get match "url"))
       (def timeout (duration-ms (get match "timeout") 5000))
-      (each node nodes
-        (def node-name (tag-of node))
-        (when (probe-node? full row node-name stored-entry?)
-          (record-http row node-name (http-status engine node url timeout port))
-          (set port (+ 20000 (mod (+ (- port 20000) 1) 20000)))))
+      (ensure-probe-dir)
+      (def assigned (assign-ports nodes port (fn [node] (probe-node? full row (tag-of node) stored-entry?))))
+      (set port (in assigned 1))
+      (run-workers (in assigned 0) (fn [job] (probe-http-job engine url timeout row bootstrap job)))
       (when full (put http-stamps name now))
       (put probes name row)))
   (put stamps "http" http-stamps)
@@ -1197,11 +1408,222 @@
   (label-expect (= (get row "n") 3000) "a failed probe replaces the sample")
   (record-latency row "n" 204 180 3000)
   (label-expect (= (get row "n") 180) "a 204 replaces the timeout")
+  (def kept @{"n" 292})
+  (apply-sample kept "n" @{:kind :harness :detail "engine did not start"} 3000)
+  (label-expect (= (get kept "n") 3000) "a harness failure stores the timeout")
+  (apply-sample kept "n" @{:kind :probe :status 0 :ms 10} 3000)
+  (label-expect (= (get kept "n") 3000) "a connect failure stores the timeout")
+  (apply-sample kept "n" @{:kind :ok :status 204 :ms 180} 3000)
+  (label-expect (= (get kept "n") 180) "a finished 204 stores the sample")
+  (label-expect (= (resolve-server "203.0.113.10" "223.5.5.5") "203.0.113.10") "an address skips the resolver")
+  (def demo @{:name "n" :protocol "trojan" :server "node.example" :port 443
+              :tls @{:enable true :serverName "node.example"}
+              :trojan @{:password "secret"}})
+  (def dialed (node-with-server demo "203.0.113.10"))
+  (def cfg (probe-config "sing-box" dialed 20000 "u" "p" "223.5.5.5"))
+  (label-expect (= (get-in cfg [:route :default_domain_resolver]) "probe-dns") "probe uses the bootstrap resolver")
+  (label-expect (= (get-in cfg [:dns :servers 0 :server]) "223.5.5.5") "probe dns is the bootstrap address")
+  (label-expect (= (get-in cfg [:dns :servers 0 :detour]) "direct") "probe dns leaves on the direct outbound")
+  (label-expect (= (get-in cfg [:outbounds 1 :routing_mark]) 74) "probe direct uses the engine mark")
+  (label-expect (= (get-in cfg [:outbounds 0 :server]) "203.0.113.10") "probe dials the resolved address")
+  (label-expect (= (get-in cfg [:outbounds 0 :tls :server_name]) "node.example") "tls name stays the node name")
+  (def xcfg (probe-config "xray" dialed 20000 "u" "p" "223.5.5.5"))
+  (label-expect (= (get-in xcfg [:outbounds 0 :settings :servers 0 :address]) "203.0.113.10") "xray dials the resolved address")
+  (label-expect (= (get-in xcfg [:outbounds 0 :streamSettings :tlsSettings :serverName]) "node.example") "xray keeps the tls name")
+  (label-expect (= (get-in xcfg [:outbounds 0 :streamSettings :sockopt :mark]) 74) "xray uses the engine mark")
+  (label-expect (= (get-in xcfg [:inbounds 0 :protocol]) "socks") "xray probe listens on socks")
+  (def bare @{:name "bare" :protocol "vmess" :server "vmess.example" :port 443
+              :tls @{:enable true :serverName nil}
+              :vmess @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811" :security "auto" :alterId 0}})
+  (def bare-dial (node-with-server bare "203.0.113.20"))
+  (label-expect (= (at bare-dial :server) "203.0.113.20") "a bare node dials the address")
+  (label-expect (= (at-in bare-dial [:tls :serverName]) "vmess.example") "a missing tls name keeps the hostname")
+  (label-expect (nil? (at-in bare [:tls :serverName])) "the node tls name stays unset")
+  (def bare-box (probe-config "sing-box" bare-dial 20001 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in bare-box [:outbounds 0 :tls :server_name]) "vmess.example") "sing-box keeps a filled tls name")
+  (def bare-xray (probe-config "xray" bare-dial 20001 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in bare-xray [:outbounds 0 :settings :vnext 0 :address]) "203.0.113.20") "xray vmess dials the address")
+  (label-expect (= (get-in bare-xray [:outbounds 0 :streamSettings :tlsSettings :serverName]) "vmess.example") "xray vmess keeps the hostname")
+  (def ws @{:name "ws" :protocol "vless" :server "ws.example" :port 443
+            :tls @{:enable true :serverName nil}
+            :transport @{:type "ws" :path "/ray" :host nil}
+            :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def ws-dial (node-with-server ws "203.0.113.30"))
+  (label-expect (= (at-in ws-dial [:transport :host]) "ws.example") "an empty transport host keeps the hostname")
+  (label-expect (nil? (at-in ws [:transport :host])) "the node transport host stays unset")
+  (def ws-xray (probe-config "xray" ws-dial 20002 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in ws-xray [:outbounds 0 :streamSettings :wsSettings :host]) "ws.example") "xray websocket host is its own field")
+  (label-expect (nil? (get-in ws-xray [:outbounds 0 :streamSettings :wsSettings :headers])) "xray websocket has no host header")
+  (def ws-box (probe-config "sing-box" ws-dial 20002 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in ws-box [:outbounds 0 :transport :headers :Host]) "ws.example") "sing-box websocket host is a header")
+  (label-expect (nil? (get-in ws-box [:outbounds 0 :transport :host])) "sing-box websocket has no host field")
+  (def grpc @{:name "g" :protocol "vless" :server "grpc.example" :port 443
+              :tls @{:enable true :serverName "grpc.example"}
+              :transport @{:type "grpc" :serviceName "GunService" :host nil}
+              :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def grpc-dial (node-with-server grpc "203.0.113.40"))
+  (def grpc-box (probe-config "sing-box" grpc-dial 20003 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in grpc-box [:outbounds 0 :transport :service_name]) "GunService") "sing-box grpc keeps the service name")
+  (label-expect (nil? (get-in grpc-box [:outbounds 0 :transport :host])) "sing-box grpc has no host field")
+  (def grpc-xray (probe-config "xray" grpc-dial 20003 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in grpc-xray [:outbounds 0 :streamSettings :grpcSettings :serviceName]) "GunService") "xray grpc keeps the service name")
+  (label-expect (nil? (get-in grpc-xray [:outbounds 0 :streamSettings :grpcSettings :authority])) "xray grpc leaves authority empty when the tls name is set")
+  (label-expect (nil? (get-in grpc-xray [:outbounds 0 :streamSettings :grpcSettings :headers])) "xray grpc has no host header")
+  (def grpc-sni @{:name "gsni" :protocol "vless" :server "grpc.example" :port 443
+                  :tls @{:enable true :serverName "sni.example"}
+                  :transport @{:type "grpc" :serviceName "GunService" :host nil}
+                  :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def grpc-sni-dial (node-with-server grpc-sni "203.0.113.41" "xray"))
+  (def grpc-sni-xray (probe-config "xray" grpc-sni-dial 20010 "u" "p" "1.1.1.1"))
+  (label-expect (nil? (at-in grpc-sni-dial [:transport :host])) "a tls name keeps an empty grpc host empty")
+  (label-expect (nil? (get-in grpc-sni-xray [:outbounds 0 :streamSettings :grpcSettings :authority])) "xray grpc authority stays the tls name")
+  (label-expect (= (get-in grpc-sni-xray [:outbounds 0 :streamSettings :tlsSettings :serverName]) "sni.example") "xray grpc keeps the other tls name")
+  (def ws-sni @{:name "wssni" :protocol "vless" :server "ws.example" :port 443
+                :tls @{:enable true :serverName "sni.example"}
+                :transport @{:type "ws" :path "/ray" :host nil}
+                :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def ws-sni-box (node-with-server ws-sni "203.0.113.42" "sing-box"))
+  (def ws-sni-xray (node-with-server ws-sni "203.0.113.42" "xray"))
+  (label-expect (= (at-in ws-sni-box [:transport :host]) "ws.example") "sing-box websocket still sends the hostname")
+  (label-expect (nil? (at-in ws-sni-xray [:transport :host])) "xray websocket keeps the tls name")
+  (def hu-sni @{:name "husni" :protocol "vless" :server "hu.example" :port 443
+                :tls @{:enable true :serverName "sni.example"}
+                :transport @{:type "httpupgrade" :path "/up" :host nil}
+                :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (label-expect (nil? (at-in (node-with-server hu-sni "203.0.113.43" "sing-box") [:transport :host])) "sing-box httpupgrade keeps the tls name")
+  (label-expect (nil? (at-in (node-with-server hu-sni "203.0.113.43" "xray") [:transport :host])) "xray httpupgrade keeps the tls name")
+  (def hu @{:name "hu" :protocol "vless" :server "hu.example" :port 443
+            :tls @{:enable true :serverName nil}
+            :transport @{:type "httpupgrade" :path "/up" :host nil}
+            :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def hu-dial (node-with-server hu "203.0.113.60"))
+  (def hu-xray (probe-config "xray" hu-dial 20005 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in hu-xray [:outbounds 0 :streamSettings :httpupgradeSettings :host]) "hu.example") "xray httpupgrade host is its own field")
+  (label-expect (nil? (get-in hu-xray [:outbounds 0 :streamSettings :httpupgradeSettings :headers])) "xray httpupgrade has no host header")
+  (def quic @{:name "q" :protocol "vless" :server "quic.example" :port 443
+              :tls @{:enable true :serverName "quic.example"}
+              :transport @{:type "quic" :host nil}
+              :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def quic-box (probe-config "sing-box" (node-with-server quic "203.0.113.50") 20004 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in quic-box [:outbounds 0 :transport :type]) "quic") "sing-box quic keeps the type")
+  (label-expect (nil? (get-in quic-box [:outbounds 0 :transport :host])) "sing-box quic has no host field")
+  (def h2 @{:name "h2" :protocol "vless" :server "h2.example" :port 443
+            :transport @{:type "h2" :path "/h2" :host "h2.example"}
+            :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def h2-box (probe-config "sing-box" h2 20006 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in h2-box [:outbounds 0 :transport :type]) "http") "sing-box renders h2 as http")
+  (label-expect (= (get-in h2-box [:outbounds 0 :transport :host]) "h2.example") "sing-box h2 keeps the host")
+  (label-expect (= (get-in h2-box [:outbounds 0 :transport :path]) "/h2") "sing-box h2 keeps the path")
+  (def box-speaks (env-fn 'sing-speaks?))
+  (label-expect (box-speaks h2) "sing-box speaks h2")
+  (label-expect (not (box-speaks @{:name "h3" :protocol "vless" :transport @{:type "h3"}})) "sing-box omits h3")
+  (def h2-tls @{:name "h2t" :protocol "vless" :server "h2.example" :port 443
+                :tls @{:enable true :serverName "sni.example"}
+                :transport @{:type "h2" :path "/h2" :host nil}
+                :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def h2-tls-box (probe-config "sing-box" (node-with-server h2-tls "203.0.113.60") 20007 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in h2-tls-box [:outbounds 0 :transport :type]) "http") "tls h2 is http")
+  (label-expect (nil? (get-in h2-tls-box [:outbounds 0 :transport :host])) "tls h2 leaves an empty host empty")
+  (def http-open @{:name "hopen" :protocol "vless" :server "open.example" :port 80
+                   :transport @{:type "http" :path "/" :host nil}
+                   :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (label-expect (= (at-in (node-with-server http-open "203.0.113.61") [:transport :host]) "open.example") "plain http keeps the hostname")
+  (def ws-long @{:name "wsl" :protocol "vless" :server "ws.example" :port 443
+                 :transport @{:type "websocket" :path "/ws" :host "ws.example"}
+                 :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def ws-long-box (probe-config "sing-box" ws-long 20008 "u" "p" "1.1.1.1"))
+  (label-expect (= (get-in ws-long-box [:outbounds 0 :transport :type]) "ws") "sing-box renders websocket as ws")
+  (label-expect (= (get-in ws-long-box [:outbounds 0 :transport :headers :Host]) "ws.example") "websocket host is headers.Host")
+  (def tcpn @{:name "tcpn" :protocol "vless" :server "tcp.example" :port 443
+              :transport @{:type "tcp"}
+              :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (label-expect (nil? (get-in (probe-config "sing-box" tcpn 20009 "u" "p" "1.1.1.1") [:outbounds 0 :transport])) "tcp emits no transport")
+  (label-expect (box-speaks ws-long) "sing-box speaks websocket")
+  (label-expect (box-speaks tcpn) "sing-box speaks tcp")
+  (label-expect (not (box-speaks @{:name "x" :protocol "vless" :transport @{:type "xhttp"}})) "sing-box omits xhttp")
+  (label-expect (not (box-speaks @{:name "s" :protocol "vless" :transport @{:type "splithttp"}})) "sing-box omits splithttp")
+  (label-expect (not (box-speaks @{:name "k" :protocol "vless" :transport @{:type "kcp"}})) "sing-box omits kcp")
+  (label-expect (not (box-speaks @{:name "m" :protocol "vless" :transport @{:type "mkcp"}})) "sing-box omits mkcp")
+  (def speaks (env-fn 'xray-speaks?))
+  (label-expect (speaks ws) "xray speaks websocket")
+  (label-expect (speaks grpc) "xray speaks grpc")
+  (label-expect (not (box-speaks @{:name "g" :protocol "vless" :transport @{:type "grpc" :mode "multi"}})) "sing-box omits grpc multi")
+  (label-expect (box-speaks @{:name "g" :protocol "vless" :transport @{:type "grpc" :mode "gun"}}) "sing-box speaks grpc gun")
+  (label-expect (speaks @{:name "g" :protocol "vless" :transport @{:type "grpc" :mode "multi"}}) "xray speaks grpc multi")
+  (label-expect (not (speaks @{:name "g" :protocol "vless" :transport @{:type "grpc" :mode "other"}})) "xray omits an unknown grpc mode")
+  (def multi @{:name "gm" :protocol "vmess" :server "grpc.example" :port 443
+               :tls @{:enable true :serverName "sni.example"}
+               :transport @{:type "grpc" :serviceName "GunService" :host "auth.example" :mode "multi"}
+               :vmess @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811" :security "auto" :alterId 0}})
+  (def multi-xray ((env-fn 'xray-outbound) multi))
+  (label-expect (= (get-in multi-xray [:streamSettings :grpcSettings :multiMode]) true) "xray grpc multi sets multiMode")
+  (label-expect (= (get-in multi-xray [:streamSettings :grpcSettings :serviceName]) "GunService") "xray grpc multi keeps the service name")
+  (label-expect (box-speaks @{:name "q" :protocol "vless" :transport @{:type "quic"}}) "sing-box speaks plain quic")
+  (label-expect (not (box-speaks @{:name "q" :protocol "vless" :transport @{:type "quic" :key "quic-key"}})) "sing-box omits a quic key")
+  (label-expect (not (box-speaks @{:name "q" :protocol "vless" :transport @{:type "quic" :headerType "srtp"}})) "sing-box omits a quic header")
+  (label-expect (not (speaks quic)) "xray omits quic")
+  (def xh @{:name "xh" :protocol "vless" :server "xh.example" :port 443
+            :transport @{:type "xhttp" :path "/xh" :host "xh.example" :mode "stream-up"
+                         :extra {:xPaddingBytes "100-1000"}}
+            :vless @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (def xh-xray ((env-fn 'xray-outbound) xh))
+  (label-expect (speaks xh) "xray speaks xhttp stream-up")
+  (label-expect (= (get-in xh-xray [:streamSettings :xhttpSettings :mode]) "stream-up") "xray xhttp keeps the mode")
+  (label-expect (= (get-in xh-xray [:streamSettings :xhttpSettings :extra :xPaddingBytes]) "100-1000") "xray xhttp keeps extra")
+  (label-expect (not (speaks @{:name "xh" :protocol "vless" :transport @{:type "xhttp" :mode "other"}})) "xray omits an unknown xhttp mode")
+  (label-expect (not (speaks @{:name "xh" :protocol "vless" :transport @{:type "xhttp" :extra "not-json"}})) "xray omits a bad xhttp extra")
+  (label-expect (not (speaks @{:name "h" :protocol "vless" :transport @{:type "http"}})) "xray omits http")
+  (label-expect (not (speaks @{:name "h2" :protocol "vless" :transport @{:type "h2"}})) "xray omits h2")
+  (label-expect (not (speaks @{:name "h3" :protocol "vless" :transport @{:type "h3"}})) "xray omits h3")
+  (label-expect (speaks @{:name "x" :protocol "vless" :transport @{:type "xhttp"}}) "xray speaks xhttp")
+  (label-expect (speaks @{:name "k" :protocol "vless" :transport @{:type "kcp"}}) "xray speaks kcp")
+  (label-expect (speaks @{:name "k" :protocol "vless" :transport @{:type "kcp" :headerType "none"}}) "xray speaks kcp header none")
+  (label-expect (not (speaks @{:name "k" :protocol "vless" :transport @{:type "kcp" :seed "s"}})) "xray omits seeded kcp")
+  (label-expect (not (speaks @{:name "k" :protocol "vless" :transport @{:type "kcp" :headerType "srtp"}})) "xray omits kcp header")
+  (def literal @{:name "i" :protocol "vmess" :server "203.0.113.10" :port 443
+                 :tls @{:enable true :serverName nil}
+                 :vmess @{:uuid "b831381d-6324-4d53-ad4f-8cda48b30811"}})
+  (label-expect (nil? (at-in (node-with-server literal "203.0.113.10") [:tls :serverName])) "an address does not become the tls name")
+  (def dump (os/getenv "JANUS_PROBE_CONFIG"))
+  (when dump (spit dump (json-encode cfg)))
+  (def xdump (os/getenv "JANUS_XRAY_PROBE_CONFIG"))
+  (when xdump (spit xdump (json-encode xcfg)))
+  (def wsdump (os/getenv "JANUS_WS_PROBE_CONFIG"))
+  (when wsdump (spit wsdump (json-encode ws-box)))
+  (def wxdump (os/getenv "JANUS_WS_XRAY_PROBE_CONFIG"))
+  (when wxdump (spit wxdump (json-encode ws-xray)))
+  (def grpc-dump (os/getenv "JANUS_GRPC_PROBE_CONFIG"))
+  (when grpc-dump (spit grpc-dump (json-encode grpc-box)))
+  (def grpc-xdump (os/getenv "JANUS_GRPC_XRAY_PROBE_CONFIG"))
+  (when grpc-xdump (spit grpc-xdump (json-encode grpc-xray)))
+  (def hu-xdump (os/getenv "JANUS_HU_XRAY_PROBE_CONFIG"))
+  (when hu-xdump (spit hu-xdump (json-encode hu-xray)))
   (def kept (keep-current @{"stay" 40 "gone" 5} @{"stay" true}))
   (label-expect (and (= (get kept "stay") 40) (nil? (get kept "gone"))) "departed latency is dropped")
   (label-expect (stamp-due? nil 1000 5000) "missing stamp is due")
   (label-expect (not (stamp-due? 1000 1000 5000)) "fresh stamp waits")
   (label-expect (stamp-due? 990 1000 5000) "old stamp is due")
+  (label-expect (= probe-workers 16) "sixteen probes at once")
+  (label-expect (= (next-port 20000) 20001) "port steps")
+  (label-expect (= (next-port 39999) 20000) "port wraps")
+  (def assigned (assign-ports [:a :b :c] 39998 (fn [node] (not= node :b))))
+  (label-expect (= (length (in assigned 0)) 2) "assign skips a node that waits")
+  (label-expect (= (in (in (in assigned 0) 0) 1) 39998) "first port is the start")
+  (label-expect (= (in (in (in assigned 0) 1) 1) 39999) "second port steps")
+  (label-expect (= (in assigned 1) 20000) "the next port wraps")
+  (var inflight 0)
+  (var peak 0)
+  (def seen @{})
+  (run-workers (seq [i :range [0 20]] [i])
+    (fn [job]
+      (++ inflight)
+      (when (> inflight peak) (set peak inflight))
+      (command-out ["sleep" "0.05"])
+      (-- inflight)
+      (put seen (in job 0) true)))
+  (label-expect (= (length seen) 20) "workers cover every job")
+  (label-expect (<= peak probe-workers) "workers stay at the cap")
+  (label-expect (> peak 1) "workers overlap")
   (label-expect (full-probe? true false) "force is a full run")
   (label-expect (not (full-probe? false false)) "a fresh stamp is not a full run")
   (label-expect (full-probe? false true) "a due stamp is a full run")
@@ -1212,7 +1634,7 @@
   (label-expect (probe-node? false @{"a" false} "b" stored-entry?) "an http label with no entry is probed")
   (def http-row @{"keep" true})
   (record-http http-row "keep" nil)
-  (label-expect (= (get http-row "keep") true) "no status leaves a set mark")
+  (label-expect (= (get http-row "keep") false) "no status clears a set mark")
   (record-http http-row "new" nil)
   (label-expect (= (get http-row "new") false) "no status stores a cleared mark")
   (record-http http-row "new" 204)

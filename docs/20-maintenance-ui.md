@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.9.3 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 The maintenance page is the browser surface deferred by ADR-0007 and
 bounded by FR-ACC-005 and D-0012. It calls the `janus` commands in *14*.
@@ -494,17 +494,15 @@ from the wordmark and the alarm word.
 
 The catalog is the whole visible vocabulary. A visible word that is not
 a key below, and is not data, is a bug. Data is not translated:
-hostnames, node names, interface names, group names, subscription names,
+hostnames, node names, interface names, subscription names,
 Wi-Fi names, WAN names, LAN names, zone names, addresses, and a CLI
-`message` longer than one catalog word. A group named `proxy` stays
-`proxy`. A node named `direct` stays `direct`. A WAN named `backup`
-stays `backup`.
+`message` longer than one catalog word. A node named `direct` stays
+`direct`. A WAN named `backup` stays `backup`.
 
-A strategy type is not a name. The page maps `Selector`, `URLTest`,
-`Fallback`, and `LoadBalance` to `selector`, `url-test`, `fallback`,
-and `load-balance`. A scope value is the enum `counters`, `per-host`,
-or `flows`. Engine health is `active` or `inactive`. Drift is `yes` or
-`no`. `engine`, `drift`, `state`, and `power` are labels.
+A scope value is the enum `counters`, `per-host`, or `flows`. Engine
+health is `active` or `inactive`. Drift is `yes` or `no`. `engine`,
+`drift`, `state`, and `power` are labels. The page does not name a
+group, a selector, or a strategy.
 
 The page maps a value that is exactly one catalog key through the
 catalog. `true` is `yes`. `false` is `no`. Any longer message is shown
@@ -512,8 +510,8 @@ as the CLI wrote it, in mono, left to right.
 
 The wordmark `janus` is Latin in every language. The confirmation the
 reboot field accepts is the Latin word `reboot`. The label and the hint
-are translated. The button shows the catalog word. `select` is not a
-drawn label. A member button shows the node name.
+are translated. The button shows the catalog word. A tunnel row shows
+the node name and its labels. Confirm on Tunnel does not choose a node.
 
 | Key | English | Russian | Persian | Chinese |
 |-----|---------|---------|---------|---------|
@@ -535,10 +533,7 @@ drawn label. A member button shows the node name.
 | `geo` | geo | гео | ژئو | 地理 |
 | `probe` | probe | проба | آزمایش | 探测 |
 | `subscription` | subscription | подписка | اشتراک | 订阅 |
-| `group` | group | группа | گروه | 分组 |
 | `node` | node | узел | گره | 节点 |
-| `select` | select | выбрать | انتخاب | 选择 |
-| `test` | test | тест | آزمون | 测试 |
 | `show` | show | показать | نمایش | 显示 |
 | `restart` | restart | перезапустить | شروع دوباره | 重启 |
 | `leases` | leases | аренды | اجاره‌ها | 租约 |
@@ -575,10 +570,6 @@ drawn label. A member button shows the node name.
 | `inactive` | inactive | неактивен | غیرفعال | 停止 |
 | `yes` | yes | да | بله | 是 |
 | `no` | no | нет | خیر | 否 |
-| `selector` | selector | выбор | گزینش | 选择 |
-| `url-test` | url-test | проверка | آزمون نشانی | 测速 |
-| `fallback` | fallback | запасной | پشتیبان | 回退 |
-| `load-balance` | load-balance | баланс | توازن | 均衡 |
 | `counters` | counters | счётчики | شمارنده‌ها | 计数 |
 | `per-host` | per-host | по узлам | به‌ازای میزبان | 按主机 |
 | `flows` | flows | потоки | جریان‌ها | 流 |

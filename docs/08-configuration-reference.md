@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -351,7 +351,8 @@ on every interface outside `zones`. Defaults implement FR-FW-002.
 operator does not declare `vendor` or `protocol`. `protocol` is `vless`,
 `vmess`, `trojan`, `shadowsocks`, `hysteria2`, `tuic`, or `anytls`
 (ADR-0029). `anytls` is not a manual protocol. An xray render omits
-`anytls`, `hysteria2`, and `tuic` subscription nodes. The render fails
+`anytls`, `hysteria2`, and `tuic` subscription nodes, and a subscription
+node whose transport is `http`, `h2`, `h3`, or `quic` (ADR-0031). sing-box renders `h2` as `http` and omits `h3` (ADR-0032). sing-box renders `websocket` as `ws` and omits `xhttp`, `splithttp`, `kcp`, and `mkcp` (ADR-0033). xray omits a `kcp` or `mkcp` subscription node that sets `transport.seed` or a `transport.headerType` other than `none`, and a manual node that sets one fails evaluation (ADR-0034). sing-box omits a subscription node whose gRPC `transport.mode` is `multi`, and a manual node with that mode fails evaluation. xray writes `multiMode` (ADR-0035). sing-box omits a `quic` subscription node that sets `transport.key`, `transport.path`, or a `transport.headerType` other than `none`, and a manual node that sets one fails evaluation. A plain `quic` node stays (ADR-0036). xray writes an XHTTP `transport.mode` of `auto`, `packet-up`, `stream-up`, or `stream-one`, and `transport.extra` when it is a JSON object. Any other mode, or an extra that is not an object, is omitted, and a manual node that sets one fails evaluation (ADR-0037). The render fails
 when that omission would send a selector `direct` that still had members. `latency` accepts only
 `timeout` and `interval`. Unset, the interval is `25m`. The timer waits that long after the previous full probe finishes. The sample is the HTTPS probe in *07* §11.4.
 An unset `defaultTarget` is `{}`, so every node
@@ -365,7 +366,7 @@ does not present a group.
 
 `protocol`, `server`, `port`, `tls.{enable, serverName, alpn, utls,
 insecure, reality.{publicKey, shortId}}`, `transport.{type, path, host,
-serviceName}`, `tags` (list of strings, matchable). Protocol-specific:
+serviceName, mode, headerType, seed, key, extra}`, `tags` (list of strings, matchable). `mode` is the gRPC mode `gun` or `multi` (ADR-0035), or an XHTTP mode `auto`, `packet-up`, `stream-up`, or `stream-one` (ADR-0037). `key` is the QUIC key sing-box 1.14 cannot send (ADR-0036). `extra` is the XHTTP JSON object (ADR-0037). `headerType` and `seed` are the mKCP fields xray 26 removed (ADR-0034). Protocol-specific:
 
 * `vmess.{uuid, security, alterId}` — `alterId` defaults to 0; new nodes should prefer VLESS
 * `vless.{uuid, flow}` — `flow = "xtls-rprx-vision"|null`

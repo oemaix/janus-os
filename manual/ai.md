@@ -171,8 +171,9 @@ Read this file before answering a question about using Janus OS.
   before the check, so a check that does not finish is not repeated
   (D-0049).
 - A Waveshare 1.3" OLED HAT on a Raspberry Pi Zero 2 W, a Raspberry Pi 3,
-  or a Raspberry Pi 4 is a status panel. It runs `janus proxy refresh`, `janus proxy select`,
-  `janus reboot`, and `janus reset --state --yes`. It does not edit
+  or a Raspberry Pi 4 is a status panel. It runs `janus proxy refresh`,
+  `janus reboot`, and `janus reset --state --yes`. It does not choose a
+  node. There is no `janus proxy select`. It does not edit
   configuration, hot overrides, or secrets.
 - `janus.hardware.heartbeat.enable` defaults to false (D-0075, docs/10 §3.8).
   True blinks one LED with the kernel `heartbeat` trigger. `pin` defaults

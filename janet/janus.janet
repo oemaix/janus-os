@@ -205,6 +205,14 @@
       "}")
     (die "cannot encode json")))
 
+(defn json-object [text]
+  (when (and (string? text) (not= text ""))
+    # json-fail exits unless :json-keep is set. protect wraps a form.
+    (def got
+      (with-dyns [:json-keep true]
+        (protect (json-decode text))))
+    (if (and (get got 0) (dictionary? (get got 1))) (get got 1) nil)))
+
 (defn read-all [path]
   (if (= path "-")
     (string (file/read stdin :all))
@@ -245,7 +253,7 @@
     :tags @[]
     :tls @{:enable false :serverName nil :alpn @[] :utls nil :insecure false
            :reality @{:publicKey nil :shortId nil}}
-    :transport @{:type nil :path nil :host nil :serviceName nil}
+    :transport @{:type nil :path nil :host nil :serviceName nil :mode nil}
     :vmess @{:uuid nil :security nil :alterId 0}
     :vless @{:uuid nil :flow nil}
     :trojan @{:password nil}
@@ -254,16 +262,86 @@
     :tuic @{:uuid nil :password nil :congestion nil}
     :anytls @{:password nil}})
 
+(defn filled [v]
+  (if (and (string? v) (not= v "")) v nil))
+
+# A dotted IPv4 address, or any address that contains a colon.
+(defn ip-literal? [host]
+  (def parts (string/split "." host))
+  (or
+    (and (= (length parts) 4)
+      (all |(and (not (empty? $)) (number? (scan-number $))) parts))
+    (string/find ":" host)))
+
+# The TLS name published beside an empty sni. A comma-separated host
+# keeps every name on the transport. The first domain is the SNI (T-0093).
+(defn host-name [host]
+  (when (string? host)
+    (def part (string/trim (get (string/split "," host) 0)))
+    (if (and (not= part "") (not (ip-literal? part))) part nil)))
+
+(defn fill-tls-name [node]
+  (when (and (get-in node [:tls :enable]) (nil? (filled (get-in node [:tls :serverName]))))
+    (put-in node [:tls :serverName] (host-name (get-in node [:transport :host])))))
+
+# vmess stores gun or multi in type. A share link stores it in mode (T-0094).
+(defn grpc-mode [value]
+  (def v (filled value))
+  (if (or (nil? v) (= v "none")) nil v))
+
+# xhttp publishes auto, packet-up, stream-up, or stream-one. none is unset (T-0096).
+(defn xhttp-mode [value]
+  (def v (filled value))
+  (if (or (nil? v) (= v "none")) nil v))
+
 (defn apply-transport [node q]
   (def typ (or (get q "type") (get q "net")))
   (when (and typ (not= typ "") (not= typ "tcp"))
     (put-in node [:transport :type] typ)
-    (put-in node [:transport :path] (or (get q "path") nil))
-    (put-in node [:transport :host] (or (get q "host") nil))
-    (put-in node [:transport :serviceName] (or (get q "serviceName") nil))))
-
-(defn filled [v]
-  (if (and (string? v) (not= v "")) v nil))
+    (put-in node [:transport :path] (filled (get q "path")))
+    (put-in node [:transport :host] (filled (get q "host")))
+    (put-in node [:transport :serviceName] (filled (get q "serviceName")))
+    (put-in node [:transport :headerType] (filled (get q "headerType")))
+    (put-in node [:transport :seed] (filled (get q "seed")))
+    (when (= typ "grpc")
+      (def mode (grpc-mode (get q "mode")))
+      (when mode (put-in node [:transport :mode] mode)))
+    (when (find |(= typ $) ["xhttp" "splithttp"])
+      (def mode (xhttp-mode (get q "mode")))
+      (when mode (put-in node [:transport :mode] mode))
+      (def raw (filled (get q "extra")))
+      (when raw
+        (put-in node [:transport :extra] raw)
+        (when (nil? (get-in node [:transport :mode]))
+          (def obj (json-object raw))
+          (def inner (when obj (xhttp-mode (or (get obj "mode") (get obj :mode)))))
+          (when inner (put-in node [:transport :mode] inner)))))
+    # v2ray puts a kcp seed, and a grpc service name, in path (T-0092).
+    (def carried (get-in node [:transport :path]))
+    (cond
+      (and carried (find |(= typ $) ["kcp" "mkcp"]) (nil? (get-in node [:transport :seed])))
+      (do
+        (put-in node [:transport :seed] carried)
+        (put-in node [:transport :path] nil))
+      (and carried (= typ "grpc") (nil? (get-in node [:transport :serviceName])))
+      (do
+        (put-in node [:transport :serviceName] carried)
+        (put-in node [:transport :path] nil)))
+    # vmess and vless put the quic key in path. sing-box 1.14 cannot send it (T-0095).
+    # headerType is the disguise. quicSecurity=none is not that header (T-0100).
+    (when (= typ "quic")
+      (def header (filled (get q "headerType")))
+      (def crypto (filled (get q "quicSecurity")))
+      (def disguise
+        (cond
+          (and header (not= header "none")) header
+          (and crypto (not= crypto "none")) crypto
+          nil))
+      (put-in node [:transport :headerType] disguise)
+      (def key (or (filled (get q "key")) (get-in node [:transport :path])))
+      (when key
+        (put-in node [:transport :key] key)
+        (put-in node [:transport :path] nil)))))
 
 (defn flag-on? [v]
   (or (true? v) (= v "1")))
@@ -332,6 +410,7 @@
       (put-in node [:shadowsocks :plugin :name] (or (get q "plugin") nil)))
     nil)
   (apply-tls node q)
+  (fill-tls-name node)
   node)))
 
 (defn parse-vmess [line]
@@ -344,13 +423,50 @@
   (put-in node [:vmess :security] (or (get obj "scy") "auto"))
   (put-in node [:vmess :alterId] (scan-number (string (or (get obj "aid") "0"))))
   (def net (get obj "net"))
-  (when (and net (not= net "tcp"))
+  (def path (filled (get obj "path")))
+  (def host (filled (get obj "host")))
+  (def disguise (filled (get obj "type")))
+  # vmess uses type for the mKCP header and path for the seed. grpc
+  # stores the service name in path and the mode in type. quic stores
+  # the header in type and the key in path, and keeps host for the TLS
+  # name. xhttp stores the mode in type. ws keeps path and host
+  # (T-0092, T-0094, T-0095, T-0097, T-0098).
+  (when (and net (not= net "") (not= net "tcp"))
     (put-in node [:transport :type] net)
-    (put-in node [:transport :path] (or (get obj "path") nil))
-    (put-in node [:transport :host] (or (get obj "host") nil)))
+    (cond
+      (find |(= net $) ["kcp" "mkcp"])
+      (do
+        (when (and disguise (not= disguise "none"))
+          (put-in node [:transport :headerType] disguise))
+        (when path (put-in node [:transport :seed] path)))
+      (= net "grpc")
+      (do
+        (when path (put-in node [:transport :serviceName] path))
+        (when host (put-in node [:transport :host] host))
+        (def mode (grpc-mode disguise))
+        (when mode (put-in node [:transport :mode] mode)))
+      (= net "quic")
+      (do
+        (when (and disguise (not= disguise "none"))
+          (put-in node [:transport :headerType] disguise))
+        (when path (put-in node [:transport :key] path))
+        # host stays so an empty sni can use that domain (T-0093, T-0097).
+        # sing-box does not emit it on quic.
+        (when host (put-in node [:transport :host] host)))
+      (find |(= net $) ["xhttp" "splithttp"])
+      (do
+        (when path (put-in node [:transport :path] path))
+        (when host (put-in node [:transport :host] host))
+        # vmess stores the xhttp mode in type, the same column as grpc (T-0098).
+        (def mode (xhttp-mode disguise))
+        (when mode (put-in node [:transport :mode] mode)))
+      (do
+        (when path (put-in node [:transport :path] path))
+        (when host (put-in node [:transport :host] host)))))
   (when (or (= (get obj "tls") "tls") (= (get obj "tls") "reality"))
     (put-in node [:tls :enable] true)
-    (put-in node [:tls :serverName] (or (get obj "sni") nil)))
+    (put-in node [:tls :serverName] (filled (get obj "sni"))))
+  (fill-tls-name node)
   node)
 
 (defn parse-share [text]
@@ -373,31 +489,313 @@
     (or (= t "true") (= t "yes")) true
     (or (= t "false") (= t "no")) false
     (scan-number t) (scan-number t)
-    (and (string/has-prefix? "\"" t) (string/has-suffix? "\"" t)) (string/slice t 1 -1)
-    (and (string/has-prefix? "'" t) (string/has-suffix? "'" t)) (string/slice t 1 -1)
+    # The end index includes that character. -1 keeps the closing quote (T-0091).
+    (and (string/has-prefix? "\"" t) (string/has-suffix? "\"" t)) (string/slice t 1 -2)
+    (and (string/has-prefix? "'" t) (string/has-suffix? "'" t)) (string/slice t 1 -2)
     t))
 
-(defn clash-map [body]
-  (def out @{})
+(defn split-first-colon [text]
+  (var quote 0)
+  (var found nil)
+  (var i 0)
+  (while (and (< i (length text)) (nil? found))
+    (def c (text i))
+    (cond
+      (or (= c 34) (= c 39))
+      (set quote (if (= quote 0) c (if (= quote c) 0 quote)))
+      (and (= quote 0) (= c (chr ":")))
+      (set found i))
+    (++ i))
+  (if (nil? found)
+    @[text]
+    @[(string/slice text 0 found) (string/slice text (+ found 1))]))
+
+(defn flow-pieces [body]
+  (def out @[])
   (var cur @"")
   (var depth 0)
   (var quote 0)
   (each c (bytes body)
     (cond
-      (or (= c 34) (= c 39)) (set quote (if (= quote 0) c (if (= quote c) 0 quote)))
-      (and (= quote 0) (= c 123)) (++ depth)
-      (and (= quote 0) (= c 125)) (-- depth)
-      (and (= quote 0) (= c 44) (= depth 0))
+      (or (= c 34) (= c 39))
       (do
-        (def pair (string/split ":" (string cur) 0 2))
-        (when (>= (length pair) 2)
-          (put out (string/trim (get pair 0)) (clash-scalar (get pair 1))))
+        (set quote (if (= quote 0) c (if (= quote c) 0 quote)))
+        (buffer/push cur (string/from-bytes c)))
+      (and (= quote 0) (or (= c (chr "{")) (= c (chr "["))))
+      (do (++ depth) (buffer/push cur (string/from-bytes c)))
+      (and (= quote 0) (or (= c (chr "}")) (= c (chr "]"))))
+      (do (-- depth) (buffer/push cur (string/from-bytes c)))
+      (and (= quote 0) (= depth 0) (= c (chr ",")))
+      (do
+        (array/push out (string cur))
         (set cur @""))
       (buffer/push cur (string/from-bytes c))))
-  (def pair (string/split ":" (string cur) 0 2))
-  (when (>= (length pair) 2)
-    (put out (string/trim (get pair 0)) (clash-scalar (get pair 1))))
+  (def last (string/trim (string cur)))
+  (when (not= last "") (array/push out (string cur)))
   out)
+
+(defn flow-value [text]
+  (def t (string/trim text))
+  (cond
+    (string/has-prefix? "{" t)
+    (let [inner (string/slice t 1 (if (string/has-suffix? "}" t) -2 (length t)))
+          out @{}]
+      (each part (flow-pieces inner)
+        (def pair (split-first-colon part))
+        (when (>= (length pair) 2)
+          (put out (string/trim (get pair 0)) (flow-value (get pair 1)))))
+      out)
+    (string/has-prefix? "[" t)
+    (let [inner (string/slice t 1 (if (string/has-suffix? "]" t) -2 (length t)))
+          out @[]]
+      (each part (flow-pieces inner)
+        (def piece (string/trim part))
+        (when (not= piece "") (array/push out (flow-value piece))))
+      out)
+    (clash-scalar t)))
+
+(defn first-text [value]
+  (cond
+    (string? value) (filled value)
+    (number? value) (string value)
+    (indexed? value) (if (empty? value) nil (first-text (first value)))
+    nil))
+
+(defn header-host [headers]
+  (when (dictionary? headers)
+    (or (first-text (get headers "Host")) (first-text (get headers "host")))))
+
+(defn clash-opts [item network]
+  (def name
+    (case network
+      "ws" "ws-opts"
+      "websocket" "ws-opts"
+      "grpc" "grpc-opts"
+      "h2" "h2-opts"
+      "http" "http-opts"
+      "httpupgrade" "httpupgrade-opts"
+      "xhttp" "xhttp-opts"
+      "splithttp" "xhttp-opts"
+      "kcp" "kcp-opts"
+      "mkcp" "kcp-opts"
+      "quic" "quic-opts"
+      nil))
+  (def got (if name (get item name) nil))
+  (if (dictionary? got) got @{}))
+
+(defn header-name [value]
+  (cond
+    (string? value) (filled value)
+    (dictionary? value) (first-text (or (get value "type") (get value "header")))
+    nil))
+
+(defn apply-named-transport [node typ path host service header seed mode]
+  (when (and typ (not= typ "") (not= typ "tcp") (not= typ "raw"))
+    (put-in node [:transport :type] typ)
+    (when path (put-in node [:transport :path] path))
+    (when host (put-in node [:transport :host] host))
+    (when service (put-in node [:transport :serviceName] service))
+    (when header (put-in node [:transport :headerType] header))
+    (when seed (put-in node [:transport :seed] seed))
+    (when (and (= typ "grpc") mode) (put-in node [:transport :mode] mode))))
+
+(defn apply-clash-transport [node item]
+  (def network (first-text (or (get item "network") (get item "net"))))
+  (def opts (clash-opts item (or network "")))
+  (def header
+    (or
+      (header-name (get opts "header"))
+      (header-name (get opts "headerType"))
+      (header-name (get item "headerType"))))
+  (apply-named-transport node network
+    (or (first-text (get opts "path")) (first-text (get item "path")))
+    (or
+      (first-text (get opts "host"))
+      (header-host (get opts "headers"))
+      (first-text (get item "host"))
+      (header-host (get item "headers")))
+    (or
+      (first-text (get opts "grpc-service-name"))
+      (first-text (get opts "serviceName"))
+      (first-text (get opts "service-name"))
+      (first-text (get item "grpc-service-name")))
+    header
+    (or (first-text (get opts "seed")) (first-text (get item "seed")))
+    (when (= network "grpc")
+      (grpc-mode (or (first-text (get opts "grpc-mode")) (first-text (get item "grpc-mode"))))))
+  (when (= network "quic")
+    (def disguise
+      (or
+        (first-text (get opts "security"))
+        (first-text (get opts "header"))
+        (first-text (get item "quic-security"))))
+    (when (and disguise (not= disguise "none"))
+      (put-in node [:transport :headerType] disguise))
+    (def key
+      (or
+        (first-text (get opts "key"))
+        (first-text (get item "key"))
+        (get-in node [:transport :path])))
+    (when key
+      (put-in node [:transport :key] key)
+      (put-in node [:transport :path] nil)))
+  (when (find |(= network $) ["xhttp" "splithttp"])
+    (def mode
+      (xhttp-mode
+        (or
+          (first-text (get opts "mode"))
+          (first-text (get item "mode")))))
+    (when mode (put-in node [:transport :mode] mode))
+    (def raw (or (get opts "extra") (get item "extra")))
+    (cond
+      (dictionary? raw) (put-in node [:transport :extra] raw)
+      (string? raw)
+      (let [text (filled raw)]
+        (when text (put-in node [:transport :extra] text))))
+    (when (nil? (get-in node [:transport :mode]))
+      (def stored (get-in node [:transport :extra]))
+      (def obj
+        (cond
+          (dictionary? stored) stored
+          (string? stored) (json-object stored)
+          nil))
+      (def inner (when obj (xhttp-mode (or (get obj "mode") (get obj :mode)))))
+      (when inner (put-in node [:transport :mode] inner)))))
+
+(defn apply-sing-transport [node item]
+  (def transport (get item "transport"))
+  (when (dictionary? transport)
+    (def headers (get transport "headers"))
+    (apply-named-transport node
+      (first-text (get transport "type"))
+      (first-text (get transport "path"))
+      (or (first-text (get transport "host")) (header-host headers))
+      (or (first-text (get transport "service_name")) (first-text (get transport "serviceName")))
+      nil
+      nil
+      nil)))
+
+(defn yaml-strip [line]
+  (var quote 0)
+  (var i 0)
+  (def out @"")
+  (while (< i (length line))
+    (def c (line i))
+    (cond
+      (or (= c 34) (= c 39))
+      (do
+        (set quote (if (= quote 0) c (if (= quote c) 0 quote)))
+        (buffer/push out (string/from-bytes c)))
+      (and (= quote 0) (= c (chr "#")))
+      (break)
+      (buffer/push out (string/from-bytes c)))
+    (++ i))
+  (string/trimr out))
+
+(defn yaml-line [line]
+  (def stripped (yaml-strip line))
+  (var i 0)
+  (def lead @"")
+  (while (< i (length stripped))
+    (def c (stripped i))
+    (cond
+      (= c 32) (buffer/push lead " ")
+      (= c 9) (buffer/push lead "  ")
+      (break))
+    (++ i))
+  @{:indent (length lead) :content (string/slice stripped i)})
+
+(defn yaml-lines [text]
+  (def out @[])
+  (each line (string/split "\n" text)
+    (def item (yaml-line line))
+    (def content (item :content))
+    (when (and (not= content "") (not= content "---") (not= content "..."))
+      (array/push out item)))
+  out)
+
+(var yaml-i 0)
+(var yaml-rows @[])
+
+(defn yaml-peek []
+  (if (< yaml-i (length yaml-rows)) (in yaml-rows yaml-i) nil))
+
+(defn yaml-take []
+  (def row (yaml-peek))
+  (++ yaml-i)
+  row)
+
+(defn yaml-literal [indent]
+  (def parts @[])
+  (while true
+    (def row (yaml-peek))
+    (when (or (nil? row) (<= (row :indent) indent)) (break))
+    (yaml-take)
+    (array/push parts (row :content)))
+  (string/join parts "\n"))
+
+(var parse-yaml-block nil)
+(var parse-yaml-seq nil)
+
+(defn yaml-entry [item text indent]
+  (def pair (split-first-colon text))
+  (def key (string/trim (get pair 0)))
+  (def raw (string/trim (if (>= (length pair) 2) (get pair 1) "")))
+  (cond
+    (or (= raw "") (= raw "|") (= raw ">") (= raw "|-") (= raw ">-"))
+    (put item key (if (= raw "") (parse-yaml-block (+ indent 1)) (yaml-literal indent)))
+    (put item key (flow-value raw)))
+  item)
+
+(defn yaml-map-into [item indent]
+  (while true
+    (def row (yaml-peek))
+    (when (or (nil? row) (not= (row :indent) indent)) (break))
+    (def content (row :content))
+    (when (or (string/has-prefix? "- " content) (= content "-") (not (string/find ":" content))) (break))
+    (yaml-take)
+    (yaml-entry item content indent))
+  item)
+
+(set parse-yaml-block
+  (fn [min-indent]
+    (def row (yaml-peek))
+    (if (or (nil? row) (< (row :indent) min-indent))
+      nil
+      (let [content (row :content)]
+        (if (or (string/has-prefix? "- " content) (= content "-"))
+          (parse-yaml-seq min-indent)
+          (yaml-map-into @{} (row :indent)))))))
+
+(set parse-yaml-seq
+  (fn [indent]
+  (def out @[])
+  (while true
+    (def row (yaml-peek))
+    (when (or (nil? row) (< (row :indent) indent)) (break))
+    (def content (row :content))
+    (when (not (or (string/has-prefix? "- " content) (= content "-"))) (break))
+    (yaml-take)
+    (def rest (string/trim (if (= content "-") "" (string/slice content 1))))
+    (cond
+      (= rest "")
+      (array/push out (parse-yaml-block (+ (row :indent) 1)))
+      (string/has-prefix? "{" rest)
+      (array/push out (flow-value rest))
+      (and (string/find ":" rest) (not (string/has-prefix? "[" rest)))
+      (do
+        (def item @{})
+        (def col (+ (row :indent) 2))
+        (yaml-entry item rest col)
+        (yaml-map-into item col)
+        (array/push out item))
+      (array/push out (flow-value rest))))
+  out))
+
+(defn parse-yaml [text]
+  (set yaml-rows (yaml-lines text))
+  (set yaml-i 0)
+  (if (empty? yaml-rows) nil (parse-yaml-block 0)))
 
 (defn node-from-clash [item]
   (def typ (string (or (get item "type") "")))
@@ -442,15 +840,21 @@
       (flag-on? (get item "allowInsecure"))
       (flag-on? (get item "insecure"))
       (flag-on? (get item "skip-cert-verify")))))
+  (apply-clash-transport node item)
+  (fill-tls-name node)
   node)))
 
 (defn parse-clash [text]
+  (def doc (parse-yaml text))
+  (def items
+    (cond
+      (indexed? doc) doc
+      (dictionary? doc) (or (get doc "proxies") @[])
+      @[]))
   (def out @[])
-  (each line (string/split "\n" text)
-    (def t (string/trim line))
-    (when (string/has-prefix? "- {" t)
-      (def body (string/slice t 3 (if (string/has-suffix? "}" t) -1 (length t))))
-      (def node (node-from-clash (clash-map body)))
+  (each item items
+    (when (dictionary? item)
+      (def node (node-from-clash item))
       (when node (array/push out node))))
   out)
 
@@ -499,6 +903,8 @@
           (def utls (get tls "utls"))
           (when (and utls (get utls "enabled"))
             (put-in node [:tls :utls] (get utls "fingerprint")))))
+      (apply-sing-transport node item)
+      (fill-tls-name node)
       (array/push out node)))
   out)
 
@@ -660,11 +1066,67 @@
 
 (defn tag-of [node] (at node :name))
 
+# labels.janet is loaded next and calls these by name. A later defn is
+# still only a slot while that file is compiled. ip-literal? is above
+# the normalizer, which also calls it.
+(defn one-address [kind urls]
+  (def list (or urls @[]))
+  (when (> (length list) 1)
+    (eprint (string "janus: " kind " queries " (first list) " only. A DNS rule names one server. sing-box has no failover group. xray 26 does not stably match one name on two servers.")))
+  (if (empty? list) nil (first list)))
+
+(defn bootstrap-ips [policy]
+  (def raw (get policy "bootstrap"))
+  (if (nil? raw) @["1.1.1.1"] raw))
+
 (def label-script
   (let [file (or (dyn :current-file) (get (dyn :args) 0) "")]
     (def slash (string/find-all "/" file))
     (string (if (empty? slash) "" (string/slice file 0 (last slash))) "/labels.janet")))
 (dofile label-script :env (curenv))
+
+(defn put-text [item key value]
+  (when (and (string? value) (not= value ""))
+    (put item key value))
+  item)
+
+# sing-box 1.14 accepts host on http and httpupgrade. Websocket takes
+# headers.Host. grpc and quic reject a host field (T-0084). A null
+# field is still that field. tcp and raw are the absence of a transport.
+(defn sing-transport [node]
+  (def raw (at-in node [:transport :type]))
+  # v2ray calls HTTP h2, and websocket by its long name (T-0086, ADR-0033).
+  (def typ
+    (case raw
+      "h2" "http"
+      "websocket" "ws"
+      "tcp" nil
+      "raw" nil
+      "" nil
+      nil nil
+      raw))
+  (when typ
+    (def path (at-in node [:transport :path]))
+    (def host (at-in node [:transport :host]))
+    (def service (at-in node [:transport :serviceName]))
+    (def item @{:type typ})
+    (case typ
+      "ws"
+      (do
+        (put-text item :path path)
+        (when (and (string? host) (not= host ""))
+          (put item :headers @{:Host host})))
+      "http"
+      (do
+        (put-text item :path path)
+        (put-text item :host host))
+      "httpupgrade"
+      (do
+        (put-text item :path path)
+        (put-text item :host host))
+      "grpc"
+      (put-text item :service_name service))
+    item))
 
 (defn outbound-for-node [node]
   (def tag (tag-of node))
@@ -676,9 +1138,9 @@
     (when (at-in node [:tls :reality :publicKey])
       (put tls :reality @{:enabled true :public_key (at-in node [:tls :reality :publicKey]) :short_id (at-in node [:tls :reality :shortId])}))
     (put base :tls tls))
-  (def transport (at-in node [:transport :type]))
-  (when transport
-    (put base :transport @{:type transport :path (at-in node [:transport :path]) :host (at-in node [:transport :host]) :service_name (at-in node [:transport :serviceName])}))
+  (def rendered (sing-transport node))
+  (when rendered
+    (put base :transport rendered))
   (case (at node :protocol)
     "vmess"
     (do
@@ -701,12 +1163,6 @@
       (put base :password (at-in node [:tuic :password])))
     "anytls" (put base :password (at-in node [:anytls :password])))
   base)
-
-(defn one-address [kind urls]
-  (def list (or urls @[]))
-  (when (> (length list) 1)
-    (eprint (string "janus: " kind " queries " (first list) " only. A DNS rule names one server. sing-box has no failover group. xray 26 does not stably match one name on two servers.")))
-  (if (empty? list) nil (first list)))
 
 (defn encrypted-url? [url]
   (or
@@ -732,13 +1188,6 @@
     (string/slice host 1 (string/find "]" host))
     (let [colon (string/find ":" host)]
       (if colon (string/slice host 0 colon) host))))
-
-(defn ip-literal? [host]
-  (def parts (string/split "." host))
-  (or
-    (and (= (length parts) 4)
-      (all |(and (not (empty? $)) (number? (scan-number $))) parts))
-    (string/find ":" host)))
 
 (defn needs-bootstrap? [url]
   (and
@@ -838,10 +1287,6 @@
       (if (nil? base)
         (error (string "geodataSources has no URL for " tag))
         (string base "/" tag ".srs")))))
-
-(defn bootstrap-ips [policy]
-  (def raw (get policy "bootstrap"))
-  (if (nil? raw) @["1.1.1.1"] raw))
 
 (defn refresh-target [views]
   # LAN names are sorted, so guest is ahead of home. A direct guest must
@@ -1170,11 +1615,50 @@
     # xray rejects an unknown fingerprint at `xray run -test`.
     (when utls
       (put-in stream [(if reality :realitySettings :tlsSettings) :fingerprint] utls)))
-  (when (not= transport "tcp")
-    (def extra @{})
-    (when (at-in node [:transport :path]) (put extra :path (at-in node [:transport :path])))
-    (when (at-in node [:transport :host]) (put extra :headers @{:Host (at-in node [:transport :host])}))
-    (put stream (keyword (string transport "Settings")) extra))
+  # xray 26 removed mkcp header and seed. Writing either fails the
+  # whole file. A node that sets them is omitted before this render (ADR-0034).
+  # xray 26 rejects "host" inside headers on httpupgrade and xhttp.
+  # Websocket still copies it and warns. gRPC reads serviceName and
+  # authority, and ignores a headers object (T-0085).
+  (def path (at-in node [:transport :path]))
+  (def host (at-in node [:transport :host]))
+  (def service (at-in node [:transport :serviceName]))
+  (def extra @{})
+  (cond
+    (find |(= transport $) ["ws" "websocket" "httpupgrade"])
+    (do
+      (put-text extra :path path)
+      (put-text extra :host host))
+    (find |(= transport $) ["xhttp" "splithttp"])
+    (do
+      (put-text extra :path path)
+      (put-text extra :host host)
+      # an empty mode becomes auto. Write the published mode (T-0096).
+      (put-text extra :mode (at-in node [:transport :mode]))
+      (def raw (at-in node [:transport :extra]))
+      (def obj
+        (cond
+          (dictionary? raw) raw
+          (string? raw) (json-object raw)
+          nil))
+      (when obj
+        (put extra :extra obj)
+        (when (nil? (get extra :mode))
+          (put-text extra :mode (xhttp-mode (or (get obj "mode") (get obj :mode)))))))
+    (= transport "grpc")
+    (do
+      (put-text extra :serviceName service)
+      (put-text extra :authority host)
+      # gun is the unset bool. multi is a different handshake (ADR-0035).
+      (when (= (at-in node [:transport :mode]) "multi")
+        (put extra :multiMode true))))
+  (when (not (empty? extra))
+    (def settings-name
+      (case transport
+        "websocket" "ws"
+        "splithttp" "xhttp"
+        transport))
+    (put stream (keyword (string settings-name "Settings")) extra))
   stream)
 
 (defn xray-outbound [node]
@@ -1563,15 +2047,72 @@
 
 # xray has no anytls, hysteria2, or tuic outbound. One of them fails the
 # whole file. Omit them from that render and from its labels (T-0066).
+# xray 26 removed http and quic. One of those fails the file the same way (ADR-0031).
 (def xray-protocols ["vless" "vmess" "trojan" "shadowsocks"])
+(def xray-removed-transports ["http" "h2" "h3" "quic"])
+
+# xray 26 removed mkcp header and seed. Emitting either fails the whole file (ADR-0034).
+(defn xray-kcp-plain? [node]
+  (def header (at-in node [:transport :headerType]))
+  (and
+    (or (nil? header) (= header "") (= header "none"))
+    (not (and (string? (at-in node [:transport :seed])) (not= (at-in node [:transport :seed]) "")))))
+
+(defn xray-grpc-mode? [node]
+  (def mode (at-in node [:transport :mode]))
+  (or (nil? mode) (= mode "") (= mode "gun") (= mode "multi")))
+
+(defn xhttp-mode-ok? [node]
+  (def mode (at-in node [:transport :mode]))
+  (or
+    (nil? mode)
+    (= mode "")
+    (not (nil? (find |(= mode $) ["auto" "packet-up" "stream-up" "stream-one"])))))
+
+(defn xhttp-extra-ok? [node]
+  (def raw (at-in node [:transport :extra]))
+  (cond
+    (or (nil? raw) (= raw "")) true
+    (dictionary? raw) true
+    (string? raw) (not (nil? (json-object raw)))
+    false))
 
 (defn xray-speaks? [node]
-  (find |(= (at node :protocol) $) xray-protocols))
+  (def transport (at-in node [:transport :type]))
+  (and
+    (find |(= (at node :protocol) $) xray-protocols)
+    (not (find |(= transport $) xray-removed-transports))
+    (or (not (find |(= transport $) ["kcp" "mkcp"])) (xray-kcp-plain? node))
+    (or (not= transport "grpc") (xray-grpc-mode? node))
+    (or
+      (not (find |(= transport $) ["xhttp" "splithttp"]))
+      (and (xhttp-mode-ok? node) (xhttp-extra-ok? node)))))
+
+# sing-box 1.14 loads http, ws, quic, grpc, and httpupgrade. h2 is http.
+# websocket is ws. Anything else fails the whole file (T-0086, T-0088).
+(def sing-transport-types ["http" "h2" "ws" "websocket" "quic" "grpc" "httpupgrade" "tcp" "raw"])
+
+(defn sing-quic-plain? [node]
+  (def header (at-in node [:transport :headerType]))
+  (def key (at-in node [:transport :key]))
+  (def path (at-in node [:transport :path]))
+  (and
+    (or (nil? header) (= header "") (= header "none"))
+    (or (nil? key) (= key ""))
+    (or (nil? path) (= path ""))))
+
+(defn sing-speaks? [node]
+  (def typ (at-in node [:transport :type]))
+  (def mode (at-in node [:transport :mode]))
+  # sing-box 1.14 gRPC is gun. multi fails the check if the field is written (ADR-0035).
+  # quic has no header and no key. Writing either field fails the check (ADR-0036).
+  (and
+    (or (nil? typ) (= typ "") (not (nil? (find |(= typ $) sing-transport-types))))
+    (or (not= typ "grpc") (nil? mode) (= mode "") (= mode "gun"))
+    (or (not= typ "quic") (sing-quic-plain? node))))
 
 (defn engine-nodes [engine nodes]
-  (if (= engine "xray")
-    (filter xray-speaks? nodes)
-    nodes))
+  (filter (if (= engine "xray") xray-speaks? sing-speaks?) nodes))
 
 # An empty selector becomes direct. That is a leak when the full list had
 # members and only the omission emptied it (T-0067, ADR-0029).
@@ -1609,18 +2150,18 @@
     (indexed? (get rule "failover")) (failover-dropped? full kept (get rule "failover"))
     false))
 
-(defn refuse-xray-omission [model nodes spoken]
+(defn refuse-omission [engine model nodes spoken]
   (when (< (length spoken) (length nodes))
     (def full (label-context model nodes))
     (def kept (label-context model spoken))
     (each view (policy-views model)
       (def name (or (get view "name") "router"))
       (when (target-dropped? full kept (get view "defaultTarget"))
-        (die (string "janus: xray cannot speak the nodes for defaultTarget " name "; refusing direct")))
+        (die (string "janus: " engine " cannot speak the nodes for defaultTarget " name "; refusing direct")))
       (var i 0)
       (each rule (or (get view "rules") @[])
         (when (rule-dropped? full kept rule)
-          (die (string "janus: xray cannot speak the nodes for " name " rule " (string i) "; refusing direct")))
+          (die (string "janus: " engine " cannot speak the nodes for " name " rule " (string i) "; refusing direct")))
         (++ i)))))
 
 (defn main [&]
@@ -1662,7 +2203,7 @@
           dst (or (arg-value args "--output") "-")]
       (use-label-args args)
       (let [spoken (engine-nodes engine nodes)]
-        (when (= engine "xray") (refuse-xray-omission model nodes spoken))
+        (refuse-omission engine model nodes spoken)
         (let [rendered (if (= engine "xray") (render-xray model spoken) (render model spoken mode))
             raw (or (get model "engineSettings") @{})
             merged (if (empty? raw) rendered (merge-raw rendered raw))
