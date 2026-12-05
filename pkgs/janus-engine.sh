@@ -646,6 +646,7 @@ refresh_one() {
   fmt=$(jq -r --arg n "$name" '.[$n].format' "$meta")
   via=$(jq -r --arg n "$name" '.[$n].via' "$meta")
   filt=$(jq -r --arg n "$name" '.[$n].nameFilter // empty' "$meta")
+  excl=$(jq -r --arg n "$name" '.[$n].nameExclude // empty' "$meta")
   min=$(jq -r --arg n "$name" '.[$n].minimumNodes' "$meta")
   raw=$(mktemp)
   nodes=$(mktemp)
@@ -672,8 +673,13 @@ refresh_one() {
       ;;
   esac
   norm=(janet "$JANUS_SCRIPT" normalize --format "$fmt" --prefix "$name" --input "$raw" --output "$nodes")
+  # Both patterns run inside normalize, before minimumNodes counts the rows.
+  # An empty string is absent. Passing it would match every name (T-0073).
   if [ -n "$filt" ]; then
     norm+=(--filter-kind regex --filter-pattern "$filt")
+  fi
+  if [ -n "$excl" ]; then
+    norm+=(--exclude-kind regex --exclude-pattern "$excl")
   fi
   "${norm[@]}" || fail_sub "normalize of ${name} failed"
   count=$(jq 'length' "$nodes")

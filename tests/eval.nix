@@ -4584,6 +4584,8 @@ in {
           subscriptions.a = {
             urlSecret = "subscription/a";
             refresh = "0 4 * * *";
+            nameFilter = "JP|HK";
+            nameExclude = "到期|剩余流量|官网";
           };
           subscriptions.b = {
             urlSecret = "subscription/b";
@@ -4633,6 +4635,8 @@ in {
       } = no
       echo ${lib.escapeShellArg os.config.environment.etc."janus/subscriptions.json".text} \
         | jq -e 'has("a") and has("c") and has("d") and (has("b") | not)' >/dev/null
+      echo ${lib.escapeShellArg os.config.environment.etc."janus/subscriptions.json".text} \
+        | jq -e '.a.nameFilter == "JP|HK" and .a.nameExclude == "到期|剩余流量|官网" and .c.nameFilter == null and .c.nameExclude == null' >/dev/null
       echo ${lib.escapeShellArg os.config.environment.etc."janus/web.json".text} \
         | jq -e '.subscriptions == ["a","c","d"]' >/dev/null
       jq -e '.subscriptionNames == ["a","c","d"]' ${model} >/dev/null
@@ -4791,6 +4795,10 @@ in {
       script=${../janet}/janus.janet
       test "$(janet "$script" match regex 'japan|jp' 'Tokyo JP')" = yes
       test "$(janet "$script" match regex 'japan|jp' 'London')" = no
+      test "$(janet "$script" match regex ' ' Tokyo)" = no
+      test "$(janet "$script" match regex 'yo ' Tokyo)" = no
+      test "$(janet "$script" match regex '\bhk\b' 'HK Relay')" = yes
+      test "$(janet "$script" match regex '\bhk\b' HKRelay)" = no
       test "$(janet "$script" match glob 'Premium*' 'Premium-HK')" = yes
       test "$(janet "$script" match peg '(some "a")' aaa)" = yes
       test "$(janet "$script" label-check)" = ok
@@ -4802,6 +4810,29 @@ in {
       } > share.txt
       janet "$script" normalize --format share-links --prefix provider --input share.txt --output nodes.json
       jq -e '.[0].protocol == "vmess" and .[0].name == "provider/Tokyo JP 1"' nodes.json >/dev/null
+      vmess_ps() {
+        jq -n --arg ps "$1" --arg add "$2" '{v:"2",ps:$ps,add:$add,port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"tcp",tls:"tls",sni:"www.example.com"}'
+      }
+      {
+        printf 'vmess://'; vmess_ps "Tokyo JP 1" "203.0.113.10" | base64 -w0; printf '\n'
+        printf 'vmess://'; vmess_ps "London" "203.0.113.11" | base64 -w0; printf '\n'
+        printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.12" | base64 -w0; printf '\n'
+        printf 'vmess://'; vmess_ps "官网" "203.0.113.13" | base64 -w0; printf '\n'
+      } > names.txt
+      janet "$script" normalize --format share-links --input names.txt --output kept.json
+      jq -e 'length == 4' kept.json >/dev/null
+      janet "$script" normalize --format share-links --input names.txt --exclude-kind regex --exclude-pattern '到期|剩余流量|官网' --output excluded.json
+      jq -e '[.[].name] | sort == ["London","Tokyo JP 1"]' excluded.json >/dev/null
+      janet "$script" normalize --format share-links --input names.txt --filter-kind regex --filter-pattern 'JP|剩余' --exclude-kind regex --exclude-pattern '剩余流量' --output both.json
+      jq -e '[.[].name] == ["Tokyo JP 1"]' both.json >/dev/null
+      janet "$script" normalize --format share-links --input names.txt --exclude-kind regex --exclude-pattern tokyo --output folded.json
+      jq -e 'length == 3 and all(.[]; .name != "Tokyo JP 1")' folded.json >/dev/null
+      janet "$script" normalize --format share-links --prefix provider --input names.txt --exclude-kind regex --exclude-pattern 'provider/' --output rawname.json
+      jq -e 'length == 4 and .[0].name == "provider/Tokyo JP 1"' rawname.json >/dev/null
+      janet "$script" normalize --format share-links --input names.txt --exclude-kind regex --exclude-pattern "" --output empty-ex.json
+      jq -e 'length == 4' empty-ex.json >/dev/null
+      janet "$script" normalize --format share-links --input names.txt --exclude-kind regex --exclude-pattern ' ' --output space-ex.json
+      jq -e '[.[].name] | sort == ["London","剩余流量：1024GB","官网"]' space-ex.json >/dev/null
       printf '%s\n' '- {name: Premium-HK, type: vmess, server: 203.0.113.11, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, alterId: 0, cipher: auto}' > clash.txt
       janet "$script" normalize --format clash --prefix clash --input clash.txt --output clash.json
       jq -e '.[0].protocol == "vmess" and .[0].server == "203.0.113.11"' clash.json >/dev/null
@@ -8680,6 +8711,51 @@ EOF
       exit 1
     fi
     jq -e 'any(.outbounds[]; .server == "203.0.113.12")' "$cfg" >/dev/null
+    vmess_ps() {
+      jq -n --arg ps "$1" --arg add "$2" '{v:"2",ps:$ps,add:$add,port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"tcp",tls:"tls",sni:"www.example.com"}'
+    }
+    {
+      printf 'vmess://'; vmess_ps "Tokyo JP 1" "203.0.113.12" | base64 -w0; printf '\n'
+      printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.20" | base64 -w0; printf '\n'
+      printf 'vmess://'; vmess_ps "官网" "203.0.113.21" | base64 -w0; printf '\n'
+    } > "$pub/share.txt"
+    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":"到期|剩余流量|官网"}}' > "$pub/etc/janus/subscriptions.json"
+    PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" refresh a
+    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"JP|剩余","nameExclude":"剩余流量"}}' > "$pub/etc/janus/subscriptions.json"
+    PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" refresh a
+    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"Tokyo","nameExclude":"Tokyo"}}' > "$pub/etc/janus/subscriptions.json"
+    if PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" refresh a
+    then
+      echo "a refresh below minimumNodes was kept" >&2
+      exit 1
+    fi
+    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+    grep -q 'returned 0 nodes, minimum is 1' "$sub/a.error"
+    {
+      printf 'vmess://'; vmess_ps "Tokyo" "203.0.113.30" | base64 -w0; printf '\n'
+      printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.31" | base64 -w0; printf '\n'
+    } > "$pub/share.txt"
+    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":""}}' > "$pub/etc/janus/subscriptions.json"
+    PATH="$pub/bin:$PATH" \
+      JANUS_SCRIPT=${../janet}/janus.janet \
+      JANUS_ENGINE=sing-box \
+      JANUS_SYNC="$pub/bin/sync" \
+      bash "$pub/engine.sh" refresh a
+    jq -e '[.[].name] | sort == ["a/Tokyo","a/剩余流量：1024GB"]' "$sub/a.json" >/dev/null
     echo ok > "$result"
   '';
   eval-engine-reentry = pkgs.runCommand "eval-engine-reentry" {} ''

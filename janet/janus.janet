@@ -626,18 +626,26 @@
   (unless peg (die (string "bad " kind " pattern: " pattern)))
   {:peg peg :fold case-insensitive :kind kind})
 
+# Byte 1 is not a word character and not a space. A space pad lets a
+# literal space match every name (T-0074). \b still sees a boundary.
+(def regex-pad (string/from-bytes 1))
+
 (defn matcher-hit? [compiled text]
   (def sample (if (get compiled :fold) (lower-text text) text))
   (def padded
     (if (= (get compiled :kind) "regex")
-      (string " " sample " ")
+      (string regex-pad sample regex-pad)
       sample))
   (not (nil? (peg/match (get compiled :peg) padded))))
 
-(defn name-ok? [node filter]
-  (if (nil? filter)
-    true
-    (matcher-hit? filter (or (get node "name") (get node :name)))))
+(defn pattern-set? [pattern]
+  (and (string? pattern) (not= pattern "")))
+
+(defn name-ok? [node filter exclude]
+  (def name (or (get node "name") (get node :name)))
+  (and
+    (if (nil? filter) true (matcher-hit? filter name))
+    (if (nil? exclude) true (not (matcher-hit? exclude name)))))
 
 (defn at [t k]
   (when t
@@ -1635,8 +1643,14 @@
           prefix (or (arg-value args "--prefix") "")
           filter-kind (arg-value args "--filter-kind")
           filter-pattern (arg-value args "--filter-pattern")
-          filt (when filter-kind (compile-matcher filter-kind filter-pattern true))
-          nodes (filter |(name-ok? $ filt) (normalize (read-all src) format))]
+          exclude-kind (arg-value args "--exclude-kind")
+          exclude-pattern (arg-value args "--exclude-pattern")
+          # An empty pattern is a zero-width match and hits every name (T-0073).
+          filt (when (and filter-kind (pattern-set? filter-pattern))
+                 (compile-matcher filter-kind filter-pattern true))
+          excl (when (and exclude-kind (pattern-set? exclude-pattern))
+                 (compile-matcher exclude-kind exclude-pattern true))
+          nodes (filter |(name-ok? $ filt excl) (normalize (read-all src) format))]
       (when (not= prefix "")
         (each node nodes (put node :name (string prefix "/" (get node :name)))))
       (write-out dst (json-encode nodes)))

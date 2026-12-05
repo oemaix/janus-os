@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-04 |
+| Last updated | 2026-12-05 |
 
 ## 1. Scope
 
@@ -92,7 +92,8 @@ janus.proxy.subscriptions.<name> = {
   snapshot     = { hash = null; }                  # pin build-time snapshot (reproducible builds)
   minimumNodes = 1;                                # refuse a refresh that yields fewer
   allowMissingAtBuild = false;                     # true: build when the fetch fails (*09* §5)
-  nameFilter   = null;                             # optional matcher to drop junk entries (e.g. "剩余流量")
+  nameFilter   = null;                             # null, or a regex; a name that does not match is left out
+  nameExclude  = null;                             # null, or a regex; a matching name is left out (e.g. "剩余流量")
 };
 ```
 
@@ -130,12 +131,22 @@ are `*`. The day-of-week may be `*` or a comma-separated list such as
 `2,4,6` or `1,5`. `0` and `7` are Sunday, and `1` is Monday. `0 4 * * 2,4,6`
 is 04:00 on Tuesday, Thursday, and Saturday.
 
+`nameFilter` and `nameExclude` are each null or one regex. A node is kept
+only when both hold: `nameFilter` is null or the name matches it, and
+`nameExclude` is null or the name does not match it. The matcher searches
+for a substring and folds ASCII letters. `到期|剩余流量|官网` is one exclude
+pattern. Null or an empty string leaves that check off. When both are
+off, every normalized name is kept. The build-time snapshot
+and the runtime refresh apply both before `minimumNodes`. The name is the
+provider's node name, before `<subscription>/` is prepended.
+
 ### 3.3 Refresh semantics
 
 1. Timer fires per subscription schedule (systemd `OnCalendar` derived from
    interval or cron expression).
 2. Fetch through `via` path; timeout 60 s; retries with backoff.
-3. Normalize → validate (schema, `minimumNodes`, name filter).
+3. Normalize (schema, name filter, name exclude), then refuse a result below
+   `minimumNodes`.
 4. Atomic replace of `/var/lib/janus/subscriptions/<name>.json`.
 5. Runtime renderer (Janet, using the same group/rule definitions exported
    from Nix as JSON) regenerates the engine config into

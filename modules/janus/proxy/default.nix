@@ -166,7 +166,12 @@ in {
           nameFilter = mkOption {
             type = types.nullOr types.str;
             default = null;
-            description = "Regex that drops junk node names. A name that does not match is kept out of the snapshot.";
+            description = "Regex. A name that does not match is kept out of the snapshot and the refresh. Null or an empty string leaves the check off.";
+          };
+          nameExclude = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "Regex. A name that matches is kept out of the snapshot and the refresh. Null or an empty string leaves the check off.";
           };
         };
       });

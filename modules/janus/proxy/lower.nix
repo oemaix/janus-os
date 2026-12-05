@@ -224,6 +224,12 @@
 
   manualNodes = pkgs.writeText "janus-nodes-manual.json" (builtins.toJSON (map (name: nodeOf name cfg.nodes.${name}) (lib.attrNames cfg.nodes)));
 
+  # An empty pattern is absent. Passing "" to exclude matches every name (T-0073).
+  namePatternArg = kind: pattern:
+    lib.optionalString (pattern != null && pattern != "") ''
+      args+=(--${kind}-kind regex --${kind}-pattern ${lib.escapeShellArg pattern})
+    '';
+
   snapshotRaw = name: sub:
     if sub.urlSecret != null || sub.url == null
     then pkgs.writeText "janus-sub-${name}-empty" ""
@@ -251,9 +257,8 @@
           --input ${snapshotRaw name sub}
           --output "$out"
         )
-        ${lib.optionalString (sub.nameFilter != null) ''
-          args+=(--filter-kind regex --filter-pattern ${lib.escapeShellArg sub.nameFilter})
-        ''}
+        ${namePatternArg "filter" sub.nameFilter}
+        ${namePatternArg "exclude" sub.nameExclude}
         janet ${janetScript} "''${args[@]}"
       '';
 
@@ -507,6 +512,7 @@
       headers = sub.headers;
       minimumNodes = sub.minimumNodes;
       nameFilter = sub.nameFilter;
+      nameExclude = sub.nameExclude;
       urlSecret = sub.urlSecret;
     })
     enabledSubscriptions;
