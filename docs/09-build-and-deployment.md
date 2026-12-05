@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-16 |
+| Last updated | 2026-12-05 |
 
 ## 1. Principles
 
@@ -83,6 +83,14 @@ the flake find the module.
 board profile. Splitting one router's `configuration.nix` into further
 files is supported (FR-CFG-006, FR-CFG-011). Those files stay under that
 host's directory, or under `common/` when every host imports them.
+
+`lib.mkSetTop` is the later constructor for a set-top (D-0079). It is
+not in the flake. It does not import the router service set, and it
+rejects a router board id. `mkRouter` rejects `bestv-r3300-l` and
+`jiesai-s65`. The image rules are the same: the workstation builds it,
+the board only runs it, and the root and the store are read-only. The
+boot medium on those two boards is 8 GiB eMMC, so the slot layout has
+to fit that part.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is

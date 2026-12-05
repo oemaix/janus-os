@@ -50,6 +50,8 @@ requirements it drives (see *03 — Requirements*).
   VLAN tags; IPTV WAN is marked `role = "iptv"` and bound to a LAN or a set of
   LAN ports; IGMP proxy enabled between them; default route stays on PPPoE.
   The VLAN model is general; IPTV is one use of it, not a separate feature.
+  The set-top's own upstreams are UC-27. They use the same WAN roles.
+  This use case stays the router, including IGMP proxy toward a LAN.
 * **Drives:** FR-NET-005, FR-NET-020
 
 ### UC-03 Multiple LANs with different trust levels
@@ -331,3 +333,42 @@ requirements it drives (see *03 — Requirements*).
 * **Precondition:** Le Potato, Ethernet in the hotel, no cable in the café. RTL8192EU (`0bda:818b`) in USB port `1-1.2` is the access point. RTL8188CUS (`0bda:8176`) in `1-1.3` is the station. The café is WPA2-PSK and routes when the handshake finishes.
 * **Flow:** The LAN access point stays up in both places, so the laptop keeps the Janus SSID. `wans.cable` is Ethernet `dhcp` with `role = "default"`. `wans.cafe` is `mode = "wifi"` with `role = "backup"`, the café SSID in the configuration, and the passphrase in `secrets/wifi/<host>/cafeteria.yaml`. In the café the cable has no lease and the station becomes the default route. In the hotel the cable has a lease and keeps it (D-0036). The access point keeps its own channel. Unset, that is 6. It does not move when the café changes channel. An open network, a password typed in at the desk, or a captive portal waits until after 1.0.
 * **Drives:** FR-NET-018, FR-NET-007, D-0063
+
+### UC-27 Play on a set-top beside the television
+
+* **Actor:** Mei
+* **Release:** after 1.0 (D-0079)
+* **Precondition:** A Janus router already carries the household. The
+  player is a Bestv R3300-L or a Jiesai S65 on that LAN, or on a port
+  that also presents a carrier VLAN. The image is built with `lib.mkSetTop`.
+  The player is on. The display is HDMI.
+* **Flow:**
+  1. Mei writes `janus.network.wans.home` as untagged DHCP on `eth0`
+     with `role = "default"`. The box takes a lease, installs that
+     default route, and Kodi plays on the KMS device. Registration
+     stays `none`. On the Shanghai Unicom line measured 2026-12-05
+     this public path played with that lease alone.
+  2. Where the carrier also offers a private subscriber network, Mei
+     adds `janus.network.vlans.iptv` and `janus.network.wans.carrier`
+     with `role = "iptv"`: the VLAN id the box transmits, DHCP on that
+     tag, and any option 60, option 12, option 61, or client-sent
+     option 125 she copied from her own line. That WAN installs no
+     default route. She sets the multicast VLAN and the IGMP version
+     on `janus.setTop.multicast`. The box does not read option 125 on
+     the `home` offer, and it does not create `carrier` because that
+     offer arrived. On that measured line the box transmits VLAN 85,
+     the ONT rewrites 85 to WAN 44, and the multicast tag is 40.
+     Those numbers are that line. They are not defaults.
+  3. Subscriber authentication is `registration.protocol = "eds"`: the
+     URL, the service account, and the service password from the
+     carrier screen (D-0080). The HTTP exchange is not written yet, so
+     that setting waits. The channel list is not a configuration
+     field. It comes back in that same exchange. `none` still plays
+     one address she already knows. The box does not start the
+     carrier management agent, the heartbeat, or the viewing log.
+     Live multicast does not wait. The box
+     does not serve DHCP, does not NAT, and does not proxy multicast
+     to other hosts. That proxy remains UC-02. A household access
+     point with an untagged LAN, a guest VLAN, and an IoT VLAN is
+     UC-03 on the router. It does not use this host.
+* **Drives:** FR-STB-001..007, D-0079, D-0080, D-0081

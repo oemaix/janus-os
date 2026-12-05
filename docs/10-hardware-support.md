@@ -280,6 +280,35 @@ The overlay drops that group from the GPIO controller before the LED
 claims the pin (T-0060). The Pi 3 and Pi 4 define `alt0` and do not
 select it. The trigger is built in only when the switch is on.
 
+### 3.9 Planned set-top boards
+
+These two boards are after 1.0 (D-0079, UC-27, FR-STB-007). They are
+not Tier 1, Tier 2, or Tier 3, so 1.0 does not include them (D-0046).
+There is no profile in the tree. Both units are in the lab and can be
+tested when the image exists. The Janus image has not been booted on
+either (*24*). `le-potato` stays the Libre Computer AML-S905X-CC.
+
+| Board | SoC | What this request names | Attachment |
+|-------|-----|-------------------------|------------|
+| Bestv R3300-L (`bestv-r3300-l`) | Amlogic S905L | 2 GiB, two 1 GiB chips; 8 GiB eMMC; HDMI; infrared receiver; RTL8189FTV SDIO | One 100 MbE port. The radio stays undeclared. |
+| Jiesai S65 (`jiesai-s65`) | Amlogic S905L-B | 2 GiB, two 1 GiB chips; 8 GiB eMMC; HDMI; infrared receiver; no radio on this unit | The same Ethernet client. The image must not depend on Wi-Fi. |
+
+The printed model is not one bill of materials. Public teardowns of the
+same names often say 1 GiB. The rows are the two units this request is
+about. The profile does not pick a RAM size or a CMA size from either
+figure. A Meson GXL device tree that boots the board elsewhere is
+evidence of the family. It is not a boot recipe. This revision does not
+choose a bootloader, a device tree file, or a flash procedure.
+
+The S905L has no VP9 decode block. A later profile must not treat a VP9
+capability from `meson-vdec` as this chip. Redistributable firmware a
+mainline driver requests is allowed, including the meson vdec blobs
+(D-0010, FR-HW-006). The RTL8189FTV needs the out-of-tree `rtl8189fs`
+module. That driver is not added. CVBS is not part of the set-top.
+The infrared receiver is how the box is operated, so `compact` fails on
+these boards and `matched` keeps that receiver together with Meson
+DRM/KMS and HDMI audio (D-0079). Current router images do not change.
+
 ## 4. Peripherals
 
 ### 4.1 Classes

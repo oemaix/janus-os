@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-22 |
+| Last updated | 2026-12-05 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -295,3 +295,12 @@ keepers are also forced `y` in the set.
 absent line, because a child is not asked once its parent is `n`.
 The `compact` checks still expect `DRM_ROCKCHIP` and `DRM_MESON` on.
 A new file is invisible to the flake until `git add` (T-0008).
+
+## 8. Set-top, later
+
+The cuts in this file stay as they are. A set-top board is not in the
+tree. When `lib.mkSetTop` exists, that board fails on `compact`, and
+its `matched` profile keeps Meson DRM/KMS, HDMI audio including EDID,
+and the infrared receiver the board declares (D-0079, FR-STB-005).
+Router `matched` profiles keep `DRM` off except on `x86_64-test`.
+D-0051 and D-0052 stay the router cut until that profile is built.

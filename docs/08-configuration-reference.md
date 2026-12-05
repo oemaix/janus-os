@@ -225,6 +225,49 @@ role (FR-SVC-002, FR-SVC-003, D-0060). The vendor choice stays under
 
 `janus.board.configTxt` and `janus.board.bootScript` are internal. Board profiles write them. `janus.network.internal.multipleDefaults`, `janus.network.lans.<name>.internal.intercept`, and `janus.dns.domestic.probe` are internal too. `domestic.probe` follows `janus.system.region`. An operator configuration does not set these.
 
+## 1i. `janus.setTop`
+
+Not in the module tree. After 1.0, and only on an image built with
+`lib.mkSetTop` (D-0079, UC-27, FR-STB-001). A router image does not have
+these options. Addressing is `janus.network.wans` (§4.3). `role =
+"default"` holds the default route. `role = "iptv"` is the optional
+second upstream. This section holds the player and the join. It does
+not name a second attachment object. `player.enable` defaults to false.
+False adds no package, and the display is not read. Multicast is off
+unless set. `registration.protocol` defaults to `none`. `eds` is the
+authentication URL, the service account, and the service password
+(D-0080). The carrier management server is not an option.
+
+| Option | Type | Default | Contract |
+|---|---|---|---|
+| `player.enable` | bool | `false` | Kodi on the KMS device. No X11 session and no desktop. False adds no package. |
+| `player.program` | `kodi` | `kodi` | Read only when `player.enable` is true. Any other value fails evaluation. |
+| `display.output` | `hdmi` | `hdmi` | Read only when the player is on. CVBS is not a value. CEC is not a switch. HDMI playback does not use `janus.audio`. |
+| `multicast.enable` | bool | `false` | False does not join. True requires `version` and `upstream`. |
+| `multicast.version` | null or `v2` \| `v3` | unset | Required when `enable` is true. Not detected. |
+| `multicast.upstream` | null or str | unset | A WAN name. Required when `enable` is true. `role = "iptv"` when that WAN exists, otherwise the `default` WAN. |
+| `multicast.vlan` | null or str | `null` | A `janus.network.vlans` name for the stream tag. `null` uses that WAN's tag. The VLAN is not another WAN. |
+| `registration.protocol` | `none` \| `eds` | `none` | `none` sends nothing. `eds` is subscriber authentication (D-0080). |
+| `registration.url` | null or str | unset | Required for `eds`. The authentication URL the operator copied. No default. |
+| `registration.account` | null or str | unset | Required for `eds`. The service account. |
+| `registration.passwordSecret` | null or str | unset | Required for `eds`. sops name of the service password. |
+| `registration.wan` | null or str | unset | WAN whose address `eds` uses. Required for `eds`. The `iptv` WAN when that WAN exists, otherwise `default`. |
+
+`eds` fails evaluation in this revision because the HTTP request is not
+specified. The set-top does not invent one. It also does not contact a
+carrier management server. There is no channel-list option. The rows
+arrive in the `eds` exchange (D-0081).
+
+A set-top has one `default` WAN and at most one `iptv` WAN. At most one
+of them is untagged. Their VLAN ids differ. A lease must not fill the
+other WAN, a VLAN id, a DHCP option, a route, or a register field.
+
+`kernelProfile` `compact` fails on a set-top board. `matched` on that
+board keeps Meson DRM/KMS, HDMI audio including EDID, and the infrared
+receiver the board declares. The board ids are not in
+`janus.hardware.board` until the module exists. The two units are in
+the lab (*24*). The image has not been booted on them.
+
 ## 2. `janus.hardware`
 
 | Option | Type | Default | Description |
@@ -298,7 +341,10 @@ not selected. That outage is not a failed health probe and does not
 keep metric 50 (*06* §4).
 Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
-(role == "backup" || >1 default WANs)`.
+(role == "backup" || >1 default WANs)`. A set-top uses the same WAN
+(*06* §13). It has one `default` and at most one `iptv`. `dhcp.vendorClass`
+and `dhcp.vendorClassHex` are exclusive. `dhcp.vendorSpecificHex` is
+option 125 the client sends. An offer's option 125 is not applied.
 
 ### 4.4 `lans.<name>`
 
@@ -317,7 +363,9 @@ inherit `janus.proxy` when unset (*07* §5, D-0042). `dns` inherits
 See *06* §10–11. An access point and a `mode = "wifi"` WAN are the two
 roles. One peripheral takes one of them. `wifiCountry` is one ISO alpha-2
 code for every access point. Unset, `cn` is `CN`, `ru` is `RU`, and `ir`
-is `IR` (D-0054).
+is `IR` (D-0054). An untagged household LAN, a tagged guest LAN, and a
+tagged IoT LAN are §4.2 and §4.4 with the access point in one of those
+LANs (UC-03). That shape is the router. A set-top upstream is §4.3.
 
 ## 5. `janus.firewall`
 
@@ -564,6 +612,7 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive 2. Synthesis fails on the Zero 2 W and the VisionFive 2. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
+* `janus.setTop` is not evaluated yet (D-0079, §1i, §4.3). When `lib.mkSetTop` exists, a set-top needs one `default` WAN and allows one `iptv` WAN. A second `default`, a second `iptv`, `backup`, `custom`, `pppoe`, `wwan`, and `wifi` fail. Two untagged WANs fail. Equal VLAN ids fail. A default route on the `iptv` WAN fails. `multicast.upstream` must name one of those WANs. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0080). `compact` fails on a set-top board. `mkRouter` fails on `bestv-r3300-l` and `jiesai-s65`.
 
 ## 13. `janus.debug`
 
