@@ -32,6 +32,7 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0024](0024-release-trains.md) | Release trains are branches; versions are tags | Accepted; refines 0018 |
 | [0025](0025-tun-gvisor-stack.md) | tun runs the gvisor stack | Accepted; refines 0011 |
 | [0026](0026-explicit-groups.md) | Explicit groups omit the implicit Auto and subscription groups | Accepted; refines 0006 |
-| [0027](0027-node-labels.md) | The operator configures labels; the engine still receives a group | Accepted; future work; refines 0006 when it lands; value kinds and failover refined by 0028 |
-| [0028](0028-label-types-and-selectors.md) | Label types, selectors, and region codes | Accepted; future work; refines 0027; protocol label values refined by 0029 |
+| [0027](0027-node-labels.md) | The operator configures labels; the engine still receives a group | Accepted; future work; refines 0006 when it lands; value kinds and failover refined by 0028; the latency probe is refined by 0030 |
+| [0028](0028-label-types-and-selectors.md) | Label types, selectors, and region codes | Accepted; future work; refines 0027; protocol label values refined by 0029; the latency probe is refined by 0030 |
 | [0029](0029-subscription-protocols-the-engine-cannot-speak.md) | Subscription protocols the engine cannot speak | Accepted; refines 0006 and 0028 |
+| [0030](0030-latency-is-an-https-probe.md) | Latency is an HTTPS probe through the node | Accepted; refines 0028 |

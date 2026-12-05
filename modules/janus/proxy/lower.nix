@@ -869,8 +869,10 @@ in {
         janus-label-probe = {
           wantedBy = ["timers.target"];
           timerConfig = {
+            # From the end of the run. OnUnitActiveSec plus a stamp written
+            # at the end skips the next tick (T-0080).
             OnBootSec = "2min";
-            OnUnitActiveSec = labelProbe.interval;
+            OnUnitInactiveSec = labelProbe.interval;
           };
         };
       };

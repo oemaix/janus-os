@@ -71,7 +71,7 @@
   (unless (get defs "protocol")
     (put defs "protocol" @{"type" "enum" "values" label-protocols "rules" @[]}))
   (unless (get defs "latency")
-    (put defs "latency" @{"type" "number" "timeout" "3s" "interval" "5m" "rules" @[]}))
+    (put defs "latency" @{"type" "number" "timeout" "3s" "interval" "25m" "rules" @[]}))
   defs)
 
 (defn official-set [model]
@@ -933,7 +933,9 @@
     (++ i))
   (and open (proc-running? proc)))
 
-(defn http-status [engine node url timeout-ms port]
+(def latency-url "https://www.gstatic.com/generate_204")
+
+(defn http-exchange [engine node url timeout-ms port]
   (def dir (ensure-probe-dir))
   (def path (string dir "/" port ".json"))
   (def user (hex-token 9))
@@ -949,9 +951,32 @@
       (defer (stop-proc proc)
         (when (wait-port port proc)
           (def sec (string (max 1 (div (+ timeout-ms 999) 1000))))
-          (def res (command-out ["curl" "-sS" "-o" "/dev/null" "-w" "%{http_code}" "--max-time" sec
+          (def res (command-out ["curl" "-sS" "-o" "/dev/null" "-w" "%{http_code} %{time_total}" "--max-time" sec
                                  "-x" (string "socks5h://" user ":" pass "@127.0.0.1:" port) url]))
-          (scan-number (string/trim (string (or (res :out) "")))))))))
+          (def parts (string/split " " (string/trim (string (or (res :out) "")))))
+          (def status (scan-number (or (get parts 0) "")))
+          (def seconds (scan-number (or (get parts 1) "")))
+          (when (number? status)
+            @{:status status
+              :ms (when (number? seconds) (math/floor (* seconds 1000)))}))))))
+
+(defn http-status [engine node url timeout-ms port]
+  (def ex (http-exchange engine node url timeout-ms port))
+  (when ex (ex :status)))
+
+# 2xx stores the HTTPS time. 204 counts. Anything else stores the timeout
+# over the previous sample (T-0078). The TCP handshake is not this number.
+(defn latency-result [status ms timeout-ms]
+  (if (and (number? status)
+           (>= status 200)
+           (<= status 299)
+           (number? ms)
+           (>= ms 0))
+    (math/floor ms)
+    timeout-ms))
+
+(defn record-latency [table name status ms timeout-ms]
+  (put table name (latency-result status ms timeout-ms)))
 
 (defn constrained-keys [value into]
   (cond
@@ -1000,6 +1025,28 @@
   (or (not (number? prev))
       (>= (* (- now-s prev) 1000) interval-ms)))
 
+(defn stored-number? [table name]
+  (number? (get table name)))
+
+(defn stored-entry? [table name]
+  (not (nil? (get table name))))
+
+# force or a due stamp probes every node. A node with no entry is still
+# probed, and that run does not move the stamp (T-0081).
+(defn full-probe? [force due]
+  (or force due))
+
+(defn probe-node? [full stored name present?]
+  (or full (not (present? stored name))))
+
+# A status stores true or false. No status stores false only when the
+# node had no entry, and leaves a mark that is already set (T-0081).
+(defn record-http [row name status]
+  (cond
+    (number? status) (put row name (and (>= status 200) (<= status 299)))
+    (nil? (get row name)) (put row name false))
+  row)
+
 (defn sibling-path [path name]
   (var slash -1)
   (var i 0)
@@ -1042,7 +1089,7 @@
       (try (os/rm tmp) ([_] nil))
       (error err))))
 
-(defn run-probes [model nodes engine latency-path probes-path]
+(defn run-probes [model nodes engine latency-path probes-path &opt force]
   (def defs (label-defs model))
   (def want (model-constrained model))
   (def names (node-name-set nodes))
@@ -1052,17 +1099,28 @@
   (def now (os/time))
   (def prev-lat (or (read-json-file latency-path) @{}))
   (def latency (keep-current prev-lat names))
-  (when (and (get want "latency")
-             (stamp-due? (get stamps "latency") now (duration-ms (get (get defs "latency") "interval") 300000)))
+  (var port (random-port))
+  (when (get want "latency")
+    (def full (full-probe? force (stamp-due? (get stamps "latency") now (duration-ms (get (get defs "latency") "interval") 1500000))))
     (def timeout (duration-ms (get (get defs "latency") "timeout") 3000))
     (each node nodes
       (def name (tag-of node))
-      (def sample (tcp-sample (or (at node :server) "") (or (at node :port) 0) timeout))
-      (when (number? sample) (put latency name sample)))
-    (put stamps "latency" now))
+      (when (probe-node? full latency name stored-number?)
+        # A server that does not accept TCP is already unusable. The stored
+        # number is still the HTTPS sample, or the timeout (T-0078).
+        (def tcp (tcp-sample (or (at node :server) "") (or (at node :port) 0) timeout))
+        (if (nil? tcp)
+          (record-latency latency name nil nil timeout)
+          (let [ex (http-exchange engine node latency-url timeout port)]
+            (if ex
+              (record-latency latency name (ex :status) (ex :ms) timeout)
+              (record-latency latency name nil nil timeout))))
+        (set port (+ 20000 (mod (+ (- port 20000) 1) 20000)))))
+    # The timer measures from the end of the run (T-0080). A gap fill
+    # does not move this stamp (T-0081).
+    (when full (put stamps "latency" now)))
   (def prev-http (or (read-json-file probes-path) @{}))
   (def probes @{})
-  (var port (random-port))
   (eachk key defs
     (def name (string key))
     (def spec (get defs key))
@@ -1071,15 +1129,15 @@
       (def match (get (get rules 0) "match"))
       (def row (keep-current (get prev-http name) names))
       (def interval (duration-ms (get match "interval") 3600000))
-      (when (stamp-due? (get http-stamps name) now interval)
-        (def url (get match "url"))
-        (def timeout (duration-ms (get match "timeout") 5000))
-        (each node nodes
-          (def status (http-status engine node url timeout port))
-          (set port (+ 20000 (mod (+ (- port 20000) 1) 20000)))
-          (when (number? status)
-            (put row (tag-of node) (and (>= status 200) (<= status 299)))))
-        (put http-stamps name now))
+      (def full (full-probe? force (stamp-due? (get http-stamps name) now interval)))
+      (def url (get match "url"))
+      (def timeout (duration-ms (get match "timeout") 5000))
+      (each node nodes
+        (def node-name (tag-of node))
+        (when (probe-node? full row node-name stored-entry?)
+          (record-http row node-name (http-status engine node url timeout port))
+          (set port (+ 20000 (mod (+ (- port 20000) 1) 20000)))))
+      (when full (put http-stamps name now))
       (put probes name row)))
   (put stamps "http" http-stamps)
   (spit-atomic latency-path (json-encode latency))
@@ -1125,11 +1183,42 @@
   (label-expect (= (get argv 6) "127.0.0.1;id") "tcp host is one argument")
   (label-expect (nil? (tcp-argv "h" 0 1000)) "port 0 is rejected")
   (label-expect (nil? (tcp-argv "h" 70000 1000)) "port above 65535 is rejected")
+  (label-expect (= (get (get (label-defs @{}) "latency") "interval") "25m") "unset latency interval is 25m")
+  (label-expect (= (latency-result 204 180 3000) 180) "204 stores the sample")
+  (label-expect (= (latency-result 200 12 3000) 12) "200 stores the sample")
+  (label-expect (= (latency-result 299 1 3000) 1) "299 stores the sample")
+  (label-expect (= (latency-result 503 10 3000) 3000) "503 stores the timeout")
+  (label-expect (= (latency-result 302 10 3000) 3000) "a redirect stores the timeout")
+  (label-expect (= (latency-result 0 10 3000) 3000) "status 0 stores the timeout")
+  (label-expect (= (latency-result nil 10 3000) 3000) "a missing status stores the timeout")
+  (label-expect (= (latency-result 204 nil 3000) 3000) "a missing time stores the timeout")
+  (def row @{"n" 292})
+  (record-latency row "n" nil nil 3000)
+  (label-expect (= (get row "n") 3000) "a failed probe replaces the sample")
+  (record-latency row "n" 204 180 3000)
+  (label-expect (= (get row "n") 180) "a 204 replaces the timeout")
   (def kept (keep-current @{"stay" 40 "gone" 5} @{"stay" true}))
   (label-expect (and (= (get kept "stay") 40) (nil? (get kept "gone"))) "departed latency is dropped")
   (label-expect (stamp-due? nil 1000 5000) "missing stamp is due")
   (label-expect (not (stamp-due? 1000 1000 5000)) "fresh stamp waits")
   (label-expect (stamp-due? 990 1000 5000) "old stamp is due")
+  (label-expect (full-probe? true false) "force is a full run")
+  (label-expect (not (full-probe? false false)) "a fresh stamp is not a full run")
+  (label-expect (full-probe? false true) "a due stamp is a full run")
+  (label-expect (probe-node? true @{"a" 3000} "a" stored-number?) "a full run probes a stored timeout")
+  (label-expect (not (probe-node? false @{"a" 3000} "a" stored-number?)) "a stored timeout waits")
+  (label-expect (probe-node? false @{"a" 3000} "b" stored-number?) "a node with no latency entry is probed")
+  (label-expect (not (probe-node? false @{"a" false} "a" stored-entry?)) "a stored http mark waits")
+  (label-expect (probe-node? false @{"a" false} "b" stored-entry?) "an http label with no entry is probed")
+  (def http-row @{"keep" true})
+  (record-http http-row "keep" nil)
+  (label-expect (= (get http-row "keep") true) "no status leaves a set mark")
+  (record-http http-row "new" nil)
+  (label-expect (= (get http-row "new") false) "no status stores a cleared mark")
+  (record-http http-row "new" 204)
+  (label-expect (= (get http-row "new") true) "204 stores the http mark")
+  (record-http http-row "new" 503)
+  (label-expect (= (get http-row "new") false) "503 clears the http mark")
   (label-expect (match-constraint? "bool" "flag" false @{"not" true} @{}) "present false matches not true")
   (label-expect (not (match-constraint? "bool" "flag" true @{"not" true} @{})) "present true fails not true")
   (label-expect (not (match-constraint? "bool" "flag" nil @{"not" true} @{})) "absent bool fails a key not")

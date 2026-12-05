@@ -1685,7 +1685,7 @@
           engine (or (arg-value args "--engine") "sing-box")
           latency (or (arg-value args "--latency") "/var/lib/janus/engine/latency.json")
           probes (or (arg-value args "--probes") "/var/lib/janus/engine/probes.json")]
-      (run-probes model (engine-nodes engine nodes) engine latency probes)
+      (run-probes model (engine-nodes engine nodes) engine latency probes (not (nil? (index-of "--force" args))))
       (print "ok"))
     "label-check"
     (label-self-check)

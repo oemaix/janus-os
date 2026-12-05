@@ -496,8 +496,12 @@ router should keep.
 `janus status`, `janus proxy nodes`, `janus proxy probe`,
 `janus proxy refresh [<subscription>]`, `janus dns query <name>`,
 `janus dns flush`. `janus proxy nodes` lists each node's labels and marks
-the node the engine picked. `janus proxy probe` samples latency, and an
-HTTP label when one is configured, then renders again.
+the node the engine picked. `janus proxy probe` samples latency now, and
+an HTTP label when one is configured, then renders again. It does not
+wait for the interval. `janus proxy refresh` samples a node that has no
+latency entry, and an HTTP label that has no entry, before the render.
+That sample does not wait for the interval and does not move the stamp.
+The maintenance page uses `janus proxy probe`.
 
 ## 10. Example templates shipped in the example configuration
 
@@ -635,13 +639,23 @@ comes from the normalized subscription node, or from
 `nodes.<name>.protocol` on a manual node. `anytls` is not a manual
 protocol. `labels.protocol` fails evaluation. `protocol` has no rules.
 
-`latency` is `number` and is always present. The probe is a TCP connect
-to the node's server and port. A successful sample stores the handshake
-time in milliseconds, as a number. The default timeout is `3s`. The
-default interval is `5m`. Before the first successful sample the stored
-number is the timeout in milliseconds, so the key exists. A failed probe
-keeps the previous number. A node that left the subscription drops its
-sample.
+`latency` is `number` and is always present. The sample is an HTTPS
+request through the node to `https://www.gstatic.com/generate_204`.
+The stored number is that request's elapsed time in milliseconds, and
+only when the status is 2xx. 204 counts. A status outside 2xx, a
+connect or TLS failure, and a timeout do not store the elapsed time.
+The stored number becomes the timeout in milliseconds and replaces the
+previous entry (ADR-0030, T-0078). A TCP connect to the node's server
+and port runs first. It skips a server that does not accept TCP. It is not the
+stored number. The default timeout is `3s`. The default interval is
+`25m`. `janus.proxy.labels.latency.interval` replaces it. The timer
+starts the next full probe that long after the previous full probe
+finishes (T-0080). A full run writes the stamp when it finishes. A
+shorter timer, from an HTTP label, does not repeat this probe until
+the stamp is that old. `janus proxy probe` samples every node at once
+and does not wait for that interval. Before the
+first probe the stored number is the timeout, so the
+key exists. A node that left the subscription drops its sample.
 Samples live at `/var/lib/janus/engine/latency.json` on the state
 partition. A missing file, and a file that does not parse, are the same:
 the render continues, and each node uses the timeout until a probe
@@ -661,7 +675,7 @@ when some selector constrains `latency`, including the default target.
 ```
 janus.proxy.labels.latency = {
   timeout = "3s";
-  interval = "5m";
+  interval = "25m";
 };
 ```
 
@@ -692,8 +706,9 @@ For one key on one node, the first source that sets a value wins:
 2. The first matching labeling rule, in list order. Later rules do not
    replace it.
 3. Otherwise the key is absent. `vendor`, `protocol`, and `latency` have
-   no third case. `latency` still stores the timeout until a sample
-   replaces it (§11.4).
+   no third case. `latency` stores the timeout until a probe stores a
+   2xx sample, and stores the timeout again when a later probe fails
+   (§11.4).
 
 On type `empty`, the manual value is the key string, for example
 `gemini = "gemini"`. That sets the label and wins over the `http` probe.
@@ -707,9 +722,17 @@ runtime renderer writes the engine config. Rules do not run on each
 connection. The same Janet code runs at build and on refresh.
 
 The latency probe and an `http` probe are the exceptions to that pass.
-Each runs on its interval, and once for a node that a refresh added and
-that has no sample. A new sample replaces that label and the renderer
-runs again. An `http` probe does not run at image build. Until the
+Each full run waits for its interval. The timer measures that wait from
+the end of the previous run (T-0080). A refresh probes a node that has
+no entry in the sample file yet, before the renderer runs, and that
+probe does not move the stamp (T-0081). A stored timeout is an entry.
+A stored HTTP mark, including a cleared one, is an entry. A failed
+probe therefore waits for the interval. An HTTP probe that returns no
+status stores a cleared mark when the node had no entry, and leaves a
+mark that is already set until a probe returns a status. `janus proxy
+probe` runs a full sample of both at once. A new sample
+replaces that label and the renderer runs again. An `http` probe does
+not run at image build. Until the
 router has probed, that `empty` label is absent. A hostname for `geoip`
 is resolved on the router in the same recompute, not at image build.
 
@@ -922,8 +945,15 @@ The module does not translate a group into a selector.
 
 `urltest` uses the current test defaults: URL
 `https://www.gstatic.com/generate_204`, interval `5m`, tolerance `50`.
-The latency label decides eligibility. The url-test picks among the nodes
-that passed and moves when one stops answering.
+The latency label decides eligibility. urltest picks among the nodes
+that passed. It moves when one member's probe fails and another member
+is faster by more than the tolerance. A completed response, including
+a status outside 2xx, still counts as a delay. It does not choose the
+failover tier. A tier whose members all store the timeout is empty on
+the next render, and the next selector in the list is the one that is
+installed. sing-box 1.14 still dials the first member of a group after
+every probe in that group has failed. That dial does not install the
+next Janus selector.
 
 `load-balance` and `manual` are not strategies of this model.
 `janus proxy select` has no group argument. The CLI shows the labels on

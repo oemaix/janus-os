@@ -39,10 +39,10 @@ These do not change configuration or hot overrides.
 | Command | Effect |
 |---------|--------|
 | `janus status` | Configured WANs from `/etc/janus/wans.json` (name, mode, role, link, PPPoE parent, operstate). A PPPoE row also has `session=up` when the link has an IPv4 address, `session=down` when the link exists without one, and `session=absent` when the link is missing. `operstate` stays `unknown` while that session is up. Then the networkd link list under `Links:`. Also the lease count, engine health, last subscription and Geo refresh (time and error), drift, state-partition use, and power-sensor readings when a `power` peripheral exists. `--json` stays the flat counter object. A PPPoE session networkd reports as `unmanaged` is still the WAN named here (*06* §4). |
-| `janus proxy refresh [name]` | Fetch subscriptions now. No name means all. |
+| `janus proxy refresh [name]` | Fetch subscriptions now. A node with no latency entry, and an HTTP label with no entry, is sampled before the render. That sample does not move the interval stamp. No name means all. |
 | `janus proxy geodata refresh` | Fetch Geo data now. |
 | `janus proxy nodes` | Each node's labels, and a mark on the node the engine picked. |
-| `janus proxy probe` | Sample latency, and an HTTP label when one is configured, then render again. |
+| `janus proxy probe` | Sample latency now, and an HTTP label when one is configured, then render again. This does not wait for `labels.latency.interval`. |
 | `janus wan restart <name>` | Restart one WAN |
 | `janus wan show <name>` | Addresses, learned DNS, uptime, health |
 | `janus lan leases [lan]` | DHCP leases |

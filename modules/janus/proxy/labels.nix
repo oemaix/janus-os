@@ -93,7 +93,7 @@
         type = "number";
         values = [];
         timeout = lat.timeout or "3s";
-        interval = lat.interval or "5m";
+        interval = lat.interval or "25m";
       };
     }
     // lib.mapAttrs (_: spec: {
@@ -385,7 +385,7 @@
         ++ lib.optionals (!durationOk (spec.timeout or "3s")) [
           "janus.proxy.labels.latency.timeout is not a duration."
         ]
-        ++ lib.optionals (!durationOk (spec.interval or "5m")) [
+        ++ lib.optionals (!durationOk (spec.interval or "25m")) [
           "janus.proxy.labels.latency.interval is not a duration."
         ]
       else
@@ -494,7 +494,7 @@
     (builtins.attrNames cfg.labels);
     lat = cfg.labels.latency or {};
     seconds =
-      (lib.optional wantLatency (durationSeconds (lat.interval or "5m")))
+      (lib.optional wantLatency (durationSeconds (lat.interval or "25m")))
       ++ map (name: let
         interval = httpInterval cfg.labels.${name};
       in durationSeconds (if interval == null then "1h" else interval)) httpNames;
@@ -533,7 +533,7 @@
     latency = {
       type = "number";
       timeout = lat.timeout or "3s";
-      interval = lat.interval or "5m";
+      interval = lat.interval or "25m";
       rules = [];
     };
   } // lib.mapAttrs (_: spec: {

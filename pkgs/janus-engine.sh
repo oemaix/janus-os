@@ -434,7 +434,8 @@ picked_nodes() {
 }
 
 # A node that left the subscription drops its latency sample and HTTP mark.
-# A failed probe still keeps the previous value of a node that is still present.
+# A node that is still present keeps the value the probe wrote. A failed
+# latency probe writes the timeout over the previous sample (T-0078).
 # A cache that does not parse is the same as a missing file (T-0068).
 # jq -e is not that check: null and false exit 1. A parsed file whose
 # filter fails stays, and the render stops.
@@ -693,6 +694,17 @@ refresh_one() {
   fi
   publish_state "$nodes" "$dest" 0600
   rm -f "$nodes" "$raw"
+  # A node with no entry is sampled before the render. This does not
+  # pass --force, so a stored entry waits for the interval (T-0081).
+  if ! probe_or_fail; then
+    if [ -f "${dest}.prev" ]; then
+      publish_state "${dest}.prev" "$dest" 0600
+    fi
+    if [ -f "${cfg}.prev" ]; then
+      publish_cfg "${cfg}.prev" "$cfg"
+    fi
+    fail_sub "probe after refreshing ${name} failed"
+  fi
   if ! render_or_fail; then
     if [ -f "${dest}.prev" ]; then
       publish_state "${dest}.prev" "$dest" 0600
@@ -766,7 +778,9 @@ show_nodes() {
   rm -f "$picked"
 }
 
-probe_labels() {
+# Due probes, plus a node that has no entry yet (T-0081).
+# --force samples every node now. The timer and a refresh do not (T-0079).
+run_probe() {
   hold_engine_lock
   ensure_dirs
   nodes=$(merge_nodes)
@@ -776,8 +790,24 @@ probe_labels() {
   selected=$(mktemp)
   carrier_model "$model" "$work"
   cp "$work" "$selected"
-  janet "$JANUS_SCRIPT" probe --model "$selected" --nodes "$nodes" --engine "${JANUS_ENGINE}" --latency "$latency" --probes "$probes"
+  probe_status=0
+  if [ "${1:-}" = --force ]; then
+    janet "$JANUS_SCRIPT" probe --force --model "$selected" --nodes "$nodes" --engine "${JANUS_ENGINE}" --latency "$latency" --probes "$probes" || probe_status=$?
+  else
+    janet "$JANUS_SCRIPT" probe --model "$selected" --nodes "$nodes" --engine "${JANUS_ENGINE}" --latency "$latency" --probes "$probes" || probe_status=$?
+  fi
   rm -f "$nodes" "$work" "$selected"
+  return "$probe_status"
+}
+
+# A function called from `if` ignores set -e. The child exits, and the
+# caller can roll the subscription back. Same split as render_or_fail.
+probe_or_fail() {
+  "$BASH" "$0" probe-internal
+}
+
+probe_labels() {
+  run_probe "$@" || die "probe failed"
   before=""
   if [ -f "$cfg" ]; then
     before=$(sha256sum "$cfg" | awk '{print $1}')
@@ -967,7 +997,8 @@ case "$cmd" in
     cat "$picked"
     rm -f "$picked"
     ;;
-  probe) probe_labels ;;
+  probe-internal) run_probe || die "probe failed" ;;
+  probe) probe_labels "$@" ;;
   resolve-labels) resolve_labels ;;
   dns-query)
     name=${1:-}

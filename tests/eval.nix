@@ -4521,6 +4521,38 @@ in {
       fi
       echo ok > "$out"
     '';
+  eval-latency-interval = let
+    plain = mk [
+      base
+      {
+        janus.proxy.enable = true;
+        janus.proxy.defaultTarget.latency.below = 400;
+      }
+    ];
+    tuned = mk [
+      base
+      {
+        janus.proxy.enable = true;
+        janus.proxy.labels.latency.interval = "10m";
+        janus.proxy.defaultTarget.latency.below = 400;
+      }
+    ];
+    modelOf = os: os.config.environment.etc."janus/proxy-model.json".source;
+    timerOf = os: os.config.systemd.timers.janus-label-probe.timerConfig;
+    inactiveOf = os: (timerOf os).OnUnitInactiveSec or "";
+    activeOf = os: (timerOf os).OnUnitActiveSec or "";
+  in
+    pkgs.runCommand "eval-latency-interval" {
+      nativeBuildInputs = [pkgs.jq];
+    } ''
+      test ${lib.escapeShellArg (inactiveOf plain)} = 1500s
+      test ${lib.escapeShellArg (inactiveOf tuned)} = 600s
+      test -z ${lib.escapeShellArg (activeOf plain)}
+      test -z ${lib.escapeShellArg (activeOf tuned)}
+      jq -e '.labels.latency.interval == "25m"' ${modelOf plain} >/dev/null
+      jq -e '.labels.latency.interval == "10m"' ${modelOf tuned} >/dev/null
+      echo ok > "$out"
+    '';
   eval-groups-member-sub = fail "eval-groups-member-sub" [
     base
     {

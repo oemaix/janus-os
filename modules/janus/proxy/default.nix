@@ -379,7 +379,7 @@ in {
           interval = mkOption {
             type = types.nullOr types.str;
             default = null;
-            description = "Latency probe interval.";
+            description = "Latency probe interval. Unset is 25m. The timer waits that long after the previous full probe finishes. janus proxy probe runs at once.";
           };
           rules = mkOption {
             type = types.listOf (types.submodule {

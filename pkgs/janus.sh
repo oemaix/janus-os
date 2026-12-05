@@ -425,7 +425,7 @@ case "$cmd" in
         proxy_bin geodata-refresh
         ;;
       nodes) proxy_bin nodes ;;
-      probe) proxy_bin probe ;;
+      probe) proxy_bin probe --force ;;
       *) usage ;;
     esac
     ;;
