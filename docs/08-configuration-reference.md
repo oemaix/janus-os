@@ -51,7 +51,7 @@ learning path: copy, edit values, build.
 | `reboot.schedule` | null or str | off | Maintenance reboot. `monthly` is 04:00 on the 1st, `yearly` is 04:00 on 1 January, or a five-field cron whose day-of-week is `*`. Further actions on this reboot are sibling options (D-0049). |
 | `reboot.fsck` | bool | `false` | On that reboot, run a full state check. It stops after 30 minutes. Hitting that cap fails the boot and does not reformat. The request is removed before the check, so a check that does not finish is not repeated. A normal boot does not. Requires `reboot.schedule`. |
 | `region` | `cn\|ru\|ir` | `cn` | Reference region. Selects domestic DNS and the `blockQuic` default in *21*. Routing rules stay empty until written. Not a hot override. |
-| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041), unless `janus.video.enable` selects a connector on `matched` (D-0085). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded or USB device on `matched` (D-0061). `compact` still drops sound. Compute accelerators stay off (D-0057). |
+| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041), unless `janus.video.enable` selects a connector on `matched` (D-0085) or `janus.audio.playback.output` is `hdmi` (Q-0084). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded or USB device on `matched` (D-0061). `compact` still drops sound. Compute accelerators stay off (D-0057). |
 
 ## 1a. `janus.soloist`
 
@@ -81,9 +81,9 @@ only consumer until speech is enabled (D-0061, D-0062).
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
-| `enable` | bool | `false` | Shared audio devices. `false` adds no kernel sound. |
-| `playback.output` | null or `embedded` \| `usb` \| `bluetooth` | unset | Where shared playback goes. `embedded` is the board's own device. `usb` is a USB audio interface. `bluetooth` is an A2DP speaker, with AVRCP. HFP and HSP stay off. Bluetooth needs a `bluetooth` peripheral or onboard Bluetooth on the Zero 2 W, the Pi 3, the Pi 4, or the ROCK Pi 4C. |
-| `playback.node` | null or string | unset | PipeWire sink for `embedded` and `usb`. A blank value fails evaluation. `bluetooth` does not use it. Soloist passes it as `--pipewire-device`. |
+| `enable` | bool | `false` | Shared audio devices. `false` adds no kernel sound from this option. The Pi picture driver can still turn the kernel sound tree on (D-0085). |
+| `playback.output` | null or `embedded` \| `usb` \| `bluetooth` \| `hdmi` | unset | Where shared playback goes. `embedded` is the board's own device. `usb` is a USB audio interface. `bluetooth` is an A2DP speaker, with AVRCP. HFP and HSP stay off. Bluetooth needs a `bluetooth` peripheral or onboard Bluetooth on the Zero 2 W, the Pi 3, the Pi 4, or the ROCK Pi 4C. `hdmi` is the HDMI sink on a board that lists an HDMI connector. It does not need `janus.video.enable`. The controller still comes up so the link can carry audio (Q-0084). On the Pi 4 the PipeWire node selects `hdmi0` or `hdmi1`. |
+| `playback.node` | null or string | unset | PipeWire sink for `embedded`, `usb`, and `hdmi`. A blank value fails evaluation. `bluetooth` does not use it. Soloist passes it as `--pipewire-device`. |
 | `recording.input` | null or `embedded` \| `usb` \| `bluetooth` | unset | Where shared recording comes from. `bluetooth` fails evaluation while HFP and HSP stay off. |
 | `recording.node` | null or string | unset | PipeWire source for `embedded` and `usb`. |
 
@@ -98,7 +98,10 @@ direction in the string, so that check accepts it.
 `embedded` and `usb` need `kernelProfile` `standard` or `matched`.
 `compact` still drops kernel sound (D-0057). `matched` includes that
 device's driver when `enable` is true. `SOUND` stays off unless that
-device is selected. `janus.video` does not play sound (D-0085).
+device is `embedded`, `usb`, or `hdmi`. `hdmi` builds the HDMI
+controller even when `janus.video.enable` is false (Q-0084). The Pi
+picture driver also turns the kernel sound tree on, and still starts
+no player when playback is not `hdmi` (D-0085).
 Bluetooth playback does not turn kernel sound on. `embedded` is not a
 device on the NanoPi R4S. `janus.soloist.enable` needs `enable` and a
 playback device. Without playback, speech synthesis may still return
@@ -280,18 +283,21 @@ The picture comes up without Kodi.
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
-| `enable` | bool | `false` | Shared picture. `false` adds no scanout driver on `matched`. |
+| `enable` | bool | `false` | Shared picture. `false` adds no scanout driver for this option. `playback.output = hdmi` may still build the HDMI controller (Q-0084). |
 | `output` | null or str | unset | A name *10* §3.10 lists for that board. The form is `hdmi`, `vga`, or `dp`, plus a number starting at 0 only when that board has more than one connector of that type. `rpi4` accepts `hdmi0` or `hdmi1`. `yanyu-stx-r19f` accepts `vga`. A board with one HDMI accepts `hdmi`. A USB-C video port uses `hdmi` or `dp`, the alt mode the profile records. `edp` and `dsi` fail until a display peripheral carries a panel profile. Any other name fails. CVBS is not a listed name. CEC is not a switch. |
 | `mode` | null or str | unset | Read only when `enable` is true. Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile on `edp` and `dsi`. A set value replaces that choice and fails evaluation while `output` is unset. The form is `WIDTHxHEIGHT@RATE`, and `RATE` is an integer hertz, such as `3840x2160@30`. Any other form fails evaluation. There is no color-depth option. |
 
 `compact` fails while `enable` is true. `matched` keeps the scanout
 driver for `output`, and EDID where that connector has it, only when
 `enable` is true and `output` is set. With video off, `matched` keeps
-the current `DRM` cut. `x86_64-test` keeps virtio and bochs either way
+the current `DRM` cut unless playback is `hdmi`, which builds the HDMI
+controller (Q-0084). `x86_64-test` keeps virtio and bochs either way
 (D-0052). The picture works while `janus.audio` is absent, and then it
-plays with no sound. Meson and Rockchip HDMI leave the HDMI codec off.
-The Pi HDMI driver depends on the kernel sound tree and still starts
-no player. The Yanyu VGA port has no audio; sound there is
+plays with no sound. Meson and Rockchip HDMI leave the HDMI codec off
+unless playback is `hdmi`. The Pi HDMI driver depends on the kernel
+sound tree and still starts no player when playback is not `hdmi`.
+`playback.output = hdmi` builds the HDMI controller even when this
+switch is false (Q-0084). The Yanyu VGA port has no audio; sound there is
 `janus.audio` bluetooth. `mode` unset follows EDID. A set `mode`
 replaces it and fails evaluation while `output` is unset. `janus.setTop.player.enable` needs `enable` and
 `output`. It does not need `mode`. Multicast and registration do not.
@@ -635,7 +641,7 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.hardware.board` is set and supports every declared peripheral class.
 * `janus.hardware.heartbeat.enable` defaults to false. True fails on a board without this 40-pin header (`nanopi-r4s`, `yanyu-stx-r19f`, `x86_64-test`). `pin` is `7`, `11`, `12`, `13`, `15`, or `16`. Any other value fails the type. With `enable` true, a pin that board does not wire as a GPIO fails evaluation. Le Potato pin 11 is that case (*10* §3.8, D-0075).
 * A `wwan` peripheral whose USB ID is not on the allowlist fails evaluation.
-* `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded` and `usb` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded or USB driver only when `enable` is true.
+* `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded`, `usb`, and `hdmi` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `hdmi` does not need `janus.video.enable` (Q-0084). `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded, USB, or HDMI driver only when `enable` is true.
 * `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone other than `wan`, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).

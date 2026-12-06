@@ -7406,6 +7406,109 @@ EOF
       } = no
       echo ok > "$out"
     '';
+  eval-audio-hdmi = let
+    one = board: extra:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.system.kernelProfile = "matched";
+          janus.audio.enable = true;
+          janus.audio.playback.output = "hdmi";
+          janus.audio.playback.node = "alsa_output.platform-hdmi";
+        }
+        extra
+      ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = os: name: tri (patchOf os).structuredExtraConfig.${name};
+    quiet = board: let
+      os = one board {};
+    in ''
+      echo ${lib.escapeShellArg "hdmi-audio ${board}"}
+      test ${
+        if os.config.janus.video.enable
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if os.config.services.pipewire.enable
+        then "yes"
+        else "no"
+      } = no
+    '';
+    jiesai = one "jiesai-s65" {};
+    jiesaiPicture = one "jiesai-s65" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    };
+    pi = one "rpi4" {};
+    rock = one "rockpi-4c" {};
+  in
+    pkgs.runCommand "eval-audio-hdmi" {} ''
+      set -eu
+      ${quiet "jiesai-s65"}
+      test ${lib.escapeShellArg (sym jiesai "DRM")} = y
+      test ${lib.escapeShellArg (sym jiesai "DRM_FBDEV_EMULATION")} = y
+      test ${lib.escapeShellArg (sym jiesai "DRM_MESON")} = m
+      test ${lib.escapeShellArg (sym jiesai "DRM_MESON_DW_HDMI")} = m
+      test ${lib.escapeShellArg (sym jiesai "DRM_DW_HDMI_I2S_AUDIO")} = m
+      test ${lib.escapeShellArg (sym jiesai "SOUND")} = m
+      test ${lib.escapeShellArg (sym jiesai "SND_SOC_HDMI_CODEC")} = m
+      test ${lib.escapeShellArg (sym jiesai "SND_MESON_AIU")} = n
+      test ${lib.escapeShellArg (sym jiesaiPicture "DRM_DW_HDMI_I2S_AUDIO")} = m
+      test ${lib.escapeShellArg (sym jiesaiPicture "SND_MESON_AIU")} = n
+      ${quiet "rpi4"}
+      test ${lib.escapeShellArg (sym pi "DRM_VC4")} = m
+      test ${lib.escapeShellArg (sym pi "SOUND")} = m
+      test ${lib.escapeShellArg (sym pi "SND_SOC_HDMI_CODEC")} = m
+      test ${lib.escapeShellArg (sym pi "SND_BCM2835")} = n
+      ${quiet "rockpi-4c"}
+      test ${lib.escapeShellArg (sym rock "DRM_ROCKCHIP")} = m
+      test ${lib.escapeShellArg (sym rock "DRM_DW_HDMI_I2S_AUDIO")} = m
+      test ${lib.escapeShellArg (sym rock "SND_SOC_ES8316")} = n
+      echo ok > "$out"
+    '';
+  eval-audio-hdmi-yanyu = fail "eval-audio-hdmi-yanyu" [
+    {
+      janus.hardware.board = "yanyu-stx-r19f";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.audio.enable = true;
+      janus.audio.playback.output = "hdmi";
+      janus.audio.playback.node = "alsa_output.platform-hdmi";
+    }
+  ];
+  eval-audio-hdmi-r4s = fail "eval-audio-hdmi-r4s" [
+    {
+      janus.hardware.board = "nanopi-r4s";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.audio.enable = true;
+      janus.audio.playback.output = "hdmi";
+      janus.audio.playback.node = "alsa_output.platform-hdmi";
+    }
+  ];
+  eval-audio-hdmi-compact = fail "eval-audio-hdmi-compact" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.system.kernelProfile = "compact";
+      janus.audio.enable = true;
+      janus.audio.playback.output = "hdmi";
+      janus.audio.playback.node = "alsa_output.platform-hdmi";
+    }
+  ];
+  eval-audio-hdmi-node = fail "eval-audio-hdmi-node" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.audio.enable = true;
+      janus.audio.playback.output = "hdmi";
+    }
+  ];
   eval-audio-matched-pi = let
     os = mk [
       {

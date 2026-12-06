@@ -33,6 +33,11 @@
     janus.audio.playback.output = "usb";
     janus.audio.playback.node = "alsa_output.usb";
   };
+  audioHdmi = {
+    janus.audio.enable = true;
+    janus.audio.playback.output = "hdmi";
+    janus.audio.playback.node = "alsa_output.platform-hdmi";
+  };
   matched = board: extra:
     (self.lib.mkRouter {
       modules = [
@@ -111,6 +116,8 @@ in
     matchedVf2Audio = matched "visionfive2" audioEmbedded;
     matchedYanyuAudio = matched "yanyu-stx-r19f" audioEmbedded;
     matchedX86Usb = matched "x86_64-test" audioUsb;
+    matchedJiesaiHdmiAudio = matched "jiesai-s65" audioHdmi;
+    matchedPi4HdmiAudio = matched "rpi4" audioHdmi;
   } ''
     set -eu
     fail=0
@@ -322,6 +329,15 @@ in
     exact x86_64 DRM_I915 m "$matchedYanyuVideo"
     exact x86_64 DRM_FBDEV_EMULATION y "$matchedYanyuVideo"
     exact x86_64 SOUND n "$matchedYanyuVideo"
+    # HDMI playback without janus.video. The codec needs the controller. T-0108.
+    exact aarch64 DRM_DW_HDMI_I2S_AUDIO m "$matchedJiesaiHdmiAudio"
+    exact aarch64 SND_SOC_HDMI_CODEC m "$matchedJiesaiHdmiAudio"
+    exact aarch64 SND_MESON_AIU n "$matchedJiesaiHdmiAudio"
+    exact aarch64 SOUND m "$matchedJiesaiHdmiAudio"
+    exact aarch64 DRM_VC4 m "$matchedPi4HdmiAudio"
+    exact aarch64 SND_SOC_HDMI_CODEC m "$matchedPi4HdmiAudio"
+    exact aarch64 SND_BCM2835 n "$matchedPi4HdmiAudio"
+    exact aarch64 SOUND m "$matchedPi4HdmiAudio"
     on x86_64 DRM "$matchedX86"
     on x86_64 DRM_VIRTIO_GPU "$matchedX86"
     if [ "$fail" -ne 0 ]; then

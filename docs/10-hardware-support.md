@@ -351,7 +351,9 @@ Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile
 on `edp` and `dsi`. A set value replaces that choice, for a sink that
 advertises a smaller mode than it can show and for a dummy plug.
 Sound is `janus.audio`. While that switch is false, the picture plays
-with no sound (D-0085).
+with no sound (D-0085). `playback.output = hdmi` plays on a listed HDMI
+connector and does not need `janus.video.enable`. The HDMI controller
+still comes up, and the framebuffer may show (Q-0084).
 The player is off in a 1.0 image. The rows marked
 yes are the boards it is built for. `visionfive2` stays out: upstream has no player path for
 that SoC. `nanopi-r4s` has no video output. `rpi-zero-2w` stays out
@@ -846,7 +848,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 
 | Item | Bus | Status |
 |------|-----|--------|
-| Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio and a USB interface still need `playback.node`. `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded or USB driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
+| Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
 | CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |

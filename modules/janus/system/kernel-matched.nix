@@ -9,6 +9,8 @@
   bluetoothPlayback ? false,
   wantUsbAudio ? false,
   wantEmbeddedAudio ? false,
+  # HDMI playback. Does not read janus.video.enable. Q-0084, T-0108.
+  wantHdmiAudio ? false,
   # null unless janus.video.enable is true and output is set. D-0085.
   videoOutput ? null,
 }: let
@@ -86,22 +88,34 @@
   # Onboard controllers are UART (Broadcom). A USB dongle stays btusb.
   # A2DP is BlueZ, not ALSA. D-0061, T-0011.
   wantOnboardBt = bluetoothPlayback && lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "rockpi-4c"];
-  # Playback follows janus.audio.enable plus an embedded or USB device.
+  # Playback follows janus.audio.enable plus embedded, USB, or HDMI.
   # Bluetooth playback does not turn SOUND on. T-0018.
   # The picture does not play sound. Pi HDMI depends on SND, so that
-  # connector turns the kernel sound tree on and still starts no player.
-  # Meson and Rockchip HDMI leave the I2S codec off. T-0107.
+  # connector turns the kernel sound tree on and still starts no player
+  # when playback is not hdmi. T-0107.
   wantSound = wantUsbAudio || wantEmbeddedAudio;
+  # HDMI playback builds the controller the codec sits on. Q-0084.
+  hdmiSink = wantHdmiAudio && lib.elem board [
+    "le-potato"
+    "bestv-r3300-l"
+    "jiesai-s65"
+    "rockpi-4c"
+    "rpi2"
+    "rpi3"
+    "rpi4"
+  ];
   # Only a name *10* §3.10 lists for this board. A rejected name adds nothing.
-  wantMesonHdmi = videoOutput == "hdmi" && meson;
-  wantRockchipHdmi = videoOutput == "hdmi" && board == "rockpi-4c";
+  wantMesonHdmi = (videoOutput == "hdmi" && meson) || (hdmiSink && meson);
+  wantRockchipHdmi = (videoOutput == "hdmi" || hdmiSink) && board == "rockpi-4c";
   wantVc4 =
     (videoOutput == "hdmi" && lib.elem board ["rpi2" "rpi3"])
-    || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4");
+    || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4")
+    || (hdmiSink && lib.elem board ["rpi2" "rpi3" "rpi4"]);
   wantI915 = videoOutput == "vga" && board == "yanyu-stx-r19f";
+  wantI2s = hdmiSink && (meson || board == "rockpi-4c");
   wantScanout = wantMesonHdmi || wantRockchipHdmi || wantVc4 || wantI915;
-  # DRM_VC4 depends on SND. That is the display driver, not playback.
-  wantKernelSound = wantSound || wantVc4;
+  # DRM_VC4 depends on SND. HDMI I2S needs it too. T-0108.
+  wantKernelSound = wantSound || wantVc4 || wantI2s;
   wantNvme = board == "rockpi-4c" || board == "visionfive2";
   wantAhci = board == "yanyu-stx-r19f";
   wantVirtio = board == "x86_64-test";
@@ -526,7 +540,7 @@
       "SND_HDA_CODEC_ALC269"
     ])
     ++ (lib.optional (wantEmbeddedAudio && board == "x86_64-test") "SND_VIRTIO")
-    ++ (lib.optionals wantVc4 ["SND_SOC" "SND_SOC_HDMI_CODEC"])
+    ++ (lib.optionals (wantVc4 || wantI2s) ["SND_SOC" "SND_SOC_HDMI_CODEC"])
   );
   # SND_HDA_HWDEP is a bool. m is not an answer. T-0001.
   keepSoundYes = lib.optionals (wantEmbeddedAudio && board == "yanyu-stx-r19f") [
@@ -791,8 +805,10 @@
   # ARCH_MESON does not select these. The GXL pinctrl and reset
   # drivers are inside the menus. T-0041.
   // lib.optionalAttrs meson (asYes ["PINCTRL" "RESET_CONTROLLER"])
-  # The connector named by janus.video.output. The picture leaves the
-  # HDMI codec off. The Pi driver selects its own. VGA has none. T-0107.
+  # The connector named by janus.video.output, or the HDMI controller
+  # HDMI playback needs. The picture leaves the codec off. Playback
+  # turns the I2S codec on. The Pi driver selects its own. VGA has
+  # none. T-0107, T-0108.
   // lib.optionalAttrs wantScanout (
     asYes (
       ["DRM" "DRM_FBDEV_EMULATION"]
@@ -801,6 +817,7 @@
     // asMod (
       (lib.optionals wantMesonHdmi ["DRM_MESON" "DRM_MESON_DW_HDMI"])
       ++ (lib.optionals wantRockchipHdmi ["DRM_ROCKCHIP"])
+      ++ (lib.optionals wantI2s ["DRM_DW_HDMI_I2S_AUDIO"])
       ++ (lib.optionals wantVc4 [
         "DRM_VC4"
         "SND_PCM"
@@ -809,8 +826,8 @@
       ])
       ++ (lib.optional wantI915 "DRM_I915")
     )
-    # DRM_MESON_DW_HDMI implies this. Answer n so the picture stays silent.
-    // lib.optionalAttrs (wantMesonHdmi || wantRockchipHdmi) {
+    # DRM_MESON_DW_HDMI implies this. Answer n unless playback is hdmi.
+    // lib.optionalAttrs ((wantMesonHdmi || wantRockchipHdmi) && !wantI2s) {
       DRM_DW_HDMI_I2S_AUDIO = lib.mkForce (lib.kernel.option lib.kernel.no);
     }
   );

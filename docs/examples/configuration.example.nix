@@ -103,8 +103,10 @@
   # sops.secrets.web-janus.sopsFile = ./secrets/web/janus.yaml;
 
   # Shared audio. Off by default. playback and recording are read only
-  # when enable is true. embedded and usb need a non-blank PipeWire node
-  # and kernelProfile standard or matched. compact rejects them.
+  # when enable is true. embedded, usb, and hdmi need a non-blank
+  # PipeWire node and kernelProfile standard or matched. compact rejects
+  # them. hdmi does not need janus.video.enable. The HDMI controller
+  # still comes up so the link can carry audio (Q-0084, D-0061).
   # bluetooth playback is A2DP and does not use a node. It starts
   # PipeWire and BlueZ without Soloist. recording.input bluetooth fails
   # while HFP and HSP stay off (D-0061).
@@ -113,6 +115,8 @@
   # janus.audio.playback.node = "alsa_output.platform-analog";
   # janus.audio.playback.output = "usb";
   # janus.audio.playback.node = "alsa_output.usb";
+  # janus.audio.playback.output = "hdmi";
+  # janus.audio.playback.node = "alsa_output.platform-hdmi";
   # janus.audio.playback.output = "bluetooth";
   # janus.audio.recording.input = "usb";
   # janus.audio.recording.node = "alsa_input.usb";

@@ -58,12 +58,15 @@ Read this file before answering a question about using Janus OS.
   when this board or a declared peripheral uses it. Foreign SoC
   platforms are left out. One vendor stays, and that vendor's other
   chips stay with it. `DRM` stays only on the test VM, unless
-  `janus.video.enable` selects a connector on `matched` (D-0085). An MMC host the initrd
+  `janus.video.enable` selects a connector on `matched` (D-0085) or
+  `janus.audio.playback.output` is `hdmi` (Q-0084). An MMC host the initrd
   does not list stays built in. Huawei `12d1:1506` in `ncm` keeps
   `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects
-  an embedded or USB device on `matched`. `janus.video` does not play
-  sound. The Pi HDMI driver depends on the kernel sound tree and still
-  starts no player (D-0061, D-0082). `compact` still drops
+  an embedded, USB, or HDMI device on `matched`. `hdmi` builds the HDMI
+  controller even when `janus.video.enable` is false (Q-0084).
+  `janus.video` does not play sound. The Pi HDMI driver depends on the
+  kernel sound tree and still starts no player when playback is not
+  `hdmi` (D-0061, D-0085). `compact` still drops
   sound. Compute accelerators stay off (D-0057).
   `janus.video.enable` defaults to false. There is no input and no CEC
   switch. Setting `output` or `mode` while it is false fails evaluation.
@@ -73,8 +76,11 @@ Read this file before answering a question about using Janus OS.
   `enable` may be true with `output` unset, and then no scanout driver
   is added. `matched` keeps that connector's driver only when both are
   set. While `janus.audio.enable` is false, the picture plays with no
-  sound. Meson and Rockchip HDMI leave the HDMI codec off. The Pi HDMI
-  driver depends on the kernel sound tree and still starts no player.
+  sound. Meson and Rockchip HDMI leave the HDMI codec off unless
+  playback is `hdmi`. The Pi HDMI driver depends on the kernel sound
+  tree and still starts no player when playback is not `hdmi`.
+  `playback.output = hdmi` builds the controller even when the picture
+  switch is false (Q-0084).
   The Yanyu VGA port has no audio and does not turn `SOUND` on. `mode` unset follows
   EDID. A set value is `WIDTHxHEIGHT@RATE`, replaces that choice, and
   fails evaluation while `output` is unset.
@@ -283,16 +289,18 @@ Read this file before answering a question about using Janus OS.
   `janus.audio.enable` defaults to false. Playback and recording are read
   only when it is true. Setting them while it is false fails evaluation.
   `playback.output` and `recording.input` stay unset until chosen:
-  `embedded`, `usb`, or `bluetooth`. `embedded` and `usb` need a non-blank
+  `embedded`, `usb`, `bluetooth`, or `hdmi`. `embedded`, `usb`, and `hdmi` need a non-blank
   node. The sink and the source are different strings. `alsa_input.` and
   `bluez_input.` are sources, and so is a `.monitor` name. Other
   `alsa_output.` and `bluez_output.` names are sinks. A number or a custom
   name is not classified. `recording.input = bluetooth` fails while HFP
   and HSP stay off.
   `embedded` is not a device on the NanoPi R4S. `compact` rejects
-  `embedded` and `usb`. `matched` includes that device's driver only when
-  `enable` is true. `janus.video` does not turn playback on. The Pi HDMI
-  driver depends on the kernel sound tree and still starts no player.
+  `embedded`, `usb`, and `hdmi`. `matched` includes that device's driver only when
+  `enable` is true. `hdmi` is the HDMI sink and does not need
+  `janus.video.enable` (Q-0084). `janus.video` does not turn playback on.
+  The Pi HDMI driver depends on the kernel sound tree and still starts
+  no player when playback is not `hdmi`.
   Bluetooth playback
   does not turn kernel sound on. `janus.soloist.playback` is removed.
   `janus.soloist.enable` exists and defaults to false. False adds no unit,

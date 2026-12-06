@@ -175,8 +175,10 @@ Spotify Soloist تا وقتی `janus.soloist.enable` تنظیم نشده در ت
 شده برای x86_64، aarch64 یا armv7 نصب می‌کند و پخش را راه می‌اندازد.
 دستگاه `janus.audio` است و این کلید به‌طور پیش‌فرض خاموش است. پخش و
 ضبط فقط وقتی خوانده می‌شوند که روشن باشد. صدای خود برد یعنی
-`janus.audio.playback.output = "embedded"`. رابط USB یعنی `"usb"`. هر
-دو به `janus.audio.playback.node`، گره PipeWire، نیاز دارند. گره خالی
+`janus.audio.playback.output = "embedded"`. رابط USB یعنی `"usb"`.
+خروجی HDMI یعنی `"hdmi"`. به کلید تصویر نیاز ندارد. پیوند HDMI
+همچنان بالا می‌آید و صفحه ممکن است روشن شود. این سه به
+`janus.audio.playback.node`، گره PipeWire، نیاز دارند. گره خالی
 ارزیابی را ناموفق می‌کند. بلوتوث یعنی `"bluetooth"`. این گزینه بدون
 Soloist بلوتوث و PipeWire را روشن می‌کند، روی بلندگو پخش می‌کند و به
 `playback.node` نیاز ندارد. کشف، بلندگوهای

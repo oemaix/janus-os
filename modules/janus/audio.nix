@@ -56,7 +56,16 @@ let
   namedOutput = name:
     builtins.match "(alsa_output|bluez_output)[.].*" name != null
     && !monitorSource name;
-  alsa = kind: kind == "embedded" || kind == "usb";
+  alsa = kind: kind == "embedded" || kind == "usb" || kind == "hdmi";
+  hdmiBoards = [
+    "le-potato"
+    "bestv-r3300-l"
+    "jiesai-s65"
+    "rockpi-4c"
+    "rpi2"
+    "rpi3"
+    "rpi4"
+  ];
   playback = cfg.playback.output;
   recording = cfg.recording.input;
   devicesUnset =
@@ -71,18 +80,21 @@ in {
       default = false;
       description = ''
         Turn on the shared audio devices (D-0061).
-        false leaves playback and recording unread and adds no kernel sound.
+        false leaves playback and recording unread.
+        This option adds no kernel sound while it is false.
       '';
     };
 
     playback = {
       output = mkOption {
-        type = types.nullOr (types.enum ["embedded" "usb" "bluetooth"]);
+        type = types.nullOr (types.enum ["embedded" "usb" "bluetooth" "hdmi"]);
         default = null;
         description = ''
           Where shared playback goes, when janus.audio.enable is true.
           embedded is the board's own device. usb is a USB audio interface.
           bluetooth is an A2DP speaker with AVRCP. HFP and HSP stay off.
+          hdmi is the HDMI sink. It does not need janus.video.enable.
+          The HDMI controller still comes up so the link can carry audio.
         '';
       };
 
@@ -90,7 +102,7 @@ in {
         type = types.nullOr types.str;
         default = null;
         description = ''
-          PipeWire sink for embedded and usb playback.
+          PipeWire sink for embedded, usb, and hdmi playback.
           bluetooth does not use it.
         '';
       };
@@ -170,9 +182,16 @@ in {
       {
         assertion = profile != "compact" || !(alsa playback || alsa recording);
         message = ''
-          janus.audio embedded and usb need kernelProfile standard or matched.
+          janus.audio embedded, usb, and hdmi need kernelProfile standard or matched.
           compact drops kernel sound (D-0057).
           bluetooth does not use that sound subsystem.
+        '';
+      }
+      {
+        assertion = playback != "hdmi" || lib.elem board hdmiBoards;
+        message = ''
+          janus.audio.playback.output = hdmi needs a board that lists an HDMI connector.
+          This board does not. The Yanyu VGA port has no HDMI audio (D-0061).
         '';
       }
       {

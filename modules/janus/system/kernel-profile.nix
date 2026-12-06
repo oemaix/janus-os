@@ -262,6 +262,7 @@
         config.janus.audio.playback.output == "embedded"
         || config.janus.audio.recording.input == "embedded"
       );
+    wantHdmiAudio = config.janus.audio.enable && config.janus.audio.playback.output == "hdmi";
     videoOutput =
       if config.janus.video.enable && config.janus.video.output != null
       then config.janus.video.output
@@ -284,12 +285,15 @@ in {
       it (D-0052). Foreign SoC platforms are off. One vendor platform
       stays, and that vendor's other SoCs stay with it. DRM stays only
       on x86_64-test, unless janus.video.enable selects a connector
-      (D-0082). An MMC host the initrd does not list stays built in.
-      Sound stays off unless janus.audio.enable selects an embedded or USB
-      device. janus.video does not play sound. The Pi HDMI driver depends
-      on the kernel sound tree and still starts no player. compact still
-      drops that sound and fails while video is enabled. Compute
-      accelerators stay off (D-0057, D-0061, D-0082).
+      (D-0085) or janus.audio.playback.output is hdmi (Q-0084). An MMC
+      host the initrd does not list stays built in.
+      Sound stays off unless janus.audio.enable selects an embedded, USB,
+      or HDMI device. hdmi builds the HDMI controller even when
+      janus.video.enable is false (Q-0084). The Pi picture driver also
+      turns the kernel sound tree on and still starts no player when
+      playback is not hdmi. compact still drops that sound and fails
+      while video or HDMI playback is enabled. Compute accelerators stay
+      off (D-0057, D-0061, D-0085).
     '';
   };
 

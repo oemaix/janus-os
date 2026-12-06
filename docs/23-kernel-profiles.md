@@ -73,7 +73,9 @@ one of them is a change of those decisions, not a local cleanup.
    on ALSA. Pi HDMI depends on ALSA, so it is not in that set. The
    consoles are serial. `matched` then turns `DRM` off except on
    `x86_64-test`, which keeps it for the virtio and bochs display, and
-   except a connector `janus.video` selects (D-0085).
+   except a connector `janus.video` selects (D-0085), and except HDMI
+   playback, which builds that controller while the picture switch is
+   off (Q-0084).
    An HMI panel is not restored as a DRM panel. It is the SPI or I²C
    bus the panel uses.
 
@@ -82,18 +84,21 @@ one of them is a change of those decisions, not a local cleanup.
    are optional `n` unless a keeper names them. A keeper is this
    board's own Ethernet or storage, or a peripheral the configuration
    declares: a USB id, a WWAN mode, an onboard radio with
-   `match.onboard`, a Bluetooth dongle, an HMI bus, an INA219, or
-   `janus.video.output` while `enable` is true.
+   `match.onboard`, a Bluetooth dongle, an HMI bus, an INA219,
+   `janus.video.output` while `enable` is true, or
+   `janus.audio.playback.output = hdmi`.
    An undeclared device stays out. Onboard Bluetooth UART comes back
    only when playback is `bluetooth`.
 
 6. **Restore the device, not the subsystem.** A feature turns on the
-   driver it uses. `janus.audio.enable` with an embedded or USB
+   driver it uses. `janus.audio.enable` with an embedded, USB, or HDMI
    device turns `SOUND` back on and then only that device's driver.
-   `janus.video` does not turn playback on. Meson, Rockchip, and Yanyu
-   VGA leave `SOUND` off. The Pi HDMI driver depends on the kernel
-   sound tree, so that connector turns `SOUND` on and still starts no
-   player. Bluetooth playback does not turn sound on. One USB Wi-Fi stick
+   `hdmi` also builds the HDMI controller while `janus.video.enable` is
+   false (Q-0084). `janus.video` does not turn playback on. Meson,
+   Rockchip, and Yanyu VGA leave `SOUND` off unless playback is `hdmi`.
+   The Pi HDMI driver depends on the kernel sound tree, so that
+   connector turns `SOUND` on and still starts no player when playback
+   is not `hdmi`. Bluetooth playback does not turn sound on. One USB Wi-Fi stick
    does not enable every WLAN vendor. `x86_64-test` restores virtio
    net, virtio block, and the virtio and bochs display, and no other
    board does.
@@ -274,7 +279,8 @@ keepers are:
 | Bluetooth dongle | `BT_HCIBTUSB` when a `bluetooth` peripheral is declared |
 | Onboard Bluetooth | `BT_HCIUART` when `janus.audio.enable` is true and playback is `bluetooth`, on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C |
 | `x86_64-test` | virtio net, virtio block, virtio SCSI, and the virtio and bochs display |
-| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off. Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off. The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
+| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off unless playback is `hdmi`. Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off unless playback is `hdmi`. The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
+| `janus.audio.playback.output = hdmi` | The HDMI controller and its codec, even when `janus.video.enable` is false. Meson and Rockchip keep `DRM_DW_HDMI_I2S_AUDIO`. The Pi keeps `DRM_VC4` and the codec it selects. The analog card stays off. `DRM_FBDEV_EMULATION` stays `y` so the link has a mode (Q-0084, T-0108) |
 
 An MMC host the initrd does not list stays built in: `MMC_MESON_GX`
 on Le Potato, the Bestv R3300-L, and the Jiesai S65, `MMC_BCM2835` on the Zero 2 W and the Pi 3, and
@@ -289,16 +295,18 @@ profile turns off. The initrd lists `pcie_brcmstb`, so the driver is
 ### 6.5 Sound
 
 `compact` leaves `SOUND` `n`. `matched` applies the sound catalog
-when `janus.audio.enable` selects an embedded or USB device.
+when `janus.audio.enable` selects an embedded, USB, or HDMI device.
 The catalog is then optional `n` except that device's driver.
-`janus.video` does not apply it, except the Pi HDMI connector:
+`hdmi` keeps the HDMI codec and builds the controller (Q-0084).
+`janus.video` does not apply the catalog, except the Pi HDMI connector:
 `DRM_VC4` depends on `SND` and selects the HDMI codec, so that
 connector applies the catalog for the codec and still starts no player.
 Bluetooth playback does not turn `SOUND` on. `DRM_VC4` stays `n`
 even when the Pi sound driver is on, unless `janus.video` selects the
 Pi HDMI connector (T-0107). `SND_SOC_ROCKCHIP` is not a
 symbol on 6.18 and is not set (T-0018). Meson and Rockchip picture
-leave `DRM_DW_HDMI_I2S_AUDIO` and the analog card off.
+leave `DRM_DW_HDMI_I2S_AUDIO` and the analog card off unless playback
+is `hdmi`.
 
 ## 7. Checks
 
@@ -321,7 +329,9 @@ fails while `enable` is true. `matched` keeps the scanout driver for
 false, the picture plays with no sound.
 The infrared receiver a set-top board declares stays with the player,
 which is not built yet (D-0082, FR-STB-005). With video off, `matched`
-keeps `DRM` off except on `x86_64-test`. A set `mode` is a `video=`
+keeps `DRM` off except on `x86_64-test` and except
+`janus.audio.playback.output = hdmi`, which builds the HDMI controller
+(Q-0084, T-0108). A set `mode` is a `video=`
 kernel parameter for that connector. A set `mode` while `output` is
 unset fails evaluation. Unset follows EDID through
 `DRM_FBDEV_EMULATION` (T-0107).

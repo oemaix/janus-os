@@ -177,7 +177,9 @@ armv7, and starts playback. The device is `janus.audio`, and that
 switch defaults to off. Playback and recording are read only when it
 is on. The board's own audio is
 `janus.audio.playback.output = "embedded"`. A USB audio interface is
-`"usb"`. Both need `janus.audio.playback.node`, the PipeWire node.
+`"usb"`. An HDMI sink is `"hdmi"`. It does not need the picture switch.
+The HDMI link still comes up, and the screen may light. These three need
+`janus.audio.playback.node`, the PipeWire node.
 A blank node fails the check. Bluetooth is
 `"bluetooth"`. That starts Bluetooth and PipeWire without Soloist,
 plays to a speaker, and does not need `playback.node`. Discover lists nearby
