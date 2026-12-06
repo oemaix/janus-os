@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -296,11 +296,13 @@ absent line, because a child is not asked once its parent is `n`.
 The `compact` checks still expect `DRM_ROCKCHIP` and `DRM_MESON` on.
 A new file is invisible to the flake until `git add` (T-0008).
 
-## 8. Set-top, later
+## 8. Player, later
 
-The cuts in this file stay as they are. A set-top board is not in the
-tree. When `lib.mkSetTop` exists, that board fails on `compact`, and
-its `matched` profile keeps Meson DRM/KMS, HDMI audio including EDID,
-and the infrared receiver the board declares (D-0079, FR-STB-005).
-Router `matched` profiles keep `DRM` off except on `x86_64-test`.
-D-0051 and D-0052 stay the router cut until that profile is built.
+The cuts in this file stay as they are while `janus.video` is absent.
+`compact` fails while `janus.video.enable` is true. `matched` keeps
+the scanout driver for `janus.video.output`, including HDMI audio and
+EDID where that connector has them, only when `enable` is true and
+`output` is set (D-0085, FR-HW-012). The infrared receiver a set-top
+board declares stays with the player (D-0082, FR-STB-005). With video
+off, `matched` keeps `DRM` off except on `x86_64-test`. D-0051 and
+D-0052 stay that cut until the video module is built.

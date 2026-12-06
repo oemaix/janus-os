@@ -51,7 +51,7 @@ learning path: copy, edit values, build.
 | `reboot.schedule` | null or str | off | Maintenance reboot. `monthly` is 04:00 on the 1st, `yearly` is 04:00 on 1 January, or a five-field cron whose day-of-week is `*`. Further actions on this reboot are sibling options (D-0049). |
 | `reboot.fsck` | bool | `false` | On that reboot, run a full state check. It stops after 30 minutes. Hitting that cap fails the boot and does not reformat. The request is removed before the check, so a check that does not finish is not repeated. A normal boot does not. Requires `reboot.schedule`. |
 | `region` | `cn\|ru\|ir` | `cn` | Reference region. Selects domestic DNS and the `blockQuic` default in *21*. Routing rules stay empty until written. Not a hot override. |
-| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded or USB device on `matched` (D-0061). `compact` still drops sound. Compute accelerators stay off (D-0057). |
+| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041), unless `janus.video.enable` selects a connector on `matched` (D-0085). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded or USB device on `matched` (D-0061). `compact` still drops sound. Compute accelerators stay off (D-0057). |
 
 ## 1a. `janus.soloist`
 
@@ -227,46 +227,68 @@ role (FR-SVC-002, FR-SVC-003, D-0060). The vendor choice stays under
 
 ## 1i. `janus.setTop`
 
-Not in the module tree. After 1.0, and only on an image built with
-`lib.mkSetTop` (D-0079, UC-27, FR-STB-001). A router image does not have
-these options. Addressing is `janus.network.wans` (§4.3). `role =
-"default"` holds the default route. `role = "iptv"` is the optional
-second upstream. This section holds the player and the join. It does
-not name a second attachment object. `player.enable` defaults to false.
-False adds no package, and the display is not read. Multicast is off
-unless set. `registration.protocol` defaults to `none`. `eds` is the
+Not in the module tree. After 1.0, on `lib.mkRouter`, and only on a
+player board (*10* §3.10, D-0082, UC-27, FR-STB-001). The router
+options stay. This section holds the player and the local join. It
+does not name a network object. `player.enable` defaults to false.
+False adds no package. Multicast is off unless set.
+`registration.protocol` defaults to `none`. `eds` is the
 authentication URL, the service account, and the service password
-(D-0080). The carrier management server is not an option.
+(D-0083). The carrier management server is not an option.
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
-| `player.enable` | bool | `false` | Kodi on the KMS device. No X11 session and no desktop. False adds no package. |
+| `player.enable` | bool | `false` | `kodi-gbm` on the KMS device named by `janus.video.output`. Kodi 21.3, GLES, no X11 session and no desktop, FFmpeg 6.1.6. False adds no package. Fails on a board *10* §3.10 does not list. Fails while `janus.video.enable` is false or `output` is unset (D-0085). |
 | `player.program` | `kodi` | `kodi` | Read only when `player.enable` is true. Any other value fails evaluation. |
-| `display.output` | `hdmi` | `hdmi` | Read only when the player is on. CVBS is not a value. CEC is not a switch. HDMI playback does not use `janus.audio`. |
 | `multicast.enable` | bool | `false` | False does not join. True requires `version` and `upstream`. |
 | `multicast.version` | null or `v2` \| `v3` | unset | Required when `enable` is true. Not detected. |
 | `multicast.upstream` | null or str | unset | A WAN name. Required when `enable` is true. `role = "iptv"` when that WAN exists, otherwise the `default` WAN. |
 | `multicast.vlan` | null or str | `null` | A `janus.network.vlans` name for the stream tag. `null` uses that WAN's tag. The VLAN is not another WAN. |
-| `registration.protocol` | `none` \| `eds` | `none` | `none` sends nothing. `eds` is subscriber authentication (D-0080). |
+| `registration.protocol` | `none` \| `eds` | `none` | `none` sends nothing. `eds` is subscriber authentication (D-0083). |
 | `registration.url` | null or str | unset | Required for `eds`. The authentication URL the operator copied. No default. |
 | `registration.account` | null or str | unset | Required for `eds`. The service account. |
 | `registration.passwordSecret` | null or str | unset | Required for `eds`. sops name of the service password. |
 | `registration.wan` | null or str | unset | WAN whose address `eds` uses. Required for `eds`. The `iptv` WAN when that WAN exists, otherwise `default`. |
 
 `eds` fails evaluation in this revision because the HTTP request is not
-specified. The set-top does not invent one. It also does not contact a
+specified. The player does not invent one. It also does not contact a
 carrier management server. There is no channel-list option. The rows
-arrive in the `eds` exchange (D-0081).
+arrive in the `eds` exchange (D-0084). The player does not name a
+connector. The picture is `janus.video` (§1j, D-0085). Playback on
+that connector does not use `janus.audio`. Multicast and registration
+do not read `janus.video`.
 
-A set-top has one `default` WAN and at most one `iptv` WAN. At most one
-of them is untagged. Their VLAN ids differ. A lease must not fill the
-other WAN, a VLAN id, a DHCP option, a route, or a register field.
+`kernelProfile` `compact` fails while `janus.video.enable` is true.
+`matched` keeps the scanout driver for `janus.video.output` only while
+that switch is on and `output` is set, and keeps the current `DRM` cut
+while video is off (D-0052). `bestv-r3300-l` and
+`jiesai-s65` are not in `janus.hardware.board` until a profile exists.
+Both units are in the lab (*24*). The image has not been booted on
+them.
 
-`kernelProfile` `compact` fails on a set-top board. `matched` on that
-board keeps Meson DRM/KMS, HDMI audio including EDID, and the infrared
-receiver the board declares. The board ids are not in
-`janus.hardware.board` until the module exists. The two units are in
-the lab (*24*). The image has not been booted on them.
+## 1j. `janus.video`
+
+Not in the module tree. After 1.0 (D-0085, FR-HW-012). This is the
+picture, the way `janus.audio` is the shared sound. `enable` defaults
+to false. There is no input. Setting `output` or `mode` while `enable` is false
+fails evaluation. `output` stays unset until chosen. `enable` may be
+true while it is still unset, and then no scanout driver is added.
+
+| Option | Type | Default | Contract |
+|---|---|---|---|
+| `enable` | bool | `false` | Shared picture. `false` adds no scanout driver on `matched`. |
+| `output` | null or str | unset | A name *10* §3.10 lists for that board. The form is `hdmi`, `vga`, or `dp`, plus a number starting at 0 only when that board has more than one connector of that type. `rpi4` accepts `hdmi0` or `hdmi1`. `yanyu-stx-r19f` accepts `vga`. A board with one HDMI accepts `hdmi`. A USB-C video port uses `hdmi` or `dp`, the alt mode the profile records. `edp` and `dsi` fail until a display peripheral carries a panel profile. Any other name fails. CVBS is not a listed name. CEC is not a switch. |
+| `mode` | null or str | unset | Read only when `enable` is true. Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile on `edp` and `dsi`. A set value replaces that choice. The form is `WIDTHxHEIGHT@RATE`, and `RATE` is an integer hertz, such as `3840x2160@30`. Any other form fails evaluation. There is no color-depth option. |
+
+`compact` fails while `enable` is true. `matched` keeps the scanout
+driver for `output`, including HDMI audio and EDID where that connector
+has them, only when `enable` is true and `output` is set. With video
+off, `matched` keeps the current `DRM` cut. `x86_64-test` keeps virtio
+and bochs either way (D-0052). The picture works while `janus.audio`
+is absent. The Yanyu VGA port has no audio; sound there is
+`janus.audio` bluetooth. `mode` unset follows EDID. A set `mode`
+replaces it. `janus.setTop.player.enable` needs `enable` and
+`output`. It does not need `mode`. Multicast and registration do not.
 
 ## 2. `janus.hardware`
 
@@ -341,8 +363,8 @@ not selected. That outage is not a failed health probe and does not
 keep metric 50 (*06* §4).
 Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
-(role == "backup" || >1 default WANs)`. A set-top uses the same WAN
-(*06* §13). It has one `default` and at most one `iptv`. `dhcp.vendorClass`
+(role == "backup" || >1 default WANs)`. The player uses these same
+WANs (*06* §13). `dhcp.vendorClass`
 and `dhcp.vendorClassHex` are exclusive. `dhcp.vendorSpecificHex` is
 option 125 the client sends. An offer's option 125 is not applied.
 
@@ -365,7 +387,7 @@ roles. One peripheral takes one of them. `wifiCountry` is one ISO alpha-2
 code for every access point. Unset, `cn` is `CN`, `ru` is `RU`, and `ir`
 is `IR` (D-0054). An untagged household LAN, a tagged guest LAN, and a
 tagged IoT LAN are §4.2 and §4.4 with the access point in one of those
-LANs (UC-03). That shape is the router. A set-top upstream is §4.3.
+LANs (UC-03). That shape may run on the same board as the player.
 
 ## 5. `janus.firewall`
 
@@ -612,7 +634,8 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive 2. Synthesis fails on the Zero 2 W and the VisionFive 2. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
-* `janus.setTop` is not evaluated yet (D-0079, §1i, §4.3). When `lib.mkSetTop` exists, a set-top needs one `default` WAN and allows one `iptv` WAN. A second `default`, a second `iptv`, `backup`, `custom`, `pppoe`, `wwan`, and `wifi` fail. Two untagged WANs fail. Equal VLAN ids fail. A default route on the `iptv` WAN fails. `multicast.upstream` must name one of those WANs. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0080). `compact` fails on a set-top board. `mkRouter` fails on `bestv-r3300-l` and `jiesai-s65`.
+* `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE` and replaces that choice. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
+* `janus.setTop` is not evaluated yet (D-0082, §1i). When the player is on, the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `compact` fails while video is enabled. `multicast.upstream` must name a WAN. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0083). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are not board ids until a profile exists.
 
 ## 13. `janus.debug`
 

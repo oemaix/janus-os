@@ -51,7 +51,7 @@ developer's or user's workstation. The device only carries the results.
 | G3 | **Immutable, reproducible system.** The device carries no compiler or build tooling; a rebuild that would download or compile fails loudly. | `nix build` of the same flake revision yields an identical system closure. |
 | G4 | **First-class circumvention.** Proxy subscriptions, manual proxy nodes, labels (regex, glob, PEG), policy routing and hardened split DNS are native configuration objects, backed by sing-box or Xray. | All listed protocols are configurable without leaving `configuration.nix`. |
 | G5 | **Slim and fast.** Only what a router needs. | Image size and boot time budgets defined in the SRS (NFR). |
-| G6 | **Multi-board.** Support for common ARM and RISC-V single-board computers and their USB peripherals (Wi-Fi, NIC, 4G/WWAN, Bluetooth, small HMI), including boards that need redistributable closed firmware. | Each board listed in *10 — Hardware Support* boots and routes from a stock image. A set-top host is a later class. It boots and plays, and it does not route (D-0079). |
+| G6 | **Multi-board.** Support for common ARM and RISC-V single-board computers and their USB peripherals (Wi-Fi, NIC, 4G/WWAN, Bluetooth, small HMI), including boards that need redistributable closed firmware. | Each board listed in *10 — Hardware Support* boots and routes from a stock image. A player board may also play on its own connector (D-0082). |
 | G7 | **Maintainable by a person, not only by a rebuild.** Frequent failures and small edits (a dead node, a failed refresh, a new static lease, a rotated subscription URL) are handled on the router. Structural edits still require a rebuild. | Every on-router change is either a maintenance action or a hot override that `janus status` can show. |
 
 ## 4. Non-goals (current scope)
@@ -72,10 +72,10 @@ developer's or user's workstation. The device only carries the results.
   playback, Bluetooth audio for that playback, CPU speech recognition
   and speech synthesis on a shared HTTP listener, and an HTTP service
   on an NXP Ara240 or a Hailo-10H so another device can use an edge LLM
-  of 0.5B to 3B parameters (D-0056, D-0060, D-0062). A set-top host is
-  the same kind of named later work (D-0079): one image, Kodi on HDMI,
-  off the router service set. It is not a general media server and it
-  is not part of 1.0.
+  of 0.5B to 3B parameters (D-0056, D-0060, D-0062). Playback on the
+  board's own connector is the same kind of named later work (D-0082).
+  It stays off in a 1.0 image. It is not a general media server, and it
+  does not replace the router.
 * Being a general NixOS distribution. Janus is a *profile* of NixOS with a
   strong opinion; it does not attempt to remain compatible with every NixOS
   module.

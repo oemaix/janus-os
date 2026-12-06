@@ -87,9 +87,8 @@ Semantics:
   An unset metric is 100 plus the WAN index, or 1100 plus the index for
   a backup, so a backup stays above every default (D-0036).
   **`iptv`** installs *no* default route; it exists to receive multicast and
-  the carrier's IPTV subnet; on a router, `janus.network.igmpProxy` binds
-  it to LANs. A set-top uses this same role for its second upstream and
-  does not proxy (§13).
+  the carrier's IPTV subnet. `janus.network.igmpProxy` binds it to LANs.
+  The player joins on that same role for its own screen (§13).
   `vendorClass` and `vendorClassHex` are exclusive. `vendorSpecificHex`
   is option 125 the client sends. Unset sends none. An offer's option
   125 is not applied. Option 121 and option 249 are not installed.
@@ -328,8 +327,8 @@ forward rules. IPTV set-top boxes typically also need DHCP options relayed;
 the IPTV WAN's `dhcp.requestOptions` and a LAN-level `dhcp.relayOptions`
 cover this.
 
-This proxy is the router. A Janus set-top uses the same `iptv` role and
-joins groups for its own player. It does not proxy them onward (§13).
+This proxy is the router. The player joins on the same `iptv` role for
+its own screen and may run beside the proxy (§13).
 
 ## 11. Wi-Fi
 
@@ -429,33 +428,23 @@ The network layer provides two hooks used by *07 — Proxy and DNS*:
   tunnel packets bypass the interception path and honor the WAN routing
   tables above.
 
-## 13. Set-top upstreams
+## 13. Player and the same network
 
-A set-top is a host with upstreams and no downstream (D-0079, UC-27,
-FR-STB-002). The upstreams are `janus.network.wans` (§4). The player
-options are *08* §1i. The set-top module is not in the tree. 1.0 does
-not build this host. WAN VLAN on a router, and IGMP proxy toward LANs,
-stay §3, §4, and §10.
+The player is `janus.setTop` on the router image (D-0082, UC-27,
+FR-STB-002). It adds no WAN and no LAN. One Ethernet may carry an
+untagged household LAN and a tagged uplink. The player options are
+*08* §1i. They are not in the tree. 1.0 leaves the player off. WAN
+VLAN and IGMP proxy toward LANs stay §3, §4, and §10.
 
-`role = "default"` is the upstream that holds the only default route.
-On the reference line that is untagged DHCP from the home router.
-`role = "iptv"` is the optional second upstream, on a VLAN the operator
-writes, with its own DHCP or static address and no default route. A
-set-top has one `default` and at most one `iptv`. `backup`, `custom`,
-`pppoe`, `wwan`, and `wifi` fail evaluation. The box does not dial and
-does not fail over. At most one of the two WANs is untagged. Their tags
-differ. Routes past the connected subnet are a list on that WAN. A
-default route on the `iptv` WAN fails evaluation.
-
-A lease fills only that WAN. The address, the prefix, and the `default`
-WAN's gateway are the results that apply. The `default` WAN's name
-servers from the lease are the host resolvers. The router keeps WAN DNS
-out of `resolv.conf` (FR-DNS-002) because the proxy DNS owns resolution.
-A set-top has no proxy, so that exception stops at the router. The
-`iptv` WAN's name servers are not the host resolvers. Nothing else in
-the offer is applied. Option 125 on the `default` offer does not create
-the `iptv` WAN and does not set a tag. That offer is how a carrier's
-own box is triggered. This host does not implement that trigger.
+`role = "iptv"` is the optional carrier upstream, on a VLAN the
+operator writes, with its own DHCP or static address and no default
+route. A default route on that WAN fails evaluation. A lease fills
+only that WAN. Nothing else in the offer is applied. Option 125 on an
+internet offer does not create the `iptv` WAN and does not set a tag.
+That offer is how a carrier's own box is triggered. This host does not
+implement that trigger. The `iptv` WAN's name servers are not the host
+resolvers. With the proxy on, WAN DNS stays out of `resolv.conf`
+(FR-DNS-002).
 
 Option 60, option 12, option 61, and a client-sent option 125 are the
 DHCP fields of the WAN (§4). Unset means the option is absent. There is
@@ -464,33 +453,32 @@ The payload that comes back is not applied. These four stay because a
 carrier DHCP server may admit the discover only when they are present.
 A household lease does not need them.
 
-SSH is accepted on the `default` WAN. That upstream is the household,
-so management arrives there. The `iptv` WAN does not accept management.
-The router accepts SSH on a LAN and treats WAN input as hostile. The
-set-top has no LAN.
+SSH stays on LAN and `mgmt` when a LAN exists. With the player on and
+no LAN, SSH is accepted on the `default` WAN. The `iptv` WAN does not
+accept management.
 
-Multicast is a join for the player. `enable` defaults to false. True
+Multicast for the player is a join. `enable` defaults to false. True
 requires `version` `v2` or `v3` and names the WAN that sends the join.
 `vlan` unset uses that WAN's tag. A VLAN name is the tag on the stream
-and may differ from the WAN. That VLAN is not another WAN. The set-top
-does not run `igmpProxy`. On a router the same `iptv` role is the
-upstream that proxy uses toward LANs.
+and may differ from the WAN. That VLAN is not another WAN. IGMP proxy
+toward other hosts may be on beside the join.
 
 `registration.protocol` defaults to `none` and then sends nothing.
 `eds` is subscriber authentication: the URL, the service account, and
-the service password (D-0080). The HTTP exchange is not specified, so
+the service password (D-0083). The HTTP exchange is not specified, so
 `eds` fails evaluation until it is. The channel list is a result of
-that exchange, not a configuration field (D-0081). Registration does
-not choose a VLAN and does not install a route. Option 60 stays on the WAN. It is not
-this protocol. The set-top does not contact a carrier management
-server, does not send a heartbeat, and does not upload a viewing log.
-IPTV NTP addresses are time servers an operator may write under
-`janus.system.ntp.servers`. They are not a register protocol.
+that exchange, not a configuration field (D-0084). Registration does
+not choose a VLAN and does not install a route. Option 60 stays on the
+WAN. It is not this protocol. The player does not contact a carrier
+management server, does not send a heartbeat, and does not upload a
+viewing log. IPTV NTP addresses are time servers an operator may write
+under `janus.system.ntp.servers`. They are not a register protocol.
 
-The same WANs cover a player that only sits on a LAN: one `default`,
-no `iptv` WAN, multicast off. They also cover a line that splits
+The same options cover a board that only sits on a LAN: one `default`
+WAN, no `iptv` WAN, multicast off. They also cover a line that splits
 internet DHCP from a second VLAN with its own DHCP, plus an optional
-multicast tag. Shanghai Unicom, measured 2026-12-05, is one example
+multicast tag, and a board that serves an untagged LAN while the
+uplink is tagged. Shanghai Unicom, measured 2026-12-05, is one example
 and not a default. `home` was untagged DHCP from the home router, and
 that path played. The `iptv` WAN transmits VLAN 85. The ONT on that
 line rewrites 85 to WAN 44. The multicast tag is 40. Addressing on
@@ -499,4 +487,4 @@ bytes ahead of that sub-option are not a constant. The host does not
 read them. Option 60, when the operator sets it on the `iptv` WAN, is
 the vendor class on the discover toward the carrier. A replay of an
 old value is not a built-in string. An untagged household LAN, a guest
-VLAN, and an IoT VLAN stay UC-03 on the router.
+VLAN, and an IoT VLAN stay UC-03 and may run on the same board.

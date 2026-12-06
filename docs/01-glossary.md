@@ -152,9 +152,9 @@ and not an exit-node country. The option is `janus.system.region`.
 **Register protocol** — Subscriber authentication a set-top may run
 after a WAN has an address. `none` sends nothing. `eds` is the
 authentication URL, the service account, and the service password
-(D-0080). It does not choose a VLAN and it does not report the box to
+(D-0083). It does not choose a VLAN and it does not report the box to
 the carrier. The channel list is a result of that login, not a
-configuration field (D-0081). *Avoid:* treating option 60 as this
+configuration field (D-0084). *Avoid:* treating option 60 as this
 protocol. *Avoid:* the carrier management server, its heartbeat, and
 its viewing log.
 
@@ -168,13 +168,12 @@ GeoSite/GeoIP category, port, source LAN, protocol). The target is
 those (*07* §11). The engine still receives one generated group per
 selector. The operator does not name it.
 
-**Set-top** — A later host class that plays on HDMI and is not a router.
-`lib.mkSetTop` builds it. Its upstreams are `janus.network.wans`.
-`role = "default"` holds the default route. `role = "iptv"` is the
-optional second upstream and holds none. The player is Kodi, off unless
-the host enables it. Not in the 1.0 image (D-0079, UC-27).
+**Set-top** — Playback on a board that has a local connector (*10*
+§3.10). The options are `janus.setTop`. `lib.mkRouter` builds the
+image, and the same image may route and play. The player is Kodi, off
+unless enabled. Not in the 1.0 image (D-0082, UC-27).
 *Avoid:* "media server". *Avoid:* "plane A", "plane B".
-*Avoid:* building it with `mkRouter`.
+*Avoid:* a second constructor that cannot route.
 
 **Spotify Soloist** — A later playback program that makes the router a
 Spotify Connect device. The API key is a sops secret. The program binary
@@ -198,9 +197,8 @@ definition binds to one uplink.
 
 **WAN** — An upstream connection definition: uplink, addressing mode
 (`static`, `dhcp`, `pppoe`, `wwan`), routing role (`default`, `iptv`,
-`backup`). Janus supports multiple WANs simultaneously. A set-top uses
-the same object. `default` is its routed upstream. `iptv` is the
-optional second upstream (D-0079). *Avoid:* "plane A", "plane B".
+`backup`). Janus supports multiple WANs simultaneously. The player
+uses these same rows (D-0082). *Avoid:* "plane A", "plane B".
 *Avoid:* a separate client object for the same attachment.
 
 **WWAN** — Wireless wide area network uplink via a 4G/5G Peripheral. A WWAN

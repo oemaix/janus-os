@@ -52,7 +52,7 @@
 | Component | Responsibility |
 |-----------|----------------|
 | `flake.nix` | Inputs (nixpkgs pinned, janus-os), outputs (`nixosModules`, `nixosConfigurations`, `images`, `templates`, `checks`). |
-| `lib.mkRouter` | Helper that turns `{ board, modules }` into a `nixosConfiguration` plus an image derivation. A later `lib.mkSetTop` builds a set-top and does not import this router set (D-0079). It is not in the tree. |
+| `lib.mkRouter` | Helper that turns `{ board, modules }` into a `nixosConfiguration` plus an image derivation. The player is `janus.setTop` on this same image (D-0082). There is no second constructor. |
 | **Subscription snapshotter** | Fixed-output or impure derivation that fetches configured subscription URLs at build time, normalizes them to Janus node JSON, and embeds the snapshot. Pinning by hash is optional (FR-BLD-006). |
 | **Geo data fetcher** | Fetches GeoIP/GeoSite in the engine's native format (`.srs` for sing-box, `.dat` for Xray) plus a Janus-normalized domain list for DNS. |
 | **Node normalizer** | Janet program that parses share links / Clash YAML / sing-box JSON into a canonical node schema; also evaluates matchers (regex, glob, PEG) to compute label membership at build time and to validate PEG syntax. |
@@ -88,11 +88,10 @@ yet. Speech and that later face share `janus.edge.api`. That listener
 is not the maintenance page. Soloist, audio, and Bluetooth stay outside
 the namespace.
 
-A set-top is a later host, built by `lib.mkSetTop` (D-0079, UC-27).
-Its upstreams are the WAN rows: `role = "default"` holds the default
-route, and `role = "iptv"` is the optional second upstream. It does not
-use the LAN, NAT, DHCP server, or proxy rows. `janus.setTop` holds the
-player and the multicast join. That constructor is not in the tree.
+Playback is later work on this same image (D-0082, UC-27).
+`janus.setTop` holds the player and the local multicast join. LAN, NAT,
+the DHCP server, and the proxy stay available beside it. The player
+options are not in the tree yet.
 
 ## 4. Data model (canonical)
 

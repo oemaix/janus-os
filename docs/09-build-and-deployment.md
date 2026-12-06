@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-06 |
 
 ## 1. Principles
 
@@ -84,13 +84,13 @@ board profile. Splitting one router's `configuration.nix` into further
 files is supported (FR-CFG-006, FR-CFG-011). Those files stay under that
 host's directory, or under `common/` when every host imports them.
 
-`lib.mkSetTop` is the later constructor for a set-top (D-0079). It is
-not in the flake. It does not import the router service set, and it
-rejects a router board id. `mkRouter` rejects `bestv-r3300-l` and
-`jiesai-s65`. The image rules are the same: the workstation builds it,
-the board only runs it, and the root and the store are read-only. The
-boot medium on those two boards is 8 GiB eMMC, so the slot layout has
-to fit that part.
+The player is `janus.setTop` on `lib.mkRouter` (D-0082). It is not a
+second constructor, and the options are not in the flake. `bestv-r3300-l`
+and `jiesai-s65` have no profile yet, so they are not board ids. The
+image rules are the same: the workstation builds it, the board only
+runs it, and the root and the store are read-only. The boot medium on
+those two boards is 8 GiB eMMC, so the slot layout has to fit that
+part.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is
@@ -305,7 +305,7 @@ says so and does not resize the table.
 |-------|------|-------|
 | Evaluation | assertions fire for known-bad configs; option docs render; the rendered Shadowsocks outbound completes a hop to `127.0.0.1` | `checks.eval-*` |
 | Rendering | golden files for engine configs, nftables rulesets, networkd units from fixture configurations | `checks.render-golden-*` |
-| VM | `x86_64-test` boots with two virtual NICs. `vm-x86_64-test` checks the mount model. `vm-x86_64-debug` checks the serial root login, the shell after a failed state check, a missing stamp that does not reach multi-user, and a failed grow that still reaches multi-user. `vm-x86_64-slots` checks that `janus.slot` mounts slot A or slot B. `vm-x86_64-net` checks DHCP, NAT, a static DNS answer, and the WAN/LAN firewall | `checks.vm-*` |
+| VM | `x86_64-test` boots with two virtual NICs. `vm-x86_64-test` checks the mount model. `vm-x86_64-debug` checks the serial root login, the shell after a failed state check, a missing stamp that does not reach multi-user, and a failed grow that still reaches multi-user. `vm-x86_64-slots` checks that `janus.slot` mounts slot A or slot B. `vm-x86_64-net` checks DHCP, NAT, a static DNS answer, and the WAN/LAN firewall. A later player check on this same guest may boot with the player enabled. It does not show a picture (D-0082, Q-0081). | `checks.vm-*` |
 | Board build | each board's image builds in CI (aarch64 daily, others weekly) | `checks.build-<board>` |
 | Hardware | Tier-1 boards boot-and-route on a lab bench (manual/semi-automated) | release checklist |
 | Chaos | power-cut loop on Tier-1 hardware (NFR-008) | release checklist |

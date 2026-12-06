@@ -15,8 +15,8 @@ are `docs/adr/`.
 ## 1. Phased roadmap
 
 1.0 is every Tier 1, Tier 2, and Tier 3 board in *10* and every
-peripheral marked supported there (D-0046). The phases below are the
-order the work landed. Tier 1 remains the release-blocking boot and
+peripheral marked supported there (D-0046). Phases 0–4 are the
+order the work landed. Phase 5 has not landed. Tier 1 remains the release-blocking boot and
 power-cut. Tier 3 ships the profile. The Future list stays after 1.0.
 
 ### Phase 0 — Foundations (repo skeleton)
@@ -42,7 +42,7 @@ power-cut. Tier 3 ships the profile. The Future list stays after 1.0.
 ### Phase 2 — Circumvention
 
 * Canonical node model, Janet normalizer (share links, Clash, sing-box),
-  matchers (regex, glob, PEG), groups, rules, traffic modes.
+  matchers (regex, glob, PEG), labels, rules, traffic modes.
 * sing-box renderer, TUN interception v4+v6, fail-closed.
 * DNS policy layer (split, encrypted, fake-IP, carrier-resolver policy,
   plaintext interception).
@@ -71,10 +71,18 @@ power-cut. Tier 3 ships the profile. The Future list stays after 1.0.
 * Maintenance page limited to status, maintenance actions, and hot overrides (*20*). Implemented; see Progress.
 * Operator manual in English, Russian, and Persian: build, flash, deploy, audit, A/B slots, the status panel, the maintenance page, Tier 3 boards, flow export, and the Prometheus endpoint. Implemented; see Progress.
 
+### Phase 5 — Set-top
+
+These rows have not landed. The switches stay off, so a 1.0 image does not start them (D-0046, D-0082). The contract stays *02* UC-27, FR-STB-001..007, D-0082, and D-0085.
+
+* Board profiles for `bestv-r3300-l` and `jiesai-s65` (*10* §3.9). The first lab note is how each unit boots. `le-potato` is not that recipe, and this row does not choose a RAM size, a CMA size, a bootloader, a device tree, or a flash procedure (FR-STB-007). The profile then routes with the features already in the tree: Ethernet, DHCP, and SSH, on an untagged WAN. A second port may be a USB NIC. One jack that carries an untagged LAN and a tagged uplink waits for the network row. `janus.video` lights `hdmi` without Kodi. `matched` keeps that scanout only while video is enabled.
+* Carrier network, on a board that already boots and on the new profiles (*06*, FR-NET-003, FR-NET-020). WAN VLAN and `role = "iptv"` install no default route. The operator writes the VLAN id, the client-sent DHCP options 60, 12, 61, and 125, and the multicast VLAN. A DHCP offer does not create a WAN. The player joins multicast on the board. IGMP proxy toward LANs may run beside that join. `registration.protocol` stays `none`. `eds` stays closed until a capture of this S65 writes the HTTP exchange (D-0084). One known address does not wait on that exchange.
+* The player package is pinned from the other project. This tree does not carry the LibreELEC v4l2-request patch or the Amlogic FFmpeg fork, and it files defects against that project. Kodi 22 is the release candidate. `bestv-r3300-l`, `jiesai-s65`, and `le-potato` use the Amlogic fork: hardware H.264, not 4K HEVC, because mainline `meson-vdec` does not declare HEVC for these chips. The Pi 4 4K HEVC package is the request patch and is a different aarch64 build. The profile enables in-tree `meson-vdec` and the redistributable firmware it requests.
+* Embed `kodi-gbm` and check in order: the connector `janus.video.output` names, a local file, one known multicast address, then `eds` after D-0084. `x86_64-test` checks evaluation and a boot. That check is not a picture (*24*).
+
 ### Future
 
-* WAN VLAN, the `iptv` role, and IGMP proxy (*06*, FR-NET-003, FR-NET-020).
-* A set-top host (*02* UC-27, FR-STB-001..007, D-0079). `lib.mkSetTop` builds it with `janus.network.wans` and without LANs, NAT, a DHCP server, or the proxy. `mkRouter` rejects `bestv-r3300-l` and `jiesai-s65`. Upstreams are `janus.network.wans`. `role = "default"` holds the default route. `role = "iptv"` is the optional second upstream and holds none. The operator writes the VLAN id, the client-sent DHCP options, the extra routes, the multicast VLAN, and IGMP `v2` or `v3` on those WANs. A DHCP offer does not create a WAN and does not fill those fields. Option 125 on the internet lease is that trigger on a carrier's own box, and this host does not implement it. Option 60, option 12, option 61, and a client-sent option 125 stay optional on `wans.<name>.dhcp`, because a carrier server may admit the discover only when they are present. Multicast is a join for the player, not IGMP proxy. `registration.protocol` defaults to `none`. `eds` is the authentication URL, the service account, and the service password, and it does not send until the HTTP exchange is written (D-0080). The set-top does not contact a carrier management server. The player is Kodi on HDMI, off unless enabled, with no X11 session. `compact` fails on a set-top board. `matched` on that board keeps Meson DRM/KMS, HDMI audio, and the infrared receiver. The R3300-L radio stays undeclared. Firmware a mainline driver requests is allowed. The two boards are in the lab and stay out of the 1.0 tiers. The image has not been booted on them. A 1.0 image does not build this host. An untagged household LAN plus tagged guest and IoT LANs stays the router (UC-03).
+* Set-top playback, `bestv-r3300-l`, `jiesai-s65`, WAN VLAN, and the `iptv` role are Phase 5.
 * Optional local configuration wizard, a front end for the build-host commands in *16*. No hosted build service.
 * A check that a destination refuses the exit because the address is in Iran, China, or Russia, for example Gemini. A country guessed from the node name, and a connect check (ping, TCP, or a handshake), do not show that refusal.
 * The maintenance page (*20*) is in the image. The retro console in *20* §7 is the design: no radius, no shadow, no gradient. The column is centered, fields are framed, and a short list is a choice of segments. Later work keeps that console. `janus --json status` is still the flat counter object, so the rich status rows appear when that payload has them.
@@ -284,7 +292,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
   D-0073 asks whether `compact` is removed or deprecated, leaving `standard` and `matched`. Not decided. D-0051 and D-0052 stay until then.
   D-0058 records the Soloist download and still asks how Ara240 and Hailo-10H reach an operator image.
   D-0065 asks whether Ethernet, then a Wi-Fi station, then WWAN, becomes the uplink order. Role and metric stay the order until that row is decided (D-0036).
-  D-0080 names `eds` and leaves the HTTP exchange unwritten. `none`, the WANs, and multicast do not wait on that exchange (D-0079).
+  D-0083 names `eds` and leaves the HTTP exchange unwritten. `none`, the WANs, and multicast do not wait on that exchange (D-0082).
 * sing-box renders D-0037 through D-0042: fake-IP for names that LAN
   will proxy, `strip-for-proxied` per name, one policy per LAN, region
   bootstrap addresses, and `janus dns check` once per LAN. xray 26 routes

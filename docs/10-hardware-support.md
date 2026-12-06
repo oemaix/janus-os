@@ -37,7 +37,9 @@ this bench has tried is *24*.
 | **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
-| **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
+| **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
+| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0. No profile yet (§3.9, D-0046). The lab unit has 8 GiB eMMC and an infrared receiver. The RTL8189FTV stays undeclared. |
+| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0. No profile yet (§3.9, D-0046). The lab unit has 8 GiB eMMC and an infrared receiver. This unit has no radio. The image does not depend on Wi-Fi. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
 Each board profile (`modules/boards/<board>.nix`) provides:
@@ -72,7 +74,9 @@ Janus image has since booted on that board, including Limine (*24*).
 | Disk | Samsung SSD PM83, ≈ 32 GB, kernel name `sda` on the E3800 SATA AHCI controller. The image is written over the whole disk. The OpenWrt squashfs partition table is not kept. |
 | Boot | Legacy BIOS only. The Janus image is GPT and boots with Limine (D-0029): stage 2 is the unformatted partition `JANUS_BIOS`, and `limine-bios.sys` plus `limine.conf` are on `JANUS_BOOT`. `limine.conf` sets `editor_enabled: no`. The lab unit's OpenWrt install uses GRUB; that bootloader is not part of the Janus image. UEFI and systemd-boot do not apply. Consoles: `tty0` and `ttyS0,115200n8` (16550A at I/O `0x3f8`). `/dev/rtc0` exists. No `/dev/watchdog`. |
 | NICs | Four Intel 82583V, driver `e1000e`, PCIe x1 Gen2, one function behind each root port. Probe order on that kernel: `01:00.0`, `02:00.0`, `03:00.0`, `04:00.0`. On that boot the kernel named them `eth0`–`eth3` in the same order. The profile matches the PCI paths and does not use `eth0`–`eth3`. MACs on the lab unit are sequential; they are not part of the profile. |
-| Absent | USB peripherals, Wi-Fi, Bluetooth, WWAN. The only USB device besides the root hub is the onboard Intel function `8087:07e6`. |
+| Video | One DB15 VGA port. The lab boot's `tty0` is that port. |
+| Audio | No audio jack. VGA carries no sound. With no Bluetooth dongle, playback is silent. Sound is `janus.audio` with `playback.output = bluetooth` and an allowlisted dongle. |
+| Absent | USB peripherals, Wi-Fi, onboard Bluetooth, WWAN. The only USB device besides the root hub is the onboard Intel function `8087:07e6`. |
 
 The case labels on the lab unit, on that same boot:
 
@@ -280,13 +284,16 @@ The overlay drops that group from the GPIO controller before the LED
 claims the pin (T-0060). The Pi 3 and Pi 4 define `alt0` and do not
 select it. The trigger is built in only when the switch is on.
 
-### 3.9 Planned set-top boards
+### 3.9 Bestv R3300-L and Jiesai S65
 
-These two boards are after 1.0 (D-0079, UC-27, FR-STB-007). They are
+These two boards are after 1.0 (D-0082, UC-27, FR-STB-007). They are
 not Tier 1, Tier 2, or Tier 3, so 1.0 does not include them (D-0046).
 There is no profile in the tree. Both units are in the lab and can be
 tested when the image exists. The Janus image has not been booted on
 either (*24*). `le-potato` stays the Libre Computer AML-S905X-CC.
+When a profile exists, `lib.mkRouter` accepts the board. The same
+image may route and play (§3.10). One Ethernet may carry an untagged
+LAN and a tagged uplink.
 
 | Board | SoC | What this request names | Attachment |
 |-------|-----|-------------------------|------------|
@@ -304,10 +311,55 @@ The S905L has no VP9 decode block. A later profile must not treat a VP9
 capability from `meson-vdec` as this chip. Redistributable firmware a
 mainline driver requests is allowed, including the meson vdec blobs
 (D-0010, FR-HW-006). The RTL8189FTV needs the out-of-tree `rtl8189fs`
-module. That driver is not added. CVBS is not part of the set-top.
-The infrared receiver is how the box is operated, so `compact` fails on
-these boards and `matched` keeps that receiver together with Meson
-DRM/KMS and HDMI audio (D-0079). Current router images do not change.
+module. That driver is not added. CVBS is not a `janus.video.output`
+name. The infrared receiver is how the box is operated, so `matched`
+keeps that receiver while the player is on (D-0082). Scanout follows
+`janus.video` (D-0085).
+
+### 3.10 Player boards
+
+The player is `janus.setTop` on `lib.mkRouter` (D-0082, FR-STB-005).
+The picture is `janus.video` (D-0085). `output` is a type, or a type
+plus a number. The number is present only when that board has more
+than one connector of that type, and it starts at 0. The types in this
+revision are `hdmi`, `vga`, and `dp`. A mini or micro plug uses that
+same type. A USB-C port that carries video is `hdmi` or `dp`, whichever
+alt mode the profile records for that jack. There is no `usbc` name.
+`edp` and `dsi` name a later panel. Each needs a display peripheral
+with a panel profile. No such peripheral exists in this revision, so
+those names fail evaluation. CVBS is not a name. A board with one
+connector still names it. `mode` is unset or `WIDTHxHEIGHT@RATE`.
+Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile
+on `edp` and `dsi`. A set value replaces that choice, for a sink that
+advertises a smaller mode than it can show and for a dummy plug.
+The player is off in a 1.0 image. The rows marked
+yes are the boards it is built for. `visionfive2` stays out: upstream has no player path for
+that SoC. `nanopi-r4s` has no video output. `rpi-zero-2w` stays out
+because it has 512 MiB. `x86_64-test` is the same CI guest. It may
+enable the player so evaluation and a boot check run. That check does
+not open a connector and does not decode on a SoC. There is no second
+CI board. The package, when
+the module exists, is
+`kodi-gbm` from nixos-26.05: Kodi 21.3 Omega, GLES, no X11, linked to
+FFmpeg 6.1.6. That FFmpeg has VAAPI and v4l2-m2m. It has no V4L2
+Request API. This revision does not apply the LibreELEC v4l2-request
+patch (written for FFmpeg 9), the Amlogic FFmpeg fork, or the StarFive
+OMX plugins.
+
+| Board | `janus.video.output` | Player | Decode with that package |
+|-------|---------------------|--------|--------------------------|
+| Libre Computer Le Potato (`le-potato`) | `hdmi` | yes | Software. Mainline `meson-vdec` is stateful H.264 and VP9. The Amlogic fork that would hand Kodi those frames is not applied. |
+| ROCK Pi 4C (`rockpi-4c`) | `hdmi` | yes | Software. Mainline stateless decode is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The v4l2-request FFmpeg patch is not applied. |
+| Raspberry Pi 4 / CM4 (`rpi4`) | `hdmi0` or `hdmi1`. On the Pi 4, `hdmi0` is the micro-HDMI next to the USB-C power inlet, and `hdmi1` is the other one. A CM4 needs a carrier that wires the named port. | yes | Software. The chip's H.264 block is stateful. HEVC is `rpivid` and needs the request API, which is not applied. |
+| Raspberry Pi 3 / 3+ (`rpi3`) | `hdmi` | yes | Software. The hardware decoder is H.264 only. A Pi 2 v1.2 uses this profile. |
+| Raspberry Pi 2 v1.1 (`rpi2`) | `hdmi` | yes | Software, same codec limit as the Pi 3, on a slower CPU. |
+| Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | VAAPI H.264 is in the stock FFmpeg, through i915. Bay Trail has no HEVC decoder. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. |
+| Bestv R3300-L (`bestv-r3300-l`) | `hdmi`, once a profile exists | yes, once a profile exists | Software. S905L has no VP9 block. The Amlogic fork is not applied. |
+| Jiesai S65 (`jiesai-s65`) | `hdmi`, once a profile exists | yes, once a profile exists | Software. S905L-B has no VP9 block. The Amlogic fork is not applied. |
+| StarFive VisionFive 2 (`visionfive2`) | HDMI | no | Upstream has no player path. `kodi-gbm` wants GLES, and this kernel has none for the IMG BXE. The vendor path is OMX and `wave5`. Those plugins are not applied. |
+| NanoPi R4S (`nanopi-r4s`) | none | no | No connector. The player fails evaluation. |
+| Raspberry Pi Zero 2 W (`rpi-zero-2w`) | The plug is mini-HDMI. The name would be `hdmi`. | no | 512 MiB. The player fails evaluation. |
+| `x86_64-test` | virtio, when the VM attaches one | CI only | The guest may enable the player. A passing check is the option and a boot, not a picture. Not a deployment board. |
 
 ## 4. Peripherals
 
