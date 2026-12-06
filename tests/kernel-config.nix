@@ -86,6 +86,22 @@ in
     matchedPi2 = matched "rpi2" {};
     matchedPi3 = matched "rpi3" {};
     matchedPi4 = matched "rpi4" {};
+    matchedJiesaiVideo = matched "jiesai-s65" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    };
+    matchedPi4Video = matched "rpi4" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi0";
+    };
+    matchedRockVideo = matched "rockpi-4c" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    };
+    matchedYanyuVideo = matched "yanyu-stx-r19f" {
+      janus.video.enable = true;
+      janus.video.output = "vga";
+    };
     matchedVf2 = matched "visionfive2" {};
     # janus.audio.enable on matched. generate-config.pl, not the attrset. T-0008.
     matchedPi4Audio = matched "rpi4" audioEmbedded;
@@ -282,6 +298,30 @@ in
     each riscv64 "$matchedVf2" on SOC_STARFIVE
     each riscv64 "$matchedVf2" off ARCH_SIFIVE ARCH_THEAD ARCH_SUNXI ARCH_VIRT DRM
     off x86_64 DRM "$matchedYanyu"
+    # janus.video on matched. generate-config.pl, not the attrset. T-0107.
+    exact aarch64 DRM y "$matchedJiesaiVideo"
+    exact aarch64 DRM_MESON m "$matchedJiesaiVideo"
+    exact aarch64 DRM_MESON_DW_HDMI m "$matchedJiesaiVideo"
+    exact aarch64 DRM_FBDEV_EMULATION y "$matchedJiesaiVideo"
+    off aarch64 DRM_DW_HDMI_I2S_AUDIO "$matchedJiesaiVideo"
+    off aarch64 SND_SOC_HDMI_CODEC "$matchedJiesaiVideo"
+    off aarch64 SND_MESON_AIU "$matchedJiesaiVideo"
+    exact aarch64 SOUND n "$matchedJiesaiVideo"
+    off aarch64 DRM_VC4_HDMI_CEC "$matchedJiesaiVideo"
+    exact aarch64 DRM_VC4 m "$matchedPi4Video"
+    exact aarch64 DRM_FBDEV_EMULATION y "$matchedPi4Video"
+    exact aarch64 SOUND m "$matchedPi4Video"
+    exact aarch64 SND_SOC_HDMI_CODEC m "$matchedPi4Video"
+    exact aarch64 SND_BCM2835 n "$matchedPi4Video"
+    off aarch64 DRM_VC4_HDMI_CEC "$matchedPi4Video"
+    exact aarch64 ROCKCHIP_DW_HDMI y "$matchedRockVideo"
+    exact aarch64 ROCKCHIP_VOP y "$matchedRockVideo"
+    off aarch64 DRM_DW_HDMI_I2S_AUDIO "$matchedRockVideo"
+    off aarch64 SND_SOC_ES8316 "$matchedRockVideo"
+    exact aarch64 SOUND n "$matchedRockVideo"
+    exact x86_64 DRM_I915 m "$matchedYanyuVideo"
+    exact x86_64 DRM_FBDEV_EMULATION y "$matchedYanyuVideo"
+    exact x86_64 SOUND n "$matchedYanyuVideo"
     on x86_64 DRM "$matchedX86"
     on x86_64 DRM_VIRTIO_GPU "$matchedX86"
     if [ "$fail" -ne 0 ]; then

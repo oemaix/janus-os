@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -96,4 +96,4 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0080 | Why is playback not a second image? | A Pi 4 can route, with or without the proxy, and play on its connector at the same time. A Jiesai S65 can serve an untagged household LAN and take its uplink on a tagged VLAN. `janus.setTop` is that player. `lib.mkRouter` builds the image. The boards that may play are *10* §3.10. See D-0082 and UC-27. |
 | Q-0081 | Why is there no second CI board for the player? | `x86_64-test` already boots under QEMU with `-display none`. Evaluation of the player options, and a boot that shows the unit came up, fit on that guest. A second board would copy it. The VM uses TCG and has no HDMI, no i915, and no `meson-vdec`. A green check there is not a picture. The picture stays a lab result (*24*). See D-0082 and *10* §3.10. |
 | Q-0082 | Why does the player not name its own connector? | A Pi 4 has two micro-HDMI ports. The picture is `janus.video`, the way shared sound is `janus.audio` and Soloist plays only when that switch is on. `output` is a connector the board profile lists. `janus.setTop.player.enable` fails while video is off or `output` is unset. The join and `eds` do not need a screen. See D-0085. |
-| Q-0083 | Why can the video mode be forced? | Some sinks advertise a 1080p monitor and still accept a 4K mode. A dummy HDMI plug has no real sink behind it. `janus.video.mode` unset follows EDID. A set value replaces that choice. `edp` and `dsi` take their timing from a panel profile instead of EDID. See D-0085. |
+| Q-0083 | Why can the video mode be forced? | Some sinks advertise a 1080p monitor and still accept a 4K mode. A dummy HDMI plug has no real sink behind it. `janus.video.mode` unset follows EDID. A set value replaces that choice and fails evaluation while `output` is unset. `edp` and `dsi` take their timing from a panel profile instead of EDID. See D-0085. |

@@ -10816,4 +10816,212 @@ EOF
       };
     }
   ];
+  # janus.video lights the named connector without Kodi. D-0085.
+  eval-video = let
+    one = board: extra:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.system.kernelProfile = "matched";
+        }
+        extra
+      ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = os: name: tri (patchOf os).structuredExtraConfig.${name};
+    params = os: lib.concatStringsSep " " os.config.boot.kernelParams;
+    dark = board: let
+      os = one board {};
+    in ''
+      echo ${lib.escapeShellArg "dark ${board}"}
+      test ${lib.escapeShellArg (sym os "DRM")} = n
+      if printf '%s\n' ${lib.escapeShellArg (params os)} | grep -q '^video='; then
+        echo ${lib.escapeShellArg "${board} sets a video mode while the picture is off"} >&2
+        exit 1
+      fi
+    '';
+    lit = board: output: mode: connector: checks: let
+      os = one board {
+        janus.video.enable = true;
+        janus.video.output = output;
+        janus.video.mode = mode;
+      };
+    in ''
+      echo ${lib.escapeShellArg "lit ${board} ${output}"}
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      test ${lib.escapeShellArg (sym os "DRM")} = y
+      test ${lib.escapeShellArg (sym os "DRM_FBDEV_EMULATION")} = y
+      printf '%s\n' ${lib.escapeShellArg (params os)} | tr ' ' '\n' | grep -qx ${lib.escapeShellArg "video=${connector}:${mode}e"}
+      test ${
+        if os.config.services.pipewire.enable
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if os.config.janus.audio.enable
+        then "yes"
+        else "no"
+      } = no
+      ${checks os}
+    '';
+    unset = one "jiesai-s65" {janus.video.enable = true;};
+    standard = mk [
+      {
+        janus.hardware.board = "le-potato";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.video.enable = true;
+        janus.video.output = "hdmi";
+        janus.video.mode = "1280x720@60";
+      }
+    ];
+  in
+    pkgs.runCommand "eval-video" {} ''
+      set -eu
+      ${dark "bestv-r3300-l"}
+      ${dark "jiesai-s65"}
+      ${dark "le-potato"}
+      ${dark "rpi4"}
+      ${dark "yanyu-stx-r19f"}
+      echo unset
+      test ${lib.escapeShellArg (sym unset "DRM")} = n
+      if printf '%s\n' ${lib.escapeShellArg (params unset)} | grep -q '^video='; then
+        echo "unset output sets a video mode" >&2
+        exit 1
+      fi
+      ${lit "jiesai-s65" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_MESON")} = m
+        test ${lib.escapeShellArg (sym os "DRM_MESON_DW_HDMI")} = m
+        test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "bestv-r3300-l" "hdmi" "1920x1080@50" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_MESON")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "le-potato" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_MESON")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+        test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
+      '')}
+      ${lit "rockpi-4c" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_ROCKCHIP")} = m
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_DW_HDMI")} = y
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_VOP")} = y
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_IOMMU")} = y
+        test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "rpi4" "hdmi0" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_VC4")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = m
+        test ${lib.escapeShellArg (sym os "SND_SOC_HDMI_CODEC")} = m
+        test ${lib.escapeShellArg (sym os "SND_BCM2835")} = n
+        test ${lib.escapeShellArg (sym os "DRM_VC4_HDMI_CEC")} = n
+      '')}
+      ${lit "rpi4" "hdmi1" "3840x2160@30" "HDMI-A-2" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_VC4")} = m
+      '')}
+      ${lit "rpi3" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_VC4")} = m
+      '')}
+      ${lit "rpi2" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_VC4")} = m
+      '')}
+      ${lit "yanyu-stx-r19f" "vga" "1920x1080@60" "VGA-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_I915")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      echo standard
+      printf '%s\n' ${lib.escapeShellArg (params standard)} | tr ' ' '\n' | grep -qx video=HDMI-A-1:1280x720@60e
+      test ${
+        if lib.any (p: p.name == "janus-kernel-matched" || p.name == "janus-kernel-compact") standard.config.boot.kernelPatches
+        then "yes"
+        else "no"
+      } = no
+      echo ok > "$out"
+    '';
+  eval-video-output-while-off = fail "eval-video-output-while-off" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-video-mode-without-output = fail "eval-video-mode-without-output" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.mode = "1920x1080@60";
+    }
+  ];
+  eval-video-mode-while-off = fail "eval-video-mode-while-off" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.mode = "1920x1080@60";
+    }
+  ];
+  eval-video-bad-name = fail "eval-video-bad-name" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "cvbs";
+    }
+  ];
+  eval-video-edp = fail "eval-video-edp" [
+    {
+      janus.hardware.board = "rpi4";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "edp";
+    }
+  ];
+  eval-video-rpi4-hdmi = fail "eval-video-rpi4-hdmi" [
+    {
+      janus.hardware.board = "rpi4";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-video-zero = fail "eval-video-zero" [
+    {
+      janus.hardware.board = "rpi-zero-2w";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-video-nanopi = fail "eval-video-nanopi" [
+    {
+      janus.hardware.board = "nanopi-r4s";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-video-bad-mode = fail "eval-video-bad-mode" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.video.mode = "1920x1080";
+    }
+  ];
+  eval-video-compact = fail "eval-video-compact" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.system.kernelProfile = "compact";
+      janus.video.enable = true;
+    }
+  ];
 }

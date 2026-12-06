@@ -117,6 +117,17 @@
   # janus.audio.recording.input = "usb";
   # janus.audio.recording.node = "alsa_input.usb";
 
+  # Picture. Off by default. output and mode are read only when enable
+  # is true. output is a connector docs/10 §3.10 lists for this board.
+  # compact fails while enable is true. matched keeps that scanout
+  # driver only then. mode unset follows EDID. A set mode replaces it
+  # and needs output.
+  # This does not start Kodi. The picture is silent until
+  # janus.audio.enable (D-0085).
+  # janus.video.enable = true;
+  # janus.video.output = "hdmi";
+  # janus.video.mode = "1920x1080@60";
+
   # Spotify Soloist. Off by default: no unit, secret, or package.
   # The key is one line in secrets/soloist/<host>.yaml. True needs
   # janus.audio.enable and a playback device. It installs the build

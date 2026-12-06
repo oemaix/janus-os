@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -97,7 +97,8 @@ direction in the string, so that check accepts it.
 
 `embedded` and `usb` need `kernelProfile` `standard` or `matched`.
 `compact` still drops kernel sound (D-0057). `matched` includes that
-device's driver when `enable` is true, and leaves `SOUND` off otherwise.
+device's driver when `enable` is true. `SOUND` stays off unless that
+device is selected. `janus.video` does not play sound (D-0085).
 Bluetooth playback does not turn kernel sound on. `embedded` is not a
 device on the NanoPi R4S. `janus.soloist.enable` needs `enable` and a
 playback device. Without playback, speech synthesis may still return
@@ -255,8 +256,9 @@ authentication URL, the service account, and the service password
 specified. The player does not invent one. It also does not contact a
 carrier management server. There is no channel-list option. The rows
 arrive in the `eds` exchange (D-0084). The player does not name a
-connector. The picture is `janus.video` (§1j, D-0085). Playback on
-that connector does not use `janus.audio`. Multicast and registration
+connector. The picture is `janus.video` (§1j, D-0085). While
+`janus.audio.enable` is false, that picture plays with no sound.
+Multicast and registration
 do not read `janus.video`.
 
 `kernelProfile` `compact` fails while `janus.video.enable` is true.
@@ -269,26 +271,29 @@ the lab (*24*). The image has not been booted on them.
 
 ## 1j. `janus.video`
 
-Not in the module tree. After 1.0 (D-0085, FR-HW-012). This is the
+In the module tree. After 1.0 (D-0085, FR-HW-012). This is the
 picture, the way `janus.audio` is the shared sound. `enable` defaults
 to false. There is no input. Setting `output` or `mode` while `enable` is false
 fails evaluation. `output` stays unset until chosen. `enable` may be
 true while it is still unset, and then no scanout driver is added.
+The picture comes up without Kodi.
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
 | `enable` | bool | `false` | Shared picture. `false` adds no scanout driver on `matched`. |
 | `output` | null or str | unset | A name *10* §3.10 lists for that board. The form is `hdmi`, `vga`, or `dp`, plus a number starting at 0 only when that board has more than one connector of that type. `rpi4` accepts `hdmi0` or `hdmi1`. `yanyu-stx-r19f` accepts `vga`. A board with one HDMI accepts `hdmi`. A USB-C video port uses `hdmi` or `dp`, the alt mode the profile records. `edp` and `dsi` fail until a display peripheral carries a panel profile. Any other name fails. CVBS is not a listed name. CEC is not a switch. |
-| `mode` | null or str | unset | Read only when `enable` is true. Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile on `edp` and `dsi`. A set value replaces that choice. The form is `WIDTHxHEIGHT@RATE`, and `RATE` is an integer hertz, such as `3840x2160@30`. Any other form fails evaluation. There is no color-depth option. |
+| `mode` | null or str | unset | Read only when `enable` is true. Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile on `edp` and `dsi`. A set value replaces that choice and fails evaluation while `output` is unset. The form is `WIDTHxHEIGHT@RATE`, and `RATE` is an integer hertz, such as `3840x2160@30`. Any other form fails evaluation. There is no color-depth option. |
 
 `compact` fails while `enable` is true. `matched` keeps the scanout
-driver for `output`, including HDMI audio and EDID where that connector
-has them, only when `enable` is true and `output` is set. With video
-off, `matched` keeps the current `DRM` cut. `x86_64-test` keeps virtio
-and bochs either way (D-0052). The picture works while `janus.audio`
-is absent. The Yanyu VGA port has no audio; sound there is
+driver for `output`, and EDID where that connector has it, only when
+`enable` is true and `output` is set. With video off, `matched` keeps
+the current `DRM` cut. `x86_64-test` keeps virtio and bochs either way
+(D-0052). The picture works while `janus.audio` is absent, and then it
+plays with no sound. Meson and Rockchip HDMI leave the HDMI codec off.
+The Pi HDMI driver depends on the kernel sound tree and still starts
+no player. The Yanyu VGA port has no audio; sound there is
 `janus.audio` bluetooth. `mode` unset follows EDID. A set `mode`
-replaces it. `janus.setTop.player.enable` needs `enable` and
+replaces it and fails evaluation while `output` is unset. `janus.setTop.player.enable` needs `enable` and
 `output`. It does not need `mode`. Multicast and registration do not.
 
 ## 2. `janus.hardware`
@@ -635,7 +640,7 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
-* `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE` and replaces that choice. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
+* `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
 * `janus.setTop` is not evaluated yet (D-0082, §1i). When the player is on, the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `compact` fails while video is enabled. `multicast.upstream` must name a WAN. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0083). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
 
 ## 13. `janus.debug`

@@ -156,10 +156,18 @@ names. An undeclared network device, Wi-Fi radio, cellular modem, or
 Bluetooth dongle is left out, and so are NVMe and virtio on a board
 that does not use them. Other SoC vendors are left out. A Rockchip
 board still includes that vendor's other chips. Display drivers stay
-out except the test VM, which keeps the virtio display. A Waveshare
+out except the test VM, which keeps the virtio display, and except a
+connector `janus.video` names while that switch is on. A Waveshare
 or SSD1306 panel is SPI or I²C, not a DRM panel. The test VM keeps virtio. `compact` leaves
 sound out. `matched` includes a board or USB audio driver only when
-`janus.audio.enable` is true.
+`janus.audio.enable` is true. `janus.video.enable` defaults to false.
+Setting `output` or `mode` while it is false fails the check. `output`
+is `hdmi` on one HDMI port, `hdmi0` or `hdmi1` on the Pi 4, and `vga`
+on the Yanyu. `compact` fails while the switch is on. With the switch
+on and `output` set, `matched` keeps that connector's driver and the
+picture comes up without Kodi and without sound. Sound is
+`janus.audio.enable`. The Yanyu VGA port has no audio jack. `mode` unset follows the
+display's EDID. A set mode is `WIDTHxHEIGHT@RATE` and needs `output`.
 
 Spotify Soloist stays out of the image unless `janus.soloist.enable` is
 set. The API key is one line in `secrets/soloist/<host>.yaml`, encrypted

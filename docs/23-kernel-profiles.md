@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -72,7 +72,8 @@ one of them is a change of those decisions, not a local cleanup.
    the virtio and bochs display, and SoC scanout that does not depend
    on ALSA. Pi HDMI depends on ALSA, so it is not in that set. The
    consoles are serial. `matched` then turns `DRM` off except on
-   `x86_64-test`, which keeps it for the virtio and bochs display.
+   `x86_64-test`, which keeps it for the virtio and bochs display, and
+   except a connector `janus.video` selects (D-0085).
    An HMI panel is not restored as a DRM panel. It is the SPI or I²C
    bus the panel uses.
 
@@ -81,14 +82,18 @@ one of them is a change of those decisions, not a local cleanup.
    are optional `n` unless a keeper names them. A keeper is this
    board's own Ethernet or storage, or a peripheral the configuration
    declares: a USB id, a WWAN mode, an onboard radio with
-   `match.onboard`, a Bluetooth dongle, an HMI bus, or an INA219.
+   `match.onboard`, a Bluetooth dongle, an HMI bus, an INA219, or
+   `janus.video.output` while `enable` is true.
    An undeclared device stays out. Onboard Bluetooth UART comes back
    only when playback is `bluetooth`.
 
 6. **Restore the device, not the subsystem.** A feature turns on the
    driver it uses. `janus.audio.enable` with an embedded or USB
    device turns `SOUND` back on and then only that device's driver.
-   Bluetooth playback does not turn sound on. One USB Wi-Fi stick
+   `janus.video` does not turn playback on. Meson, Rockchip, and Yanyu
+   VGA leave `SOUND` off. The Pi HDMI driver depends on the kernel
+   sound tree, so that connector turns `SOUND` on and still starts no
+   player. Bluetooth playback does not turn sound on. One USB Wi-Fi stick
    does not enable every WLAN vendor. `x86_64-test` restores virtio
    net, virtio block, and the virtio and bochs display, and no other
    board does.
@@ -184,7 +189,8 @@ Bluetooth, MMC, the NVMe host, AHCI, f2fs, vfat, virtio, simpledrm,
 and SoC scanout that does not depend on ALSA. Raspberry Pi HDMI
 (`DRM_VC4`) depends on `SND`, so it is not in the GPU list. The board
 consoles are serial. Rockchip and Meson scanout stay in `compact`.
-`matched` turns them off later.
+`matched` turns them off later, unless `janus.video` selects that
+connector (D-0085, T-0107).
 
 ## 6. `matched`
 
@@ -239,10 +245,13 @@ on `DRM`, or on `ARM_SCMI_PROTOCOL` (T-0042).
 
 `matched` sets `SPMI` `n` and the i.MX SCMI extensions `n` on ARM and
 RISC-V. `DRM` is `n` except on `x86_64-test`, which keeps it for the
-virtio and bochs display. The common-config DRM children that then
-stop being asked (`DRM_FBDEV_EMULATION`, `DRM_LOAD_EDID_FIRMWARE`,
-`DRM_DISPLAY_DP_AUX_CHARDEV`, `DRM_PANIC` and its screen, `DRM_NOVA`)
-are optional `n`. The same pass covers `FSL_MC_UAPI_SUPPORT` once
+virtio and bochs display, and except when `janus.video` selects a
+connector. That selection sets `DRM` `y` and leaves
+`DRM_FBDEV_EMULATION` `y` (T-0107). When `DRM` is `n`, the common-config
+DRM children that then stop being asked (`DRM_FBDEV_EMULATION`,
+`DRM_LOAD_EDID_FIRMWARE`, `DRM_DISPLAY_DP_AUX_CHARDEV`, `DRM_PANIC`
+and its screen, `DRM_NOVA`) are optional `n`. `DRM_FBDEV_EMULATION`
+is not in that list while a connector is selected. The same pass covers `FSL_MC_UAPI_SUPPORT` once
 `ARCH_LAYERSCAPE` is `n`, and `SUN8I_DE2_CCU` once `ARCH_SUNXI` is
 `n`.
 
@@ -265,6 +274,7 @@ keepers are:
 | Bluetooth dongle | `BT_HCIBTUSB` when a `bluetooth` peripheral is declared |
 | Onboard Bluetooth | `BT_HCIUART` when `janus.audio.enable` is true and playback is `bluetooth`, on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C |
 | `x86_64-test` | virtio net, virtio block, virtio SCSI, and the virtio and bochs display |
+| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off. Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off. The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
 
 An MMC host the initrd does not list stays built in: `MMC_MESON_GX`
 on Le Potato, the Bestv R3300-L, and the Jiesai S65, `MMC_BCM2835` on the Zero 2 W and the Pi 3, and
@@ -279,11 +289,16 @@ profile turns off. The initrd lists `pcie_brcmstb`, so the driver is
 ### 6.5 Sound
 
 `compact` leaves `SOUND` `n`. `matched` applies the sound catalog
-only when `janus.audio.enable` selects an embedded or USB device.
+when `janus.audio.enable` selects an embedded or USB device.
 The catalog is then optional `n` except that device's driver.
+`janus.video` does not apply it, except the Pi HDMI connector:
+`DRM_VC4` depends on `SND` and selects the HDMI codec, so that
+connector applies the catalog for the codec and still starts no player.
 Bluetooth playback does not turn `SOUND` on. `DRM_VC4` stays `n`
-even when the Pi sound driver is on. `SND_SOC_ROCKCHIP` is not a
-symbol on 6.18 and is not set (T-0018).
+even when the Pi sound driver is on, unless `janus.video` selects the
+Pi HDMI connector (T-0107). `SND_SOC_ROCKCHIP` is not a
+symbol on 6.18 and is not set (T-0018). Meson and Rockchip picture
+leave `DRM_DW_HDMI_I2S_AUDIO` and the analog card off.
 
 ## 7. Checks
 
@@ -297,13 +312,16 @@ absent line, because a child is not asked once its parent is `n`.
 The `compact` checks still expect `DRM_ROCKCHIP` and `DRM_MESON` on.
 A new file is invisible to the flake until `git add` (T-0008).
 
-## 8. Player, later
+## 8. Picture
 
-The cuts in this file stay as they are while `janus.video` is absent.
-`compact` fails while `janus.video.enable` is true. `matched` keeps
-the scanout driver for `janus.video.output`, including HDMI audio and
-EDID where that connector has them, only when `enable` is true and
-`output` is set (D-0085, FR-HW-012). The infrared receiver a set-top
-board declares stays with the player (D-0082, FR-STB-005). With video
-off, `matched` keeps `DRM` off except on `x86_64-test`. D-0051 and
-D-0052 stay that cut until the video module is built.
+`janus.video` is in the module tree (D-0085, FR-HW-012). `compact`
+fails while `enable` is true. `matched` keeps the scanout driver for
+`janus.video.output`, and EDID where that connector has it, only when
+`enable` is true and `output` is set. While `janus.audio.enable` is
+false, the picture plays with no sound.
+The infrared receiver a set-top board declares stays with the player,
+which is not built yet (D-0082, FR-STB-005). With video off, `matched`
+keeps `DRM` off except on `x86_64-test`. A set `mode` is a `video=`
+kernel parameter for that connector. A set `mode` while `output` is
+unset fails evaluation. Unset follows EDID through
+`DRM_FBDEV_EMULATION` (T-0107).

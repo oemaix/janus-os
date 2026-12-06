@@ -9,6 +9,8 @@
   bluetoothPlayback ? false,
   wantUsbAudio ? false,
   wantEmbeddedAudio ? false,
+  # null unless janus.video.enable is true and output is set. D-0085.
+  videoOutput ? null,
 }: let
   allow = import ../hardware/allowlist.nix;
   ps = lib.attrValues peripherals;
@@ -84,9 +86,22 @@
   # Onboard controllers are UART (Broadcom). A USB dongle stays btusb.
   # A2DP is BlueZ, not ALSA. D-0061, T-0011.
   wantOnboardBt = bluetoothPlayback && lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "rockpi-4c"];
-  # ALSA follows janus.audio.enable plus an embedded or USB device.
+  # Playback follows janus.audio.enable plus an embedded or USB device.
   # Bluetooth playback does not turn SOUND on. T-0018.
+  # The picture does not play sound. Pi HDMI depends on SND, so that
+  # connector turns the kernel sound tree on and still starts no player.
+  # Meson and Rockchip HDMI leave the I2S codec off. T-0107.
   wantSound = wantUsbAudio || wantEmbeddedAudio;
+  # Only a name *10* §3.10 lists for this board. A rejected name adds nothing.
+  wantMesonHdmi = videoOutput == "hdmi" && meson;
+  wantRockchipHdmi = videoOutput == "hdmi" && board == "rockpi-4c";
+  wantVc4 =
+    (videoOutput == "hdmi" && lib.elem board ["rpi2" "rpi3"])
+    || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4");
+  wantI915 = videoOutput == "vga" && board == "yanyu-stx-r19f";
+  wantScanout = wantMesonHdmi || wantRockchipHdmi || wantVc4 || wantI915;
+  # DRM_VC4 depends on SND. That is the display driver, not playback.
+  wantKernelSound = wantSound || wantVc4;
   wantNvme = board == "rockpi-4c" || board == "visionfive2";
   wantAhci = board == "yanyu-stx-r19f";
   wantVirtio = board == "x86_64-test";
@@ -322,6 +337,9 @@
     "SND_SEQ_DUMMY"
     "SND_USB_AUDIO"
     "SND_SOC"
+    # No arch dependency. autoModules sets it m once SOUND is on, and
+    # SND_SOC_AMD_ST_ES8336_MACH then selects SND_SOC_ES8316. T-0107.
+    "SND_SOC_AMD_ACP"
     "SND_BCM2835"
     "SND_BCM2835_SOC_I2S"
     "SND_DESIGNWARE_I2S"
@@ -344,7 +362,10 @@
     "SND_SOC_MT8365"
     "SND_SOC_MT8365_MT6357"
     "SND_MESON_AXG_SOUND_CARD"
+    "SND_MESON_AIU"
     "SND_MESON_GX_SOUND_CARD"
+    "SND_SOC_MESON_T9015"
+    "SND_SOC_HDMI_CODEC"
     "SND_SOC_QCOM"
     "SND_SOC_APQ8016_SBC"
     "SND_SOC_MSM8996"
@@ -505,6 +526,7 @@
       "SND_HDA_CODEC_ALC269"
     ])
     ++ (lib.optional (wantEmbeddedAudio && board == "x86_64-test") "SND_VIRTIO")
+    ++ (lib.optionals wantVc4 ["SND_SOC" "SND_SOC_HDMI_CODEC"])
   );
   # SND_HDA_HWDEP is a bool. m is not an answer. T-0001.
   keepSoundYes = lib.optionals (wantEmbeddedAudio && board == "yanyu-stx-r19f") [
@@ -685,20 +707,24 @@
     ++ lib.optionals aarch64 ["APPLE_AIC" "PCI_HOST_THUNDER_PEM" "FSL_MC_UAPI_SUPPORT"]
     ++ lib.optionals (aarch64 || armv7) ["SUN8I_DE2_CCU"]
     # common-config sets these required. DRM n hides the questions. T-0003.
-    ++ lib.optionals (board != "x86_64-test") [
-      "DRM_DISPLAY_DP_AUX_CHARDEV"
-      "DRM_FBDEV_EMULATION"
-      "DRM_LOAD_EDID_FIRMWARE"
-      "DRM_NOVA"
-      "DRM_PANIC"
-      "DRM_PANIC_SCREEN"
-      "DRM_PANIC_SCREEN_QR_CODE"
-      "AGP"
-      "VGA_SWITCHEROO"
-      "DRM_GMA500"
-      "DRM_I915_GVT"
-      "DRM_I915_GVT_KVMGT"
-    ];
+    ++ lib.optionals (board != "x86_64-test") (
+      [
+        "DRM_DISPLAY_DP_AUX_CHARDEV"
+        "DRM_LOAD_EDID_FIRMWARE"
+        "DRM_NOVA"
+        "DRM_PANIC"
+        "DRM_PANIC_SCREEN"
+        "DRM_PANIC_SCREEN_QR_CODE"
+        "AGP"
+        "VGA_SWITCHEROO"
+        "DRM_GMA500"
+        "DRM_I915_GVT"
+        "DRM_I915_GVT_KVMGT"
+      ]
+      # fbdev emulation is what lights the connector without Kodi.
+      # Optional n while the scanout driver is on leaves the plug dark. T-0107.
+      ++ lib.optional (!wantScanout) "DRM_FBDEV_EMULATION"
+    );
   # Nixpkgs aarch64 extraConfig is a string after structuredExtraConfig.
   # The last line in the answer file wins, so these are repeated on the
   # kernel patch. Optional, because the question disappears with the
@@ -734,14 +760,17 @@
   // lib.optionalAttrs (!wantAhci) {
     SATA_MOBILE_LPM_POLICY = lib.mkForce (lib.kernel.option (lib.kernel.freeform "3"));
   }
-  // lib.optionalAttrs wantSound (
+  // lib.optionalAttrs wantKernelSound (
     off (drop soundCatalog (keepSound ++ keepSoundYes))
     // asMod keepSound
     // asYes keepSoundYes
     // {
       SOUND = lib.mkForce lib.kernel.module;
       SND = lib.mkForce lib.kernel.module;
-      # Pi HDMI scanout depends on SND. The consoles stay serial.
+    }
+    # Pi HDMI depends on SND. Leave it off unless video names that port.
+    # Turning sound on for janus.audio does not light HDMI. T-0018, T-0107.
+    // lib.optionalAttrs (!wantVc4) {
       DRM_VC4 = lib.mkForce (lib.kernel.option lib.kernel.no);
     }
     // lib.optionalAttrs (wantEmbeddedAudio && board == "le-potato") {
@@ -753,14 +782,38 @@
   // asYes keepPlatform
   // off survivorOff
   // off stringOff
-  // lib.optionalAttrs (board != "x86_64-test") {
+  // lib.optionalAttrs (board != "x86_64-test" && !wantScanout) {
     # Scanout and DRM panels. The HMI panels are SPI or I²C.
     # x86_64-test keeps DRM for the virtio and bochs display.
+    # A selected connector turns DRM back on below. T-0107.
     DRM = lib.mkForce (lib.kernel.option lib.kernel.no);
   }
   # ARCH_MESON does not select these. The GXL pinctrl and reset
   # drivers are inside the menus. T-0041.
-  // lib.optionalAttrs meson (asYes ["PINCTRL" "RESET_CONTROLLER"]);
+  // lib.optionalAttrs meson (asYes ["PINCTRL" "RESET_CONTROLLER"])
+  # The connector named by janus.video.output. The picture leaves the
+  # HDMI codec off. The Pi driver selects its own. VGA has none. T-0107.
+  // lib.optionalAttrs wantScanout (
+    asYes (
+      ["DRM" "DRM_FBDEV_EMULATION"]
+      ++ lib.optionals wantRockchipHdmi ["ROCKCHIP_IOMMU" "ROCKCHIP_VOP" "ROCKCHIP_DW_HDMI"]
+    )
+    // asMod (
+      (lib.optionals wantMesonHdmi ["DRM_MESON" "DRM_MESON_DW_HDMI"])
+      ++ (lib.optionals wantRockchipHdmi ["DRM_ROCKCHIP"])
+      ++ (lib.optionals wantVc4 [
+        "DRM_VC4"
+        "SND_PCM"
+        # SND_PCM_ELD and SND_SOC_GENERIC_DMAENGINE_PCM are bools.
+        # DRM_VC4 selects them y. m is not an answer. T-0001, T-0107.
+      ])
+      ++ (lib.optional wantI915 "DRM_I915")
+    )
+    # DRM_MESON_DW_HDMI implies this. Answer n so the picture stays silent.
+    // lib.optionalAttrs (wantMesonHdmi || wantRockchipHdmi) {
+      DRM_DW_HDMI_I2S_AUDIO = lib.mkForce (lib.kernel.option lib.kernel.no);
+    }
+  );
 in {
   inherit symbols;
   extraConfig = lib.concatMapStrings (name: "${name}? n\n") stringOff;

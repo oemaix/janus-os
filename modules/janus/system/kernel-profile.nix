@@ -262,6 +262,10 @@
         config.janus.audio.playback.output == "embedded"
         || config.janus.audio.recording.input == "embedded"
       );
+    videoOutput =
+      if config.janus.video.enable && config.janus.video.output != null
+      then config.janus.video.output
+      else null;
   };
 in {
   options.janus.system.kernelProfile = mkOption {
@@ -279,10 +283,13 @@ in {
       keeps a driver only when this board or a declared peripheral uses
       it (D-0052). Foreign SoC platforms are off. One vendor platform
       stays, and that vendor's other SoCs stay with it. DRM stays only
-      on x86_64-test. An MMC host the initrd does not list stays built in.
+      on x86_64-test, unless janus.video.enable selects a connector
+      (D-0082). An MMC host the initrd does not list stays built in.
       Sound stays off unless janus.audio.enable selects an embedded or USB
-      device. compact still drops that sound. Compute accelerators stay
-      off (D-0057, D-0061).
+      device. janus.video does not play sound. The Pi HDMI driver depends
+      on the kernel sound tree and still starts no player. compact still
+      drops that sound and fails while video is enabled. Compute
+      accelerators stay off (D-0057, D-0061, D-0082).
     '';
   };
 

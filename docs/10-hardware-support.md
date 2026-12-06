@@ -350,6 +350,8 @@ connector still names it. `mode` is unset or `WIDTHxHEIGHT@RATE`.
 Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile
 on `edp` and `dsi`. A set value replaces that choice, for a sink that
 advertises a smaller mode than it can show and for a dummy plug.
+Sound is `janus.audio`. While that switch is false, the picture plays
+with no sound (D-0085).
 The player is off in a 1.0 image. The rows marked
 yes are the boards it is built for. `visionfive2` stays out: upstream has no player path for
 that SoC. `nanopi-r4s` has no video output. `rpi-zero-2w` stays out

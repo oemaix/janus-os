@@ -20,6 +20,7 @@
     ./secrets.nix
     ./deploy.nix
     ./audio.nix
+    ./video.nix
     ./http.nix
     ./speech.nix
     ./soloist.nix
