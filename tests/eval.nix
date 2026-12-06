@@ -9717,6 +9717,38 @@ EOF
       janus.edge.speech.asr.enable = true;
     }
   ];
+  eval-speech-asr-jiesai = fail "eval-speech-asr-jiesai" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.asr.enable = true;
+    }
+  ];
+  eval-speech-tts-bestv = let
+    os = mk [
+      {
+        janus.hardware.board = "bestv-r3300-l";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.edge.api.enable = true;
+        janus.edge.api.tokenSecret = "edge-api-router";
+        janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+        janus.edge.speech.tts.enable = true;
+        janus.edge.speech.tts.voice = "en_US-lessac-medium";
+      }
+    ];
+  in
+    pkgs.runCommand "eval-speech-tts-bestv" {} ''
+      test ${
+        if os.config.environment.etc ? "janus/speech.json"
+        then "yes"
+        else "no"
+      } = yes
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      echo ok > "$out"
+    '';
   eval-speech-tts-zero = fail "eval-speech-tts-zero" [
     {
       janus.hardware.board = "rpi-zero-2w";
@@ -10640,4 +10672,148 @@ EOF
       grep -q 'linux,default-trigger = "heartbeat"' rock-merged.dts
       echo ok > "$out"
     '';
+  # Bestv R3300-L and Jiesai S65. One eth0, untagged DHCP WAN, and SSH.
+  # No second port, bootloader, device tree, RAM size, or CMA. FR-STB-007.
+  eval-amlogic-tv = let
+    one = board: extra:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.network.wans.uplink = {
+            uplink = "eth0";
+            mode = "dhcp";
+            role = "default";
+          };
+        }
+        extra
+      ];
+    matched = board:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.system.kernelProfile = "matched";
+        }
+      ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = os: name: tri (patchOf os).structuredExtraConfig.${name};
+    boards = ["bestv-r3300-l" "jiesai-s65"];
+    script = lib.concatMapStrings (board: let
+      os = one board {};
+      kern = matched board;
+      wan = os.config.systemd.network.networks."40-wan-uplink";
+      listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
+      params = lib.concatStringsSep " " os.config.boot.kernelParams;
+      modules = lib.concatStringsSep " " os.config.boot.kernelModules;
+      image = os.config.system.build.janusBoardImage;
+    in ''
+      echo ${lib.escapeShellArg board}
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      test ${
+        if os.config.janus.network.ports.eth0.device == null
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+      test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
+      test ${
+        if os.config.services.openssh.enable
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if os.config.services.openssh.settings.PasswordAuthentication == false
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.access.ssh.zones)} = lan,mgmt
+      test ${lib.escapeShellArg (image.dtbName or "")} = ""
+      test ${lib.escapeShellArg (image.firmwareInstall or "")} = ""
+      test ${
+        if image.amlogicSd or false
+        then "yes"
+        else "no"
+      } = no
+      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 0
+      test ${toString (image.emmcLimitMiB or 0)} = 8192
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq 'cma=|mem='; then
+        echo ${lib.escapeShellArg "${board} sets a RAM or CMA size"} >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw mmc_block
+      if printf '%s\n' ${lib.escapeShellArg listed} | grep -qw meson-gx-mmc; then
+        echo ${lib.escapeShellArg "${board} initrd lists meson-gx-mmc"} >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg modules} | grep -q rtl8189; then
+        echo ${lib.escapeShellArg "${board} loads rtl8189"} >&2
+        exit 1
+      fi
+      test ${lib.escapeShellArg (sym kern "DWMAC_MESON")} = m
+      test ${lib.escapeShellArg (sym kern "MESON_GXL_PHY")} = m
+      test ${lib.escapeShellArg (sym kern "MMC_MESON_GX")} = y
+      test ${lib.escapeShellArg (sym kern "ARCH_MESON")} = y
+      test ${lib.escapeShellArg (sym kern "PINCTRL")} = y
+      test ${lib.escapeShellArg (sym kern "RESET_CONTROLLER")} = y
+      test ${lib.escapeShellArg (sym kern "DRM")} = n
+      test ${lib.escapeShellArg (sym kern "DRM_MESON")} = n
+      test ${lib.escapeShellArg (sym kern "BRCMFMAC")} = n
+      test ${lib.escapeShellArg (sym kern "RTL8XXXU")} = n
+      test ${lib.escapeShellArg (sym kern "RTL8192CU")} = n
+    '')
+    boards;
+  in
+    pkgs.runCommand "eval-amlogic-tv" {} ''
+      set -eu
+      . ${../pkgs/slot-layout.sh}
+      test "$(slot_layout_mib 0 256 64 2560 512)" = 6018
+      over=$(slot_layout_mib 0 256 64 4096 512)
+      test "$over" -gt 8192
+      grep -F -q -- 'slot_layout_mib' ${../pkgs/image.nix}
+      grep -F -q -- 'emmcLimitMiB' ${../pkgs/image.nix}
+      grep -F -q -- 'emmcLimitMiB' ${../modules/janus/storage/default.nix}
+      ${script}
+      echo ok > "$out"
+    '';
+  eval-amlogic-tv-cma = fail "eval-amlogic-tv-cma" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      boot.kernelParams = ["cma=256M"];
+    }
+  ];
+  eval-amlogic-tv-dtb = fail "eval-amlogic-tv-dtb" [
+    {
+      janus.hardware.board = "bestv-r3300-l";
+      janus.access.ssh.authorizedKeys = [key];
+      system.build.janusBoardImage = {
+        dtbName = "meson-gxl-s905x-p212.dtb";
+      };
+    }
+  ];
+  eval-amlogic-tv-slots = fail "eval-amlogic-tv-slots" [
+    {
+      janus.hardware.board = "jiesai-s65";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.storage.slots.enable = true;
+      janus.storage.nix.minimumSize = "6G";
+    }
+  ];
+  eval-amlogic-tv-radio = fail "eval-amlogic-tv-radio" [
+    {
+      janus.hardware.board = "bestv-r3300-l";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.peripherals.radio = {
+        class = "wifi";
+        match.onboard = true;
+      };
+    }
+  ];
 }

@@ -166,9 +166,10 @@ a 1.0 image. The programs run on the CPU (D-0062).
 the update (T-0020).
 
 Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le
-Potato, and the VisionFive 2. Synthesis fails evaluation on the Zero
-2 W and the VisionFive 2. The Pi 2, the Pi 3, and Le Potato may enable
-synthesis only. The ROCK Pi 4C, the Pi 4, the NanoPi R4S, the Yanyu,
+Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65.
+Synthesis fails evaluation on the Zero 2 W and the VisionFive 2. The
+Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may
+enable synthesis only. The ROCK Pi 4C, the Pi 4, the NanoPi R4S, the Yanyu,
 and `x86_64-test` may enable either. The Pi 4 and the NanoPi R4S
 profiles do not name a RAM SKU. The fit is the 4 GiB board. The Yanyu
 does not hold conversation pace. `x86_64-test` is the CI image.
@@ -262,9 +263,9 @@ do not read `janus.video`.
 `matched` keeps the scanout driver for `janus.video.output` only while
 that switch is on and `output` is set, and keeps the current `DRM` cut
 while video is off (D-0052). `bestv-r3300-l` and
-`jiesai-s65` are not in `janus.hardware.board` until a profile exists.
-Both units are in the lab (*24*). The image has not been booted on
-them.
+`jiesai-s65` are board ids. The profile names `eth0` and does not
+choose a bootloader or a device tree (*10* §3.9). Both units are in
+the lab (*24*). The image has not been booted on them.
 
 ## 1j. `janus.video`
 
@@ -294,7 +295,7 @@ replaces it. `janus.setTop.player.enable` needs `enable` and
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `board` | enum | — (required) | `rpi-zero-2w` `rpi2` `rpi3` `rpi4` `nanopi-r4s` `rockpi-4c` `le-potato` `visionfive2` `yanyu-stx-r19f` `x86_64-test` |
+| `board` | enum | — (required) | `rpi-zero-2w` `rpi2` `rpi3` `rpi4` `nanopi-r4s` `rockpi-4c` `le-potato` `bestv-r3300-l` `jiesai-s65` `visionfive2` `yanyu-stx-r19f` `x86_64-test` |
 | `peripherals.<name>.class` | enum | — | `wifi` `nic` `wwan` `bluetooth` `hmi` `power`. A `bluetooth` row selects the dongle driver. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth` (D-0061). `recording.input = bluetooth` still fails while HFP and HSP stay off. An Ara240 or Hailo-10H class is later work (*13*, D-0056) and is not an option in this tree. |
 | `peripherals.<name>.match` | attrs | — | `usbVendorProduct = "0bda:8153"`, `usbPath` (kernel USB port, such as `1-1.2`), `mac`, or `pciSlot`. Two Wi-Fi sticks of one USB id need a distinct `usbPath` or a distinct `mac` (*10* §4.4, D-0071). `onboard = true` is the radio soldered to the board (*10* §4.7, §4.10, §4.12). `i2cAddress` is the I²C address of a `power` peripheral, such as `"0x40"` (*10* §4.5). |
 | `peripherals.<name>.wwan.mode` | enum | `auto` | `auto` uses the mode the allowlist records for that USB ID (*10* §4.2). Explicit values: `ecm` `ncm` `rndis` `qmi` `mbim`. |
@@ -631,11 +632,11 @@ export`. `janus-build fleet pull` writes leases into
 * A `wwan` peripheral whose USB ID is not on the allowlist fails evaluation.
 * `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded` and `usb` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded or USB driver only when `enable` is true.
 * `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone other than `wan`, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
-* `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive 2. Synthesis fails on the Zero 2 W and the VisionFive 2. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
+* `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE` and replaces that choice. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
-* `janus.setTop` is not evaluated yet (D-0082, §1i). When the player is on, the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `compact` fails while video is enabled. `multicast.upstream` must name a WAN. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0083). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are not board ids until a profile exists.
+* `janus.setTop` is not evaluated yet (D-0082, §1i). When the player is on, the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `compact` fails while video is enabled. `multicast.upstream` must name a WAN. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0083). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
 
 ## 13. `janus.debug`
 

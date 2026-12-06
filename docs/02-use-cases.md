@@ -322,9 +322,11 @@ requirements it drives (see *03 — Requirements*).
      `janus.audio.playback` when the call asks for that and the device
      is set.
   3. A board that cannot run the enabled program fails evaluation, so
-     the image is not built. The Zero 2 W cannot run either. The Pi 2,
-     the Pi 3, and Le Potato can run synthesis and cannot run
-     recognition.
+     the image is not built. Recognition fails on the Zero 2 W, the
+     Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L,
+     and the Jiesai S65. Synthesis fails on the Zero 2 W and the
+     VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
+     and the Jiesai S65 may enable synthesis only.
 * **Drives:** FR-SVC-004, FR-SEC-013, FR-HW-009, D-0062
 
 ### UC-26 Carry a Le Potato between a café and a hotel

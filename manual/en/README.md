@@ -187,9 +187,11 @@ The token is one line in `secrets/edge-api/<host>.yaml`.
 Recognition is
 whisper.cpp with the multilingual base weights. Synthesis is Piper.
 A board that cannot run the program that is switched on fails the
-check. The Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive
-2 cannot run recognition. The Zero 2 W and the VisionFive 2 cannot run
-synthesis. The Pi 2, the Pi 3, and Le Potato can run synthesis alone.
+check. The Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive
+2, the Bestv R3300-L, and the Jiesai S65 cannot run recognition. The
+Zero 2 W and the VisionFive 2 cannot run synthesis. The Pi 2, the Pi 3,
+Le Potato, the Bestv R3300-L, and the Jiesai S65 can run synthesis
+alone.
 
 `janus.system.region` is `cn` (the default), `ru`, or `ir`. It chooses the
 domestic resolver. For `ru`, `janus.proxy.blockQuic` defaults to true

@@ -136,8 +136,10 @@
   # listener is off. The token is one line in secrets/edge-api/<host>.yaml.
   # Recognition is whisper.cpp base. Synthesis is Piper. tts.voice is a
   # locked id ll_CC-name-quality. Recognition fails on the Zero 2 W, the
-  # Pi 2, the Pi 3, Le Potato, and the VisionFive 2. Synthesis fails on
-  # the Zero 2 W and the VisionFive 2 (D-0062). A 1.0 image leaves both
+  # Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and
+  # the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2.
+  # The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65
+  # may enable synthesis only (D-0062). A 1.0 image leaves both
   # switches off. janus.edge.llm is not an option yet.
   # janus.edge.api.enable = true;
   # janus.edge.api.tokenSecret = "edge-api-janus";

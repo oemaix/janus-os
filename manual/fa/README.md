@@ -183,8 +183,9 @@ Soloist بلوتوث و PipeWire را روشن می‌کند، روی بلندگ
 ۱٫۰ آن‌ها را راه نمی‌اندازد (D-0062). توکن یک خط در
 `secrets/edge-api/<host>.yaml` است. تشخیص، whisper.cpp با وزن‌های چندزبانهٔ base است. سنتز
 Piper است. بردی که برنامهٔ روشن‌شده را نکشد، ارزیابی را ناموفق می‌کند.
-Zero 2 W، Pi 2، Pi 3، Le Potato و VisionFive 2 تشخیص را نمی‌کشند.
-Zero 2 W و VisionFive 2 سنتز را نمی‌کشند. Pi 2، Pi 3 و Le Potato
+Zero 2 W، Pi 2، Pi 3، Le Potato، VisionFive 2، Bestv R3300-L و
+Jiesai S65 تشخیص را نمی‌کشند. Zero 2 W و VisionFive 2 سنتز را
+نمی‌کشند. Pi 2، Pi 3، Le Potato، Bestv R3300-L و Jiesai S65
 می‌توانند فقط سنتز را روشن کنند.
 
 `janus.system.region` برابر `cn` (پیش‌فرض)، `ru` یا `ir` است. حل‌کننده داخلی از

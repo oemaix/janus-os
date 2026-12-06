@@ -86,11 +86,13 @@ host's directory, or under `common/` when every host imports them.
 
 The player is `janus.setTop` on `lib.mkRouter` (D-0082). It is not a
 second constructor, and the options are not in the flake. `bestv-r3300-l`
-and `jiesai-s65` have no profile yet, so they are not board ids. The
+and `jiesai-s65` are board ids. The profile does not choose a
+bootloader, a device tree, or a flash procedure (*10* §3.9). The
 image rules are the same: the workstation builds it, the board only
 runs it, and the root and the store are read-only. The boot medium on
 those two boards is 8 GiB eMMC, so the slot layout has to fit that
-part.
+part. The image build measures the Nix partition and refuses a layout
+over 8192 MiB.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is
@@ -126,7 +128,7 @@ router go through hot overrides instead.
 
 | Board | System | Binary cache | Default build strategy |
 |-------|--------|--------------|------------------------|
-| RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
+| RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato, Bestv R3300-L, Jiesai S65 | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
 | RPi 2 (BCM2836) | `armv7l-linux` | none (community only) | cross-compilation required; expect long builds; Tier 3 |
 | VisionFive 2 | `riscv64-linux` | none | cross-compilation; Tier 3 |
 | Yanyu STX-R19F and the test target | `x86_64-linux` | yes | native on the build host. The STX-R19F image boots with Limine on legacy BIOS, not UEFI. |

@@ -50,12 +50,19 @@
   # GPT. docs/10 §3.6, D-0055.
   amlogicSd ? false,
   gptFix ? null,
+  # Refuse a slot layout larger than this, after the Nix partition is
+  # measured. Null skips the check. docs/10 §3.9, FR-STB-007.
+  emmcLimitMiB ? null,
 }: let
   limineBoot = import ./limine-boot.nix {inherit limine;};
   slotsFlag =
     if slots
     then "1"
     else "0";
+  emmcLimit =
+    if emmcLimitMiB == null
+    then ""
+    else toString emmcLimitMiB;
 in
   stdenvNoCC.mkDerivation {
     name = "janus-${hostName}-image";
@@ -93,6 +100,7 @@ in
       hostName
       ;
 
+    emmcLimitMiB = emmcLimit;
     slots = slotsFlag;
     passthru =
       {
@@ -153,6 +161,7 @@ in
       # Populate an f2fs image from a directory. Prints the size in MiB.
       # The sixth argument, when non-empty, is the exact size in MiB.
       . ${./f2fs-mib.sh}
+      . ${./slot-layout.sh}
       make_f2fs() {
         local label="$1" src="$2" out="$3" min_mib="$4" slack="$5" exact="$6"
         local mib
@@ -174,6 +183,13 @@ in
       if [ "$slots" = 1 ]; then
         make_f2fs "''${rootLabel}_B" rootfs root-b.img 0 0 "$root_mib" >/dev/null
         make_f2fs "''${nixLabel}_B" nixfs nix-b.img 0 0 "$nix_mib" >/dev/null
+      fi
+      if [ -n "$emmcLimitMiB" ]; then
+        slot_total=$(slot_layout_mib "$firmwareOffsetMiB" "$bootMiB" "$root_mib" "$nix_mib" "$stateMiB")
+        if [ "$slot_total" -gt "$emmcLimitMiB" ]; then
+          echo "janus: slot layout is ''${slot_total} MiB. The eMMC is ''${emmcLimitMiB} MiB (FR-STB-007)." >&2
+          exit 1
+        fi
       fi
 
       truncate -s "''${stateMiB}M" state.img

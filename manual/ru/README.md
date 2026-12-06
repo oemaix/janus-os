@@ -186,9 +186,9 @@ USB-интерфейс — это `"usb"`. Обоим нужен `janus.audio.pl
 `secrets/edge-api/<host>.yaml`. Распознавание — whisper.cpp с
 многоязычными весами base. Синтез — Piper. Плата, которая не тянет
 включённую программу, не проходит проверку. Zero 2 W, Pi 2, Pi 3,
-Le Potato и VisionFive 2 не тянут распознавание. Zero 2 W и
-VisionFive 2 не тянут синтез. Pi 2, Pi 3 и Le Potato могут включить
-только синтез.
+Le Potato, VisionFive 2, Bestv R3300-L и Jiesai S65 не тянут
+распознавание. Zero 2 W и VisionFive 2 не тянут синтез. Pi 2, Pi 3,
+Le Potato, Bestv R3300-L и Jiesai S65 могут включить только синтез.
 
 `janus.system.region` — это `cn` (по умолчанию), `ru` или `ir`. От него зависит
 внутренний резолвер. Для `ru` значение `janus.proxy.blockQuic` по

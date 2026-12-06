@@ -17,6 +17,9 @@
   hasClass = class: lib.any (p: p.class == class) ps;
   onboardWifi = lib.any (p: p.class == "wifi" && (p.match.onboard or false)) ps;
   pi = lib.elem board ["rpi-zero-2w" "rpi2" "rpi3" "rpi4"];
+  # S905X, S905L, and S905L-B. The television boards do not take the
+  # Le Potato boot recipe. docs/10 §3.9.
+  meson = lib.elem board ["le-potato" "bestv-r3300-l" "jiesai-s65"];
   hmiPi = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4"];
 
   modeOf = p:
@@ -212,9 +215,9 @@
     ++ (lib.optional (board == "nanopi-r4s") "R8169")
     ++ (lib.optional (board == "rpi4") "BCMGENET")
     ++ (lib.optional (board == "rpi4") "PCIE_BRCMSTB")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "visionfive2"]) ["STMMAC_ETH"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["STMMAC_ETH"])
     ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c"]) ["DWMAC_ROCKCHIP" "REALTEK_PHY"])
-    ++ (lib.optionals (board == "le-potato") ["DWMAC_MESON" "MESON_GXL_PHY"])
+    ++ (lib.optionals meson ["DWMAC_MESON" "MESON_GXL_PHY"])
     ++ (lib.optionals (board == "visionfive2") ["DWMAC_STARFIVE" "MOTORCOMM_PHY"])
     ++ (lib.optional (board == "rpi4") "BROADCOM_PHY")
     ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c"]) ["MMC_DW_ROCKCHIP"])
@@ -251,7 +254,7 @@
     (lib.optional (board == "yanyu-stx-r19f") "NET_VENDOR_INTEL")
     ++ (lib.optional (board == "nanopi-r4s") "NET_VENDOR_REALTEK")
     ++ (lib.optional (board == "rpi4") "NET_VENDOR_BROADCOM")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "visionfive2"]) ["NET_VENDOR_STMICRO"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["NET_VENDOR_STMICRO"])
     ++ (lib.optional wantUsbNet "USB_NET_DRIVERS")
     ++ (lib.optional wantWifi "WLAN")
     ++ (lib.optionals onboardWifi ["WLAN_VENDOR_BROADCOM" "BRCMFMAC_SDIO"])
@@ -266,7 +269,7 @@
   # card is the Arasan host, so that symbol stays y on every image.
   # docs/10 §3, §4.7, and §4.12. T-0005.
   keepBuiltin =
-    (lib.optional (board == "le-potato") "MMC_MESON_GX")
+    (lib.optional meson "MMC_MESON_GX")
     ++ (lib.optionals (lib.elem board ["rpi-zero-2w" "rpi3"]) ["MMC_BCM2835"])
     ++ (lib.optional (board == "rpi4") "MMC_SDHCI_IPROC");
 
@@ -512,7 +515,7 @@
   # symbols are not named. ARCH_STARFIVE follows SOC_STARFIVE.
   # ARCH_MICROCHIP on arm64, and ARCH_BCM_IPROC and ARCH_BCM_MOBILE on
   # armv7, have no prompt. D-0052, T-0041, T-0042.
-  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "le-potato"];
+  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65"];
   armv7 = board == "rpi2";
   riscv = board == "visionfive2";
   keepPlatform =
@@ -520,7 +523,7 @@
     then ["ARCH_BCM" "ARCH_BCM2835"]
     else if lib.elem board ["nanopi-r4s" "rockpi-4c"]
     then ["ARCH_ROCKCHIP"]
-    else if board == "le-potato"
+    else if meson
     then ["ARCH_MESON"]
     else if board == "visionfive2"
     then ["SOC_STARFIVE"]
@@ -757,7 +760,7 @@
   }
   # ARCH_MESON does not select these. The GXL pinctrl and reset
   # drivers are inside the menus. T-0041.
-  // lib.optionalAttrs (board == "le-potato") (asYes ["PINCTRL" "RESET_CONTROLLER"]);
+  // lib.optionalAttrs meson (asYes ["PINCTRL" "RESET_CONTROLLER"]);
 in {
   inherit symbols;
   extraConfig = lib.concatMapStrings (name: "${name}? n\n") stringOff;

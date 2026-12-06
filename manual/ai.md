@@ -321,8 +321,11 @@ Read this file before answering a question about using Janus OS.
   released Piper from https://github.com/OHF-Voice/piper1-gpl.
   `tts.voice` is a locked id `ll_CC-name-quality`. `asr.language` is
   unset or a language id of that `base` model. Recognition fails on
-  `rpi-zero-2w`, `rpi2`, `rpi3`, `le-potato`, and `visionfive2`.
-  Synthesis fails on `rpi-zero-2w` and `visionfive2`. The accelerator
+  `rpi-zero-2w`, `rpi2`, `rpi3`, `le-potato`, `visionfive2`,
+  `bestv-r3300-l`, and `jiesai-s65`.
+  Synthesis fails on `rpi-zero-2w` and `visionfive2`. The Pi 2, the Pi 3,
+  Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis
+  only. The accelerator
   does not run speech. `janus.edge` is a namespace and has no switch.
   `janus.edge.llm` is not an option yet. Do not invent an option outside
   *08* §1c, §1d, and §1e.

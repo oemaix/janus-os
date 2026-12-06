@@ -22,7 +22,9 @@
     "ht" "ps" "tk" "nn" "mt" "sa" "lb" "my" "bo" "tl" "mg" "as" "tt" "haw" "ln" "ha" "ba" "jw" "su" "yue"
   ];
   asrBoards = ["rockpi-4c" "rpi4" "nanopi-r4s" "yanyu-stx-r19f" "x86_64-test"];
-  ttsBoards = asrBoards ++ ["rpi2" "rpi3" "le-potato"];
+  # Synthesis is the smaller program. Le Potato and these two television
+  # boards are the S905 class. Recognition stays the 4 GiB fit (D-0062).
+  ttsBoards = asrBoards ++ ["rpi2" "rpi3" "le-potato" "bestv-r3300-l" "jiesai-s65"];
   voiceForm = id: builtins.match "[a-z][a-z]_[A-Z][A-Z]-[A-Za-z0-9_]+-(x_low|low|medium|high)" id != null;
   on = cfg.asr.enable || cfg.tts.enable;
   local = (cfg.asr.enable && audio.recording.input != null) || (cfg.tts.enable && audio.playback.output != null);
@@ -149,7 +151,7 @@ in {
         assertion = !cfg.asr.enable || lib.elem board asrBoards;
         message = ''
           janus.edge.speech.asr.enable cannot run on ${board}.
-          Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive 2.
+          Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65.
         '';
       }
       {

@@ -38,8 +38,8 @@ this bench has tried is *24*.
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
-| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0. No profile yet (§3.9, D-0046). The lab unit has 8 GiB eMMC and an infrared receiver. The RTL8189FTV stays undeclared. |
-| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0. No profile yet (§3.9, D-0046). The lab unit has 8 GiB eMMC and an infrared receiver. This unit has no radio. The image does not depend on Wi-Fi. |
+| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). One `eth0`. The profile does not choose a WAN, a bootloader, a device tree, or a flash procedure. The lab unit has 8 GiB eMMC and an infrared receiver. The RTL8189FTV stays undeclared. |
+| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). The same Ethernet profile. This unit has no radio. The image does not depend on Wi-Fi. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
 Each board profile (`modules/boards/<board>.nix`) provides:
@@ -53,6 +53,10 @@ Each board profile (`modules/boards/<board>.nix`) provides:
   from SoC serial; RPi USB NIC enumeration order → match by path);
 * thermal/fan hooks if any; onboard status LEDs when the board has them
   (§3.2 for the NanoPi R4S).
+
+`bestv-r3300-l` and `jiesai-s65` are the exception in this revision
+(FR-STB-007, §3.9). That profile names `eth0` and does not provide a
+device tree, a boot method, or a firmware offset.
 
 The image sets `boot.initrd.includeDefaultModules` to false
 (`modules/janus/storage/default.nix`). The initrd contains the modules
@@ -288,12 +292,26 @@ select it. The trigger is built in only when the switch is on.
 
 These two boards are after 1.0 (D-0082, UC-27, FR-STB-007). They are
 not Tier 1, Tier 2, or Tier 3, so 1.0 does not include them (D-0046).
-There is no profile in the tree. Both units are in the lab and can be
-tested when the image exists. The Janus image has not been booted on
-either (*24*). `le-potato` stays the Libre Computer AML-S905X-CC.
-When a profile exists, `lib.mkRouter` accepts the board. The same
+The profile is in the tree and `lib.mkRouter` accepts the board. Both
+units are in the lab. The Janus image has not been booted on either
+(*24*). `le-potato` stays the Libre Computer AML-S905X-CC. The same
 image may route and play (§3.10). One Ethernet may carry an untagged
-LAN and a tagged uplink.
+LAN and a tagged uplink. That tagged case is the network row, not
+this profile.
+
+The profile names one port, `eth0`, and does not choose which role
+that jack has. An untagged WAN is `janus.network.wans` with `mode =
+"dhcp"` on `eth0`. SSH is the existing key login. The profile does
+not add a second port. A USB NIC belongs in a setup that tests
+routing or proxy, not in this profile. The profile adds no option.
+It does not set a RAM size, a CMA size, a bootloader, a device tree
+file, or a flash procedure. The image is the ordinary GPT image with
+no firmware gap. `matched` keeps in-tree `DWMAC_MESON` and keeps
+`MMC_MESON_GX` built in. The initrd lists `mmc_block` only (T-0005).
+That host is the Meson GXL eMMC controller. It is not the Le Potato
+FIP. The slot layout, with `ROOT` and `NIX` duplicated, has to fit
+8 GiB. Evaluation checks the configured sizes. The image build
+measures the Nix partition and refuses a layout over 8192 MiB.
 
 | Board | SoC | What this request names | Attachment |
 |-------|-----|-------------------------|------------|
@@ -354,8 +372,8 @@ OMX plugins.
 | Raspberry Pi 3 / 3+ (`rpi3`) | `hdmi` | yes | Software. The hardware decoder is H.264 only. A Pi 2 v1.2 uses this profile. |
 | Raspberry Pi 2 v1.1 (`rpi2`) | `hdmi` | yes | Software, same codec limit as the Pi 3, on a slower CPU. |
 | Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | VAAPI H.264 is in the stock FFmpeg, through i915. Bay Trail has no HEVC decoder. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. |
-| Bestv R3300-L (`bestv-r3300-l`) | `hdmi`, once a profile exists | yes, once a profile exists | Software. S905L has no VP9 block. The Amlogic fork is not applied. |
-| Jiesai S65 (`jiesai-s65`) | `hdmi`, once a profile exists | yes, once a profile exists | Software. S905L-B has no VP9 block. The Amlogic fork is not applied. |
+| Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | Software. S905L has no VP9 block. The Amlogic fork is not applied. |
+| Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | Software. S905L-B has no VP9 block. The Amlogic fork is not applied. |
 | StarFive VisionFive 2 (`visionfive2`) | HDMI | no | Upstream has no player path. `kodi-gbm` wants GLES, and this kernel has none for the IMG BXE. The vendor path is OMX and `wave5`. Those plugins are not applied. |
 | NanoPi R4S (`nanopi-r4s`) | none | no | No connector. The player fails evaluation. |
 | Raspberry Pi Zero 2 W (`rpi-zero-2w`) | The plug is mini-HDMI. The name would be `hdmi`. | no | 512 MiB. The player fails evaluation. |
@@ -827,7 +845,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | Item | Bus | Status |
 |------|-----|--------|
 | Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio and a USB interface still need `playback.node`. `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded or USB driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
-| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, and the VisionFive 2. Synthesis fails on the Zero 2 W and the VisionFive 2. The accelerator does not run them. |
+| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 
