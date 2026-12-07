@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 ## 1. Architectural drivers
 
@@ -164,6 +164,8 @@ evaluation.
 ```
 LAN host → bridge → nftables prerouting:
    DNS (udp/tcp 53) → redirect to engine DNS
+   an address this router owns → local service
+   DHCP discover (udp 67 to a broadcast, including 255.255.255.255) → dnsmasq
    marked "proxied LAN" traffic → TPROXY/TUN → engine
        engine: match rules → group → node → WAN (via engine's bound
        interface / fwmark-based routing table that bypasses TUN)

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 This file is the implementation plan, the progress of the code, and the
 notes for work that is specified but not started. What the lab has
@@ -158,7 +158,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
   `secret rewrap` is not implemented.
 * Board profiles: `x86_64-test` (virtio, no raw firmware), NanoPi R4S
   (U-Boot at sector 64, `eth0`/`eth1`, no WAN chosen, port LEDs follow
-  the silkscreen jacks, the SYS LED heartbeats, *10* §3.2), Le Potato (U-Boot
+  the case print (D-0081), the SYS LED heartbeats, *10* §3.2), Le Potato (U-Boot
   FIP from `u-boot.gxl.sd.bin` at sector 1, DOS table and backup GPT,
   D-0055, one `eth0`),   Raspberry Pi Zero 2 W (FAT `config.txt`, no Ethernet
   port, micro-USB host, D-0072), Raspberry Pi 3 / 3+ (`rpi3`, FAT `config.txt`, hybrid MBR, one `eth0`,

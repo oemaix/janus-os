@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-07 |
 
 ## 1. Substrate
 
@@ -216,7 +216,13 @@ each other through the bridge. `bypass` is not intercepted.
 
 dnsmasq serves DHCP only (ADR-0009). It is not a DNS policy engine.
 Per-LAN scopes, static leases, custom options, and a lease file on `/var`
-are its job. Lease hostnames are exported for DNS. RA is provided by
+are its job. On a proxied LAN, a packet to an address this router owns
+returns before the proxy mark and before Xray's tproxy (T-0106). A DHCP
+discover is UDP/67 to a broadcast address. That address is not local
+and not in the private set, so the broadcast returns and dnsmasq
+answers it (T-0104). A renew to an address the router owns returns with
+the other local traffic. UDP/67 to any other destination stays
+intercepted. Lease hostnames are exported for DNS. RA is provided by
 networkd (`IPv6SendRA=`) with the prefix from PD or ULA. A LAN in
 `janus.dns.listen.lans` is told to use the router: DHCPv4 option 6 carries
 the LAN's IPv4 address, `ula-only` names the ULA, and `delegated` names

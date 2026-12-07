@@ -555,14 +555,14 @@ in {
       check_led ${ledScriptOf "janus-r4s-wan-led@"} green:wan green:lan ${ledShebang}
       check_led ${ledScriptOf "janus-r4s-lan-led@"} green:lan green:wan ${ledShebang}
       rules=${lib.escapeShellArg r4s.config.services.udev.extraRules}
-      printf '%s\n' "$rules" | grep 'DRIVERS=="r8169"' | grep -q 'janus-r4s-wan-led@%k.service'
-      printf '%s\n' "$rules" | grep 'DRIVERS=="rk_gmac-dwmac"' | grep -q 'janus-r4s-lan-led@%k.service'
-      if printf '%s\n' "$rules" | grep 'DRIVERS=="r8169"' | grep -q 'lan-led'; then
-        echo "r8169 is bound to the lan LED" >&2
+      printf '%s\n' "$rules" | grep 'DRIVERS=="rk_gmac-dwmac"' | grep -q 'janus-r4s-wan-led@%k.service'
+      printf '%s\n' "$rules" | grep 'DRIVERS=="r8169"' | grep -q 'janus-r4s-lan-led@%k.service'
+      if printf '%s\n' "$rules" | grep 'DRIVERS=="r8169"' | grep -q 'wan-led'; then
+        echo "r8169 is bound to the wan LED" >&2
         exit 1
       fi
-      if printf '%s\n' "$rules" | grep 'DRIVERS=="rk_gmac-dwmac"' | grep -q 'wan-led'; then
-        echo "rk_gmac-dwmac is bound to the wan LED" >&2
+      if printf '%s\n' "$rules" | grep 'DRIVERS=="rk_gmac-dwmac"' | grep -q 'lan-led'; then
+        echo "rk_gmac-dwmac is bound to the lan LED" >&2
         exit 1
       fi
       echo ${lib.escapeShellArg r4sFirmwareNames} | grep -q rtl8168h-firmware
@@ -1314,6 +1314,22 @@ in {
       grep -q network-online ${preAfter}
       grep -q '0x00004a01' ${markFile}
       grep -q 'dport 53 return' ${markFile}
+      grep -q 'fib daddr type local return' ${markFile}
+      grep -q 'fib daddr type broadcast meta l4proto udp th dport 67 return' ${markFile}
+      if grep 'dport 67 return' ${markFile} | grep -qv 'fib daddr type broadcast'; then
+        echo "UDP/67 returns for a destination that is not broadcast" >&2
+        exit 1
+      fi
+      if grep -q '255.255.255.255' ${markFile}; then
+        echo "limited broadcast is inside the private set" >&2
+        exit 1
+      fi
+      awk '
+        /fib daddr type local return/ { local = 1 }
+        /fib daddr type broadcast meta l4proto udp th dport 67 return/ { dhcp = 1 }
+        /meta mark set 0x00004a01/ { if (!local || !dhcp) bad = 1 }
+        END { exit bad }
+      ' ${markFile}
       grep -q 'ip6 daddr != fc00::/18' ${markFile}
       grep -q 'priority -200' ${markFile}
       grep -q 'dport 853 reject' ${markFile}
@@ -1837,6 +1853,23 @@ in {
       echo ${lib.escapeShellArg start} | grep -q 'xray run'
       grep -q 'export XRAY_LOCATION_ASSET=' ${proxyBin}
       grep -q 'meta l4proto { tcp, udp } meta mark set 0x00004a02 tproxy to :12345' ${rules}
+      grep -q 'fib daddr type local return' ${rules}
+      grep -q 'fib daddr type broadcast meta l4proto udp th dport 67 return' ${rules}
+      if grep 'dport 67 return' ${rules} | grep -qv 'fib daddr type broadcast'; then
+        echo "UDP/67 returns for a destination that is not broadcast" >&2
+        exit 1
+      fi
+      if grep -q '255.255.255.255' ${rules}; then
+        echo "limited broadcast is inside the private set" >&2
+        exit 1
+      fi
+      awk '
+        $1 == "chain" { xray = ($2 == "xray"); seenlocal = 0; seendhcp = 0 }
+        xray && /fib daddr type local return/ { seenlocal = 1 }
+        xray && /fib daddr type broadcast meta l4proto udp th dport 67 return/ { seendhcp = 1 }
+        xray && /tproxy to :12345/ { if (!seenlocal || !seendhcp) bad = 1 }
+        END { exit bad }
+      ' ${rules}
       touch hosts
       export NIX_REDIRECTS="/etc/hosts=$PWD/hosts:/etc/protocols=${pkgs.iana-etc}/etc/protocols:/etc/services=${pkgs.iana-etc}/etc/services"
       LD_PRELOAD="${pkgs.libredirect}/lib/libredirect.so ${pkgs.lklWithFirewall.lib}/lib/liblkl-hijack.so" \

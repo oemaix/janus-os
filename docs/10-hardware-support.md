@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-07 |
 
 ## 1. Terminology
 
@@ -89,20 +89,23 @@ LAN1 was unplugged during the link check, and `01:00.0` had no link. The profile
 
 The WAN and LAN lights are GPIO LEDs in `rk3399-nanopi-r4s.dtb`
 (`green:wan` on GPIO1_A0, `green:lan` on GPIO1_A1). The device tree
-leaves both off. The profile binds `green:wan` to the RTL8111H jack
-(PCI driver `r8169`) and `green:lan` to the RTL8211E jack (driver
-`rk_gmac-dwmac`). The `netdev` trigger lights the LED while that jack
-has link and blinks it on traffic. Those two lights follow the
-silkscreen. The green SYS light is `red:power` on GPIO0_B5. The profile
+leaves both off. The case print is the reference, not the PCB silk
+(D-0081). The PCB names the SoC GMAC `LAN2`. That jack is the RTL8211E
+(driver `rk_gmac-dwmac`). With `net.ifnames=0` the kernel calls it
+`eth0`, and the case prints WAN. The PCIe jack is the RTL8111H (driver
+`r8169`, kernel `eth1`). The case prints LAN. The profile binds
+`green:wan` to `rk_gmac-dwmac` and `green:lan` to `r8169`. The `netdev`
+trigger lights the LED while that jack has link and blinks it on
+traffic. The green SYS light is `red:power` on GPIO0_B5. The profile
 sets its trigger to `heartbeat`, so it blinks while the kernel is
 scheduling. The red PWR light is wired to the supply. The profile still
 does not choose which jack is the WAN role.
 
-### 3.3 NanoPi R4S WAN firmware
+### 3.3 NanoPi R4S LAN firmware
 
-The PCIe jack is an RTL8111H. The kernel names that chip RTL8168h/8111h.
-On open, `r8169` applies `rtl_nic/rtl8168h-2.fw` before its built-in PHY
-setup. The profile copies that redistributable file from the pinned
+The case LAN is the PCIe RTL8111H (§3.2). The kernel names that chip
+RTL8168h/8111h. On open, `r8169` applies `rtl_nic/rtl8168h-2.fw` before
+its built-in PHY setup. The profile copies that redistributable file from the pinned
 `linux-firmware` package. The rest of that collection stays out of the
 image. This board has no radio.
 

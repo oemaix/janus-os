@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 ## 1. Scope
 
@@ -312,7 +312,11 @@ themselves when `via = "direct"`).
   datagram can still be `ct state new`. The forward chain accepts that
   state from `tun0` to the proxied bridges after `ct state invalid drop`.
   Other packets from `tun0`, including `invalid`, stay dropped (T-0057).
-  Private destinations are still returned before the mark.
+  Private destinations are still returned before the mark. A packet to
+  an address the router owns returns in the same place, before the mark
+  and before Xray's tproxy (T-0106). A DHCP discover is UDP/67 to a
+  broadcast address. That broadcast returns, and UDP/67 to any other
+  destination stays intercepted (T-0104).
 * Engine egress is marked `0x4a` and routed via the WAN tables, never back
   into interception. The engine binds to no specific WAN by default;
   `janus.proxy.egressWan = "<wan>"` pins it.

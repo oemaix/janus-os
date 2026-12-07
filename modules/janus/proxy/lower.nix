@@ -534,11 +534,17 @@
   bridgeSet = lib.concatMapStringsSep ", " q bridges;
   dnsBridgeSet = lib.concatMapStringsSep ", " q dnsBridges;
 
+  # return in the proxied chain does not stop the xray chain, so this
+  # chain repeats the local return (T-0106). 255.255.255.255 is broadcast,
+  # not local, and not in privateV4. Return UDP/67 only for that broadcast.
+  # Any other UDP/67 stays intercepted (T-0104).
   markRules =
     if bridges == []
     then ""
     else ''
       iifname { ${bridgeSet} } meta l4proto { tcp, udp } th dport 53 return
+      iifname { ${bridgeSet} } fib daddr type local return
+      iifname { ${bridgeSet} } fib daddr type broadcast meta l4proto udp th dport 67 return
       iifname { ${bridgeSet} } ip daddr { ${privateV4} } return
       iifname { ${bridgeSet} } ip6 daddr { ${privateV6} } return
       iifname { ${bridgeSet} } ip6 daddr fc00::/7 ip6 daddr != ${fakeV6} return

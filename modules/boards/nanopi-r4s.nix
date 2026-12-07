@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # NanoPi R4S. docs/10 §3. RK3399, mainline U-Boot at sector 64, GPT, no Wi-Fi.
 # The two onboard NICs are eth0 and eth1. The profile does not choose a WAN jack.
-# The silkscreen WAN and LAN LEDs are GPIO lines with no trigger in the DTB.
-# docs/10 §3.2. WAN is the RTL8111H (r8169). LAN is the RTL8211E (rk_gmac-dwmac).
+# The case print names the jacks. The PCB silk names the GMAC LAN2 (D-0081).
+# docs/10 §3.2. WAN is the RTL8211E (rk_gmac-dwmac). LAN is the RTL8111H (r8169).
 # r8169 applies rtl_nic/rtl8168h-2.fw on every open of that chip. docs/10 §3.3.
 {
   config,
@@ -36,12 +36,12 @@
   };
   portLeds = {
     wan = {
-      driver = "r8169";
+      driver = "rk_gmac-dwmac";
       led = "green:wan";
       label = "WAN";
     };
     lan = {
-      driver = "rk_gmac-dwmac";
+      driver = "r8169";
       led = "green:lan";
       label = "LAN";
     };
