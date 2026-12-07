@@ -352,7 +352,8 @@ Read this file before answering a question about using Janus OS.
   `bestv-r3300-l`, and `jiesai-s65`.
   Synthesis fails on `rpi-zero-2w` and `visionfive2`. The Pi 2, the Pi 3,
   Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis
-  only. The accelerator
+  only. `toybrick-tb-rk3399prod` may enable either. The lab unit leaves
+  4 GiB usable, and the profile does not name that SKU. The accelerator
   does not run speech. `janus.edge` is a namespace and has no switch.
   `janus.edge.llm` is not an option yet. Do not invent an option outside
   *08* §1c, §1d, and §1e.

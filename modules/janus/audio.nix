@@ -61,6 +61,7 @@ let
     "le-potato"
     "bestv-r3300-l"
     "jiesai-s65"
+    "toybrick-tb-rk3399prod"
     "rockpi-4c"
     "rpi2"
     "rpi3"

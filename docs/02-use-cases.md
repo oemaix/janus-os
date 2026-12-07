@@ -326,7 +326,9 @@ requirements it drives (see *03 — Requirements*).
      Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L,
      and the Jiesai S65. Synthesis fails on the Zero 2 W and the
      VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
-     and the Jiesai S65 may enable synthesis only.
+     and the Jiesai S65 may enable synthesis only. The Toybrick
+     TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable,
+     and the profile does not name that SKU.
 * **Drives:** FR-SVC-004, FR-SEC-013, FR-HW-009, D-0062
 
 ### UC-26 Carry a Le Potato between a café and a hotel

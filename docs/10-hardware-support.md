@@ -38,8 +38,9 @@ this bench has tried is *24*.
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
-| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). One `eth0`. The profile does not choose a WAN, a bootloader, a device tree, or a flash procedure. The lab unit has 8 GiB eMMC and an infrared receiver. The RTL8189FTV stays undeclared. |
-| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). The same Ethernet profile. This unit has no radio. The image does not depend on Wi-Fi. |
+| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). One `eth0`. The profile does not choose a WAN, a RAM size, a bootloader, a device tree, or a flash procedure. The lab unit has 1 GiB RAM and 8 GiB eMMC, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. |
+| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). The same Ethernet profile. The lab unit has 1 GiB RAM and 8 GiB eMMC. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. |
+| **Toybrick TB-RK3399ProD** (`toybrick-tb-rk3399prod`) | RK3399Pro · aarch64 | 1× 1 GbE (RTL8211E). HDMI 2.0. | — | After 1.0 (§3.11, D-0046, D-0087). Lab marking `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. One `eth0`. The profile does not choose a WAN, a RAM size, an eMMC size, a bootloader, a device tree, or a flash procedure. The onboard USB Wi-Fi stays undeclared. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
 Each board profile (`modules/boards/<board>.nix`) provides:
@@ -54,9 +55,10 @@ Each board profile (`modules/boards/<board>.nix`) provides:
 * thermal/fan hooks if any; onboard status LEDs when the board has them
   (§3.2 for the NanoPi R4S).
 
-`bestv-r3300-l` and `jiesai-s65` are the exception in this revision
-(FR-STB-007, §3.9). That profile names `eth0` and does not provide a
-device tree, a boot method, or a firmware offset.
+`bestv-r3300-l`, `jiesai-s65`, and `toybrick-tb-rk3399prod` are the
+exception in this revision (FR-STB-007, FR-STB-008, §3.9, §3.11). Each
+profile names `eth0` and does not provide a device tree, a boot method,
+or a firmware offset.
 
 The image sets `boot.initrd.includeDefaultModules` to false
 (`modules/janus/storage/default.nix`). The initrd contains the modules
@@ -315,13 +317,13 @@ measures the Nix partition and refuses a layout over 8192 MiB.
 
 | Board | SoC | What this request names | Attachment |
 |-------|-----|-------------------------|------------|
-| Bestv R3300-L (`bestv-r3300-l`) | Amlogic S905L | 2 GiB, two 1 GiB chips; 8 GiB eMMC; HDMI; infrared receiver; RTL8189FTV SDIO | One 100 MbE port. The radio stays undeclared. |
-| Jiesai S65 (`jiesai-s65`) | Amlogic S905L-B | 2 GiB, two 1 GiB chips; 8 GiB eMMC; HDMI; infrared receiver; no radio on this unit | The same Ethernet client. The image must not depend on Wi-Fi. |
+| Bestv R3300-L (`bestv-r3300-l`) | Amlogic S905L | Lab unit: 1 GiB RAM, 8 GiB eMMC; HDMI; infrared receiver; RTL8189FTV SDIO | One 100 MbE port. The radio stays undeclared. |
+| Jiesai S65 (`jiesai-s65`) | Amlogic S905L-B | Lab unit: 1 GiB RAM, 8 GiB eMMC; HDMI; infrared receiver; no radio on this unit | The same Ethernet client. The image must not depend on Wi-Fi. |
 
-The printed model is not one bill of materials. Public teardowns of the
-same names often say 1 GiB. The rows are the two units this request is
-about. The profile does not pick a RAM size or a CMA size from either
-figure. A Meson GXL device tree that boots the board elsewhere is
+The printed model is not one bill of materials. Both lab units are 1 GiB
+RAM and 8 GiB eMMC. Other RAM sizes of the same names exist, so the
+profile does not pick a RAM size or a CMA size. The slot layout still
+has to fit the 8 GiB eMMC on these units. A Meson GXL device tree that boots the board elsewhere is
 evidence of the family. It is not a boot recipe. This revision does not
 choose a bootloader, a device tree file, or a flash procedure.
 
@@ -378,10 +380,67 @@ OMX plugins.
 | Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | VAAPI H.264 is in the stock FFmpeg, through i915. Bay Trail has no HEVC decoder. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. |
 | Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | Software. S905L has no VP9 block. The Amlogic fork is not applied. |
 | Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | Software. S905L-B has no VP9 block. The Amlogic fork is not applied. |
+| Toybrick TB-RK3399ProD (`toybrick-tb-rk3399prod`) | `hdmi` | yes | Software. The vendor VPU advertises 4K VP9 and 4K H.265. Mainline stateless decode on this RK3399 family is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The v4l2-request FFmpeg patch is not applied. The NPU is not this decoder. |
 | StarFive VisionFive 2 (`visionfive2`) | HDMI | no | Upstream has no player path. `kodi-gbm` wants GLES, and this kernel has none for the IMG BXE. The vendor path is OMX and `wave5`. Those plugins are not applied. |
 | NanoPi R4S (`nanopi-r4s`) | none | no | No connector. The player fails evaluation. |
 | Raspberry Pi Zero 2 W (`rpi-zero-2w`) | The plug is mini-HDMI. The name would be `hdmi`. | no | 512 MiB. The player fails evaluation. |
 | `x86_64-test` | virtio, when the VM attaches one | CI only | The guest may enable the player. A passing check is the option and a boot, not a picture. Not a deployment board. |
+
+### 3.11 Toybrick TB-RK3399ProD
+
+This board is after 1.0 (D-0082, D-0087, UC-27, FR-STB-008). It is not
+Tier 1, Tier 2, or Tier 3, so 1.0 does not include it (D-0046). The
+profile is in the tree and `lib.mkRouter` accepts the board id
+`toybrick-tb-rk3399prod`. The lab unit is marked `T331040232D`. The
+Janus image has not been booted on it (*24*). `rockpi-4c` stays the
+ROCK Pi 4C. That board's U-Boot and `rk3399-rock-pi-4c.dtb` are not
+this recipe (T-0115).
+
+The vendor product page is TB-RK3399ProD
+(<https://t.rock-chips.com/en/portal.php?aid=4&mod=view>, and the
+Chinese page at `portal.php?aid=4`). The board guide is
+<https://t.rock-chips.com/wiki.php?filename=%E6%9D%BF%E7%BA%A7%E6%8C%87%E5%8D%97/TB-RK3399ProD>.
+Those pages describe one product with two memory builds. Seeed lists
+them as 3 GiB LPDDR3 with 16 GiB eMMC (SKU 110110064) and 6 GiB LPDDR3
+with 32 GiB eMMC (SKU 110110065). Neither page, nor the vendor page,
+uses the string `T331040232D`. The lab unit with that marking is the
+6 GiB build: 4 GiB is usable by the host and 2 GiB is reserved for the
+NPU, and the eMMC is 32 GiB (*24*). Other variants exist, so the
+profile does not pick a RAM size, a CMA size, or an eMMC size, and it
+does not set `emmcLimitMiB`. Speech uses the 4 GiB usable fit
+(D-0062).
+
+| Item | What the vendor pages name |
+|------|----------------------------|
+| SoC | Rockchip RK3399Pro. Dual Cortex-A72 and quad Cortex-A53, up to 1.8 GHz. GPU Mali-T860MP4. NPU up to 3.0 TOPS, 8-bit and 16-bit. |
+| Memory | 3 GiB or 6 GiB LPDDR3. eMMC 16 GiB or 32 GiB. A TF-card slot. |
+| Ethernet | One RJ45, 10/100/1000, Realtek RTL8211E. |
+| Display | One HDMI 2.0 Type-A, up to 4K60. One DisplayPort 1.2 Type-A. One MIPI, 1920×1080 at 60. One eDP 1.3. |
+| Audio | HDMI or DisplayPort. A speaker, a headset jack, an onboard microphone, and 8-channel I2S. |
+| Wireless | An onboard USB Wi-Fi and Bluetooth module. 2.4 GHz 802.11b/g/n and Bluetooth 4.2. The product page does not name the chip. |
+| Other | Two USB 2.0 host Type-A, one USB 3.0 host Type-A, one USB 3.0 OTG Type-C. Mini PCIe for an LTE module, one PCIe x4, one SIM socket. Micro USB debug serial. DC 12 V / 2 A. PCB 145 mm × 106 mm. |
+| Vendor software | Android and Linux, dual boot, GPT. The vendor kernel tree is <https://github.com/rockchip-toybrick/kernel> and the Linux device tree it builds for this board is `rk3399pro-toybrick-prod-linux`. Mainline Rockchip trees in this kernel's generation list `rk3399pro-rock-pi-n10` and `rk3399pro-vmarc-som`, not a Toybrick board. |
+
+The profile names one port, `eth0`, and does not choose which role
+that jack has. An untagged WAN is `janus.network.wans` with `mode =
+"dhcp"` on `eth0`. SSH is the existing key login. The profile does
+not add a second port. A USB NIC, the PCIe slot, and the mini PCIe
+LTE socket are not ports in this profile. The image is the ordinary
+GPT image with no firmware gap. `matched` keeps `DWMAC_ROCKCHIP` and
+`REALTEK_PHY` for the RTL8211E, and keeps `MMC_DW_ROCKCHIP` and
+`MMC_SDHCI_OF_ARASAN` as modules. The initrd lists `dw_mmc-rockchip`,
+`sdhci-of-arasan`, `phy-rockchip-emmc`, and `mmc_block` (T-0005).
+That is the RK3399 SD host and the RK3399 eMMC host. It is not a
+device tree and it is not the ROCK Pi 4C boot path.
+
+`janus.video.output` for this board is `hdmi` (§3.10). DisplayPort,
+eDP, and MIPI are on the vendor page. eDP and MIPI are not output
+names in this revision. DisplayPort is not the name this profile
+records. The onboard speaker, headset, and microphone are not
+`janus.audio` `embedded`: the product page does not name a codec.
+HDMI playback is allowed. The onboard radio stays undeclared, so the
+image does not depend on Wi-Fi and does not start onboard Bluetooth.
+The NPU is not `janus.edge.llm`. That option does not exist yet.
 
 ## 4. Peripherals
 
@@ -849,7 +908,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | Item | Bus | Status |
 |------|-----|--------|
 | Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
-| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The accelerator does not run them. |
+| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 

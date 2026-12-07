@@ -21,9 +21,12 @@
     "gl" "mr" "pa" "si" "km" "sn" "yo" "so" "af" "oc" "ka" "be" "tg" "sd" "gu" "am" "yi" "lo" "uz" "fo"
     "ht" "ps" "tk" "nn" "mt" "sa" "lb" "my" "bo" "tl" "mg" "as" "tt" "haw" "ln" "ha" "ba" "jw" "su" "yue"
   ];
-  asrBoards = ["rockpi-4c" "rpi4" "nanopi-r4s" "yanyu-stx-r19f" "x86_64-test"];
-  # Synthesis is the smaller program. Le Potato and these two television
-  # boards are the S905 class. Recognition stays the 4 GiB fit (D-0062).
+  # Recognition stays the 4 GiB fit (D-0062). The Toybrick lab unit
+  # leaves 4 GiB usable. The profile does not name that SKU.
+  asrBoards = ["rockpi-4c" "rpi4" "nanopi-r4s" "yanyu-stx-r19f" "x86_64-test" "toybrick-tb-rk3399prod"];
+  # Synthesis is the smaller program. Le Potato and the two television
+  # boards are the S905 class. The Bestv and Jiesai lab units are 1 GiB
+  # (docs/10 §3.9).
   ttsBoards = asrBoards ++ ["rpi2" "rpi3" "le-potato" "bestv-r3300-l" "jiesai-s65"];
   voiceForm = id: builtins.match "[a-z][a-z]_[A-Z][A-Z]-[A-Za-z0-9_]+-(x_low|low|medium|high)" id != null;
   on = cfg.asr.enable || cfg.tts.enable;

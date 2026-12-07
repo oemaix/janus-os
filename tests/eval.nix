@@ -9830,6 +9830,30 @@ EOF
       janus.edge.speech.asr.enable = true;
     }
   ];
+  eval-speech-toybrick = let
+    os = mk [
+      {
+        janus.hardware.board = "toybrick-tb-rk3399prod";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.edge.api.enable = true;
+        janus.edge.api.tokenSecret = "edge-api-router";
+        janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+        janus.edge.speech.asr.enable = true;
+        janus.edge.speech.asr.language = "zh";
+        janus.edge.speech.tts.enable = true;
+        janus.edge.speech.tts.voice = "en_US-lessac-medium";
+      }
+    ];
+  in
+    pkgs.runCommand "eval-speech-toybrick" {} ''
+      test ${
+        if os.config.environment.etc ? "janus/speech.json"
+        then "yes"
+        else "no"
+      } = yes
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      echo ok > "$out"
+    '';
   eval-speech-tts-bestv = let
     os = mk [
       {
@@ -10919,6 +10943,116 @@ EOF
       };
     }
   ];
+  # Toybrick TB-RK3399ProD. One eth0. No bootloader, device tree, RAM
+  # size, CMA, or eMMC limit. FR-STB-008, T-0115.
+  eval-toybrick = let
+    os = mk [
+      {
+        janus.hardware.board = "toybrick-tb-rk3399prod";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.network.wans.uplink = {
+          uplink = "eth0";
+          mode = "dhcp";
+          role = "default";
+        };
+      }
+    ];
+    kern = mk [
+      {
+        janus.hardware.board = "toybrick-tb-rk3399prod";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.system.kernelProfile = "matched";
+      }
+    ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = name: tri (patchOf kern).structuredExtraConfig.${name};
+    wan = os.config.systemd.network.networks."40-wan-uplink";
+    listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
+    params = lib.concatStringsSep " " os.config.boot.kernelParams;
+    image = os.config.system.build.janusBoardImage;
+  in
+    pkgs.runCommand "eval-toybrick" {} ''
+      set -eu
+      test ${
+        if os.config.janus.network.ports.eth0.device == null
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+      test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
+      test ${
+        if os.config.services.openssh.enable
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg (image.dtbName or "")} = ""
+      test ${lib.escapeShellArg (image.firmwareInstall or "")} = ""
+      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 0
+      test ${
+        if image ? emmcLimitMiB
+        then "yes"
+        else "no"
+      } = no
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq 'cma=|mem='; then
+        echo "toybrick sets a RAM size or a CMA size" >&2
+        exit 1
+      fi
+      if grep -q 'console=' ${../modules/boards/toybrick-tb-rk3399prod.nix}; then
+        echo "toybrick profile sets a console" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw dw_mmc-rockchip
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw sdhci-of-arasan
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw phy-rockchip-emmc
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw mmc_block
+      test ${lib.escapeShellArg (sym "ARCH_ROCKCHIP")} = y
+      test ${lib.escapeShellArg (sym "DWMAC_ROCKCHIP")} = m
+      test ${lib.escapeShellArg (sym "REALTEK_PHY")} = m
+      test ${lib.escapeShellArg (sym "MMC_DW_ROCKCHIP")} = m
+      test ${lib.escapeShellArg (sym "MMC_SDHCI_OF_ARASAN")} = m
+      test ${lib.escapeShellArg (sym "DRM")} = n
+      test ${lib.escapeShellArg (sym "DRM_ROCKCHIP")} = n
+      echo ok > "$out"
+    '';
+  eval-toybrick-dtb = fail "eval-toybrick-dtb" [
+    {
+      janus.hardware.board = "toybrick-tb-rk3399prod";
+      janus.access.ssh.authorizedKeys = [key];
+      system.build.janusBoardImage = {
+        dtbName = "rk3399-rock-pi-4c.dtb";
+      };
+    }
+  ];
+  eval-toybrick-cma = fail "eval-toybrick-cma" [
+    {
+      janus.hardware.board = "toybrick-tb-rk3399prod";
+      janus.access.ssh.authorizedKeys = [key];
+      boot.kernelParams = ["cma=256M"];
+    }
+  ];
+  eval-toybrick-offset = fail "eval-toybrick-offset" [
+    {
+      janus.hardware.board = "toybrick-tb-rk3399prod";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.storage.firmwareOffsetMiB = 15;
+    }
+  ];
+  eval-toybrick-radio = fail "eval-toybrick-radio" [
+    {
+      janus.hardware.board = "toybrick-tb-rk3399prod";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.peripherals.radio = {
+        class = "wifi";
+        match.onboard = true;
+      };
+    }
+  ];
   # janus.video lights the named connector without Kodi. D-0085.
   eval-video = let
     one = board: extra:
@@ -10987,6 +11121,7 @@ EOF
       set -eu
       ${dark "bestv-r3300-l"}
       ${dark "jiesai-s65"}
+      ${dark "toybrick-tb-rk3399prod"}
       ${dark "le-potato"}
       ${dark "rpi4"}
       ${dark "yanyu-stx-r19f"}
@@ -11012,6 +11147,14 @@ EOF
         test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
       '')}
       ${lit "rockpi-4c" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_ROCKCHIP")} = m
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_DW_HDMI")} = y
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_VOP")} = y
+        test ${lib.escapeShellArg (sym os "ROCKCHIP_IOMMU")} = y
+        test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "toybrick-tb-rk3399prod" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
         test ${lib.escapeShellArg (sym os "DRM_ROCKCHIP")} = m
         test ${lib.escapeShellArg (sym os "ROCKCHIP_DW_HDMI")} = y
         test ${lib.escapeShellArg (sym os "ROCKCHIP_VOP")} = y

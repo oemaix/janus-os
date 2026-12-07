@@ -20,8 +20,9 @@
   lib = nixpkgs.lib;
   boards = import ./boards.nix;
   # docs/13. A name stays out of this list until its boot path exists.
-  # The two television boards are the exception: the profile is accepted
-  # and does not choose a bootloader or a device tree (FR-STB-007).
+  # The two television boards and the Toybrick TB-RK3399ProD are the
+  # exception: the profile is accepted and does not choose a bootloader
+  # or a device tree (FR-STB-007, FR-STB-008).
   implemented = [
     "x86_64-test"
     "yanyu-stx-r19f"
@@ -30,6 +31,7 @@
     "le-potato"
     "bestv-r3300-l"
     "jiesai-s65"
+    "toybrick-tb-rk3399prod"
     "rpi-zero-2w"
     "rpi3"
     "rpi4"
@@ -138,7 +140,7 @@ in
   then
     throw ''
       The board profile '${boardName}' is not implemented.
-      Implemented boards are x86_64-test, yanyu-stx-r19f, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, rpi-zero-2w, rpi3, rpi4, rpi2, and visionfive2
+      Implemented boards are x86_64-test, yanyu-stx-r19f, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, toybrick-tb-rk3399prod, rpi-zero-2w, rpi3, rpi4, rpi2, and visionfive2
       (docs/13-roadmap.md, docs/10-hardware-support.md).
     ''
   else nixos

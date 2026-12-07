@@ -93,7 +93,11 @@ image rules are the same: the workstation builds it, the board only
 runs it, and the root and the store are read-only. The boot medium on
 those two boards is 8 GiB eMMC, so the slot layout has to fit that
 part. The image build measures the Nix partition and refuses a layout
-over 8192 MiB.
+over 8192 MiB. `toybrick-tb-rk3399prod` is a board id of the same
+kind (*10* §3.11, D-0087). It does not choose a bootloader, a device
+tree, or an eMMC size. The lab unit is 32 GiB eMMC and 6 GiB RAM, with
+4 GiB usable and 2 GiB reserved for the NPU. Other variants exist, so
+the profile sets no limit and that 8192 MiB check is not this board.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is

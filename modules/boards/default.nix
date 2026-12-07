@@ -9,6 +9,7 @@
     ./rockpi-4c.nix
     ./le-potato.nix
     ./amlogic-tv.nix
+    ./toybrick-tb-rk3399prod.nix
     ./rpi-zero-2w.nix
     ./rpi3.nix
     ./rpi4.nix

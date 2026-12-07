@@ -21,6 +21,7 @@
     "yanyu-stx-r19f"
     "bestv-r3300-l"
     "jiesai-s65"
+    "toybrick-tb-rk3399prod"
     "x86_64-test"
   ];
   vlanNetdev = vlan: "${vlan.port}.${toString vlan.id}";

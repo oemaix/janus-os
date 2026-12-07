@@ -15,6 +15,7 @@
     "yanyu-stx-r19f" = ["vga"];
     "bestv-r3300-l" = ["hdmi"];
     "jiesai-s65" = ["hdmi"];
+    "toybrick-tb-rk3399prod" = ["hdmi"];
   };
   allowed = outputs.${board} or [];
   listed =

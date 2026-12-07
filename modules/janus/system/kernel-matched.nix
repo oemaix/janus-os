@@ -99,6 +99,7 @@
     "le-potato"
     "bestv-r3300-l"
     "jiesai-s65"
+    "toybrick-tb-rk3399prod"
     "rockpi-4c"
     "rpi2"
     "rpi3"
@@ -106,13 +107,13 @@
   ];
   # Only a name *10* §3.10 lists for this board. A rejected name adds nothing.
   wantMesonHdmi = (videoOutput == "hdmi" && meson) || (hdmiSink && meson);
-  wantRockchipHdmi = (videoOutput == "hdmi" || hdmiSink) && board == "rockpi-4c";
+  wantRockchipHdmi = (videoOutput == "hdmi" || hdmiSink) && lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"];
   wantVc4 =
     (videoOutput == "hdmi" && lib.elem board ["rpi2" "rpi3"])
     || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4")
     || (hdmiSink && lib.elem board ["rpi2" "rpi3" "rpi4"]);
   wantI915 = videoOutput == "vga" && board == "yanyu-stx-r19f";
-  wantI2s = hdmiSink && (meson || board == "rockpi-4c");
+  wantI2s = hdmiSink && (meson || lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"]);
   wantScanout = wantMesonHdmi || wantRockchipHdmi || wantVc4 || wantI915;
   # DRM_VC4 depends on SND. HDMI I2S needs it too. T-0108.
   wantKernelSound = wantSound || wantVc4 || wantI2s;
@@ -244,13 +245,13 @@
     ++ (lib.optional (board == "nanopi-r4s") "R8169")
     ++ (lib.optional (board == "rpi4") "BCMGENET")
     ++ (lib.optional (board == "rpi4") "PCIE_BRCMSTB")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["STMMAC_ETH"])
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c"]) ["DWMAC_ROCKCHIP" "REALTEK_PHY"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["STMMAC_ETH"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod"]) ["DWMAC_ROCKCHIP" "REALTEK_PHY"])
     ++ (lib.optionals meson ["DWMAC_MESON" "MESON_GXL_PHY"])
     ++ (lib.optionals (board == "visionfive2") ["DWMAC_STARFIVE" "MOTORCOMM_PHY"])
     ++ (lib.optional (board == "rpi4") "BROADCOM_PHY")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c"]) ["MMC_DW_ROCKCHIP"])
-    ++ (lib.optional (board == "rockpi-4c") "MMC_SDHCI_OF_ARASAN")
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod"]) ["MMC_DW_ROCKCHIP"])
+    ++ (lib.optionals (lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"]) ["MMC_SDHCI_OF_ARASAN"])
     ++ (lib.optional (board == "rpi2") "MMC_SDHCI_IPROC")
     ++ (lib.optional (board == "rpi2") "MMC_BCM2835")
     ++ (lib.optional ((board == "rpi-zero-2w" || board == "rpi3") && onboardWifi) "MMC_SDHCI_IPROC")
@@ -283,7 +284,7 @@
     (lib.optional (board == "yanyu-stx-r19f") "NET_VENDOR_INTEL")
     ++ (lib.optional (board == "nanopi-r4s") "NET_VENDOR_REALTEK")
     ++ (lib.optional (board == "rpi4") "NET_VENDOR_BROADCOM")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["NET_VENDOR_STMICRO"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["NET_VENDOR_STMICRO"])
     ++ (lib.optional wantUsbNet "USB_NET_DRIVERS")
     ++ (lib.optional wantWifi "WLAN")
     ++ (lib.optionals onboardWifi ["WLAN_VENDOR_BROADCOM" "BRCMFMAC_SDIO"])
@@ -551,13 +552,13 @@
   # symbols are not named. ARCH_STARFIVE follows SOC_STARFIVE.
   # ARCH_MICROCHIP on arm64, and ARCH_BCM_IPROC and ARCH_BCM_MOBILE on
   # armv7, have no prompt. D-0052, T-0041, T-0042.
-  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "le-potato" "bestv-r3300-l" "jiesai-s65"];
+  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65"];
   armv7 = board == "rpi2";
   riscv = board == "visionfive2";
   keepPlatform =
     if pi
     then ["ARCH_BCM" "ARCH_BCM2835"]
-    else if lib.elem board ["nanopi-r4s" "rockpi-4c"]
+    else if lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod"]
     then ["ARCH_ROCKCHIP"]
     else if meson
     then ["ARCH_MESON"]
