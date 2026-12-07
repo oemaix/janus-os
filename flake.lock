@@ -3,11 +3,11 @@
     "iran-sing-box-rules": {
       "flake": false,
       "locked": {
-        "lastModified": 1796055330,
-        "narHash": "sha256-XRgN92YWm55tZNvCBWzrAUIKPI+xRfX4ZNbztKE9lMg=",
+        "lastModified": 1796660695,
+        "narHash": "sha256-w0P+fjLUF+ZYcZbZ5+vV/U2bzS4K4sIzBUYDQbnqQw4=",
         "owner": "Chocolate4U",
         "repo": "Iran-sing-box-rules",
-        "rev": "fc019641eb0df66a29e56cabbebee4c1dedc7206",
+        "rev": "5ea8fca9ff99ae2875d5cc488b3ca89862bae91b",
         "type": "github"
       },
       "original": {
@@ -19,11 +19,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1794756927,
-        "narHash": "sha256-IfuPcOpwC+bYvBdtUhA9hHhY7xV7k9T5LeOTZFiJB4o=",
+        "lastModified": 1796497007,
+        "narHash": "sha256-OLXAYm7X3o5DT6GcQrD/RzZ5EzR1gPrAja/KVTvVoYI=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "b349185bb79c7cf7ad8ea8c097931730bf473c71",
+        "rev": "3c1b4aef12b6d7161428c0a4caf721a9ebc69277",
         "type": "github"
       },
       "original": {
@@ -118,7 +118,7 @@
     "piper-ru-ru-irina-medium": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-uV7tEIE82STP8DPGB95jfgqTnCfydX1CJvwl+IyBEIs=",
+        "narHash": "sha256-7qJEmP4ANcXGug3yTP4extUvfYoho14kwIFcI8mhRT8=",
         "type": "file",
         "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx"
       },
@@ -130,7 +130,7 @@
     "piper-ru-ru-irina-medium-json": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-c4jDw3bhYaeFhR4EcN5F0t7AvKq0PhVQRK2eN91WHnY=",
+        "narHash": "sha256-+tHgxp0XdniWAqNueWRfxS5M/zkFeVNnD7jD+VymMu0=",
         "type": "file",
         "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json"
       },
@@ -207,11 +207,11 @@
     "sing-geosite": {
       "flake": false,
       "locked": {
-        "lastModified": 1796022730,
-        "narHash": "sha256-1bSeuwZQnUhN4hm64ivdAVHnjlwupNsCuEYIEtJypto=",
+        "lastModified": 1796453547,
+        "narHash": "sha256-W3UxgH8p+1/CGYaL5tahSHjHB3eTtbV1Ogw0cxWoAl0=",
         "owner": "SagerNet",
         "repo": "sing-geosite",
-        "rev": "1ae348bfa40900bb34003b9e01c5f9d085fc0f6b",
+        "rev": "2e7430fc56a8e24d8311220dd891af95fe91dd9b",
         "type": "github"
       },
       "original": {
@@ -225,7 +225,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-eiE5ww4w4j0teJII9ijJnYJjzTCXE0/C6FApPMmehqE=",
+        "narHash": "sha256-zgjIfGkiHkv/U6rIoI1xPX4HhTo6luUnHUINqs3FJiU=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz"
       },
@@ -238,7 +238,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-GIVs5d+7dSq9QGhV7HEHHlTST9RFw7PpBivhWS0b0mE=",
+        "narHash": "sha256-wKT+jVnGcABQcRMT3Pm+bvq1uclIDIkSd4L+f6gXhEQ=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm32.tar.gz"
       },
@@ -251,7 +251,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-AgWSm1JLzsIew4IT/LFI8DJo+lzaPTZlGZYtZf6XjMg=",
+        "narHash": "sha256-GVd5Y0xciYJ0o1CfWzr8Tu+b/1bHD1e7SuwMapcCCrw=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz"
       },
