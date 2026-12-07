@@ -78,7 +78,19 @@
     then toString p
     else p;
 
-  natWanNames = lib.filter (n: builtins.elem net.wans.${n}.role ["default" "backup" "custom"]) (lib.attrNames net.wans);
+  natWanNames = lib.filter (n: let
+    wan = net.wans.${n};
+  in
+    builtins.elem wan.role ["default" "backup" "custom"] || (wan.role == "iptv" && wan.nat))
+  (lib.attrNames net.wans);
+  iptvIfaces = map wanIface (lib.filter (n: net.wans.${n}.role == "iptv") (lib.attrNames net.wans));
+  defaultWanIfaces = map wanIface (lib.filter (n: net.wans.${n}.role == "default") (lib.attrNames net.wans));
+  # The iptv WAN is still in the wan zone for forwarding. It does not
+  # accept management (FR-STB-001).
+  inputIfaces = name: ifaces:
+    if name == "wan"
+    then lib.filter (iface: !lib.elem iface iptvIfaces) ifaces
+    else ifaces;
 
   masquerade = lib.concatMap (lanName: let
     lan = net.lans.${lanName};
@@ -135,11 +147,16 @@
     '';
 
   serviceRules = lib.concatLists (lib.mapAttrsToList (sname: svc: let
-    ifaces = lib.concatLists (map (z:
-      if z == "*"
-      then lib.concatLists (lib.attrValues zones)
-      else zones.${z} or [])
-    svc.zones);
+    ifaces = let
+      named = lib.filter (iface: !lib.elem iface iptvIfaces) (lib.concatLists (map (z:
+        if z == "*"
+        then lib.concatLists (lib.attrValues zones)
+        else inputIfaces z (zones.${z} or []))
+      svc.zones));
+    in
+      if sname == "ssh" && config.janus.setTop.player.enable && net.lans == {}
+      then lib.unique (named ++ defaultWanIfaces)
+      else named;
     dport =
       if svc.port != null
       then toString svc.port
@@ -190,8 +207,53 @@
   in
     lib.optional lan.dhcp.enable (iif ["br-${n}"] "udp dport 67 accept")) (lib.attrNames net.lans);
 
+  igmp = net.igmpProxy;
+  igmpOn = igmp.enable && igmp.upstream != null && net.wans ? ${igmp.upstream} && igmp.downstream != [];
+  igmpUp = if igmpOn then wanIface igmp.upstream else null;
+  mc = config.janus.setTop.multicast;
+  mcJoin =
+    if !mc.enable || mc.version == null || mc.upstream == null || !(net.wans ? ${mc.upstream})
+    then null
+    else if mc.vlan != null && net.vlans ? ${mc.vlan}
+    then vlanNetdev net.vlans.${mc.vlan}
+    else wanIface mc.upstream;
+  mcInput =
+    if mcJoin == null
+    then []
+    else [
+      (iif [mcJoin] "ip protocol igmp accept")
+      # UDP only. 224.0.0.0/24 is link-local (mDNS). 239.255.255.250 is SSDP.
+      (iif [mcJoin] "meta l4proto udp ip daddr 224.0.0.0/4 ip daddr != 224.0.0.0/24 ip daddr != 239.255.255.250 accept")
+    ];
+  # A second local copy of the WAN address would be the address igmpproxy
+  # passes to IP_MULTICAST_IF (T-0113). The tag stays unnumbered. IGMP
+  # takes its source from that device. The nat hook would store the first
+  # translation (T-0114), so the set and the drop run after it.
+  uplinkIs = vlan: n:
+    net.wans.${n}.uplink == vlan || (vlanByRef net.wans.${n}.uplink) == vlan;
+  mcDistinct =
+    mcJoin != null
+    && mc.vlan != null
+    && net.vlans ? ${mc.vlan}
+    && mc.upstream != null
+    && net.wans ? ${mc.upstream}
+    && !uplinkIs mc.vlan mc.upstream;
+  igmpInput =
+    if !igmpOn
+    then []
+    else
+      [(iif [igmpUp] "ip protocol igmp accept")]
+      ++ map (n: iif ["br-${n}"] "ip protocol igmp accept") igmp.downstream;
+  igmpForward =
+    if !igmpOn
+    then []
+    else map (n: ''
+      iifname ${q igmpUp} oifname ${q "br-${n}"} ip daddr 224.0.0.0/4 accept
+    '')
+    igmp.downstream;
+
   zoneInput = lib.concatStrings (lib.mapAttrsToList (name: zone: let
-    ifaces = zones.${name};
+    ifaces = inputIfaces name zones.${name};
     action =
       if zone.input == "accept"
       then "accept"
@@ -234,6 +296,11 @@
   proxied = map (n: cidr net.lans.${n}.address net.lans.${n}.prefixLength) (lib.filter (n: net.lans.${n}.internal.intercept) (lib.attrNames net.lans));
 
   content = ''
+    ${lib.optionalString mcDistinct ''
+      map janus_mcast_src {
+        type ipv4_addr : ipv4_addr
+      }
+    ''}
     ${lib.optionalString (proxied != []) ''
       set janus_proxied_src {
         type ipv4_addr
@@ -249,7 +316,7 @@
       ct state invalid drop
       icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
       icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
-      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ serviceRules))}
+      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ igmpInput ++ mcInput ++ serviceRules))}
       ${zoneInput}
       ${fw.hooks.inputExtra}
     }
@@ -259,6 +326,7 @@
       ct state established,related accept
       ct state invalid drop
       ${v6drop}
+      ${lib.concatStringsSep "\n" igmpForward}
       ${policies}
       ${lib.concatStringsSep "\n" forwardAccept}
       ${extraRules}
@@ -280,6 +348,16 @@
       ${lib.concatStringsSep "\n" masquerade}
       ${lib.concatStringsSep "\n" hairpin}
     }
+
+    ${lib.optionalString (mcJoin != null) ''
+      chain mcast_post {
+        type filter hook postrouting priority srcnat + 50; policy accept;
+        ${lib.optionalString mcDistinct ''
+          oifname ${q mcJoin} ip daddr 224.0.0.0/4 ip saddr 0.0.0.0 ip saddr set ip saddr map @janus_mcast_src
+        ''}
+        oifname ${q mcJoin} ip daddr 224.0.0.0/4 ip saddr 0.0.0.0 drop
+      }
+    ''}
   '';
 in {
   config = {

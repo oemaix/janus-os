@@ -90,8 +90,9 @@ the namespace.
 
 Playback is later work on this same image (D-0082, UC-27).
 `janus.setTop` holds the player and the local multicast join. LAN, NAT,
-the DHCP server, and the proxy stay available beside it. The player
-options are not in the tree yet.
+the DHCP server, and the proxy stay available beside it. The options
+are in the tree (*08* §1i). The player package is not embedded. A 1.0
+image leaves the switches off.
 
 ## 4. Data model (canonical)
 

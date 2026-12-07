@@ -174,8 +174,9 @@
     lan = {device = "eth1";};
   };
 
-  # WAN VLAN and IPTV are specified but not part of 1.0. See docs/06 §3.
-  # janus.network.vlans.iptv = { port = "wan"; id = 85; };
+  # One port may carry several VLANs. Untagged and tagged are independent.
+  # janus.network.vlans.carrier = { port = "wan"; id = 85; };
+  # janus.network.vlans.mcast = { port = "wan"; id = 40; };
 
   ############################################################################
   # WAN
@@ -204,9 +205,10 @@
     #   ];
     # };
 
-    # After 1.0: IPTV on a WAN VLAN, no default route.
+    # iptv installs no default route. Leave the client-sent options unset
+    # unless this line's server requires them. An offer does not create this WAN.
     # iptv = {
-    #   uplink = "iptv";
+    #   uplink = "carrier";
     #   mode   = "dhcp";
     #   role   = "iptv";
     #   dhcp.vendorClass = "IPTV_RG";
@@ -289,7 +291,7 @@
     */
   };
 
-  # After 1.0, with the iptv WAN above.
+  # IGMP proxy toward a LAN. The local join is janus.setTop.multicast.
   # janus.network.igmpProxy = { enable = true; upstream = "iptv"; downstream = [ "home" ]; };
 
   ############################################################################

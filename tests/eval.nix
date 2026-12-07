@@ -11127,4 +11127,530 @@ EOF
       janus.video.enable = true;
     }
   ];
+  eval-wan-vlan = let
+    os = mk [
+      base
+      {
+        janus.network.vlans.inet = {
+          port = "lan";
+          id = 35;
+        };
+        janus.network.vlans.carrier = {
+          port = "lan";
+          id = 85;
+        };
+        janus.network.vlans.house = {
+          port = "lan";
+          id = 10;
+        };
+        janus.network.lans.guest = {
+          members = ["lan"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+        };
+        janus.network.lans.home = {
+          members = ["house"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.wans.main = {
+          uplink = "inet";
+          mode = "dhcp";
+          role = "default";
+          metric = 100;
+        };
+        janus.network.wans.tv = {
+          uplink = "carrier";
+          mode = "dhcp";
+          role = "iptv";
+          dhcp = {
+            vendorClass = "IPTV";
+            hostname = "stb";
+            clientId = "janus";
+            vendorSpecificHex = "00000001";
+            requestOptions = [43];
+          };
+        };
+      }
+    ];
+    nets = os.config.systemd.network.networks;
+    guest = nets."30-member-guest-lan";
+    main = nets."40-wan-main";
+    tv = nets."40-wan-tv";
+    send = lib.concatStringsSep "\n" tv.dhcpV4Config.SendOption;
+    yes = b: if b then "yes" else "no";
+  in
+    pkgs.runCommand "eval-wan-vlan" {} ''
+      test ${lib.escapeShellArg guest.matchConfig.Name} = eth1
+      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" guest.networkConfig.VLAN)} > vlans
+      grep -qx lan.35 vlans
+      grep -qx lan.85 vlans
+      grep -qx lan.10 vlans
+      test ${yes (nets ? "20-port-lan")} = no
+      test ${lib.escapeShellArg main.matchConfig.Name} = lan.35
+      test ${lib.escapeShellArg tv.matchConfig.Name} = lan.85
+      test ${yes main.dhcpV4Config.UseRoutes} = yes
+      test ${yes main.dhcpV4Config.UseGateway} = yes
+      test ${yes tv.dhcpV4Config.UseRoutes} = no
+      test ${yes tv.dhcpV4Config.UseGateway} = no
+      test ${yes tv.dhcpV4Config.SendHostname} = yes
+      test ${lib.escapeShellArg tv.dhcpV4Config.VendorClassIdentifier} = IPTV
+      test ${lib.escapeShellArg tv.dhcpV4Config.Hostname} = stb
+      test ${lib.escapeShellArg tv.dhcpV4Config.RequestOptions} = 43
+      printf '%s\n' ${lib.escapeShellArg send} > send
+      grep -qx '61:string:janus' send
+      grep -F -x '125:string:\x00\x00\x00\x01' send
+      test ${yes (os.config.systemd.services ? janus-igmpproxy)} = no
+      echo ok > "$out"
+    '';
+  eval-pppoe-vlan = let
+    os = mk [
+      base
+      {
+        janus.security.allowInlineSecrets = true;
+        janus.network.vlans.carrier = {
+          port = "wan";
+          id = 85;
+        };
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "pppoe";
+          pppoe = {
+            username = "user@carrier";
+            password = "secret";
+          };
+        };
+        janus.network.wans.tv = {
+          uplink = "carrier";
+          mode = "dhcp";
+          role = "iptv";
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+      }
+    ];
+    nets = os.config.systemd.network.networks;
+    parent = nets."40-wan-parent-main";
+    yes = b: if b then "yes" else "no";
+  in
+    pkgs.runCommand "eval-pppoe-vlan" {} ''
+      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" parent.networkConfig.VLAN)} > vlans
+      grep -qx wan.85 vlans
+      test ${yes (nets ? "20-port-wan")} = no
+      test ${lib.escapeShellArg nets."40-wan-tv".matchConfig.Name} = wan.85
+      test ${yes nets."40-wan-tv".dhcpV4Config.UseGateway} = no
+      test ${yes nets."40-wan-tv".dhcpV4Config.SendHostname} = no
+      echo ok > "$out"
+    '';
+  eval-iptv-gateway = fail "eval-iptv-gateway" [
+    base
+    {
+      janus.network.wans.tv = {
+        uplink = "wan";
+        mode = "static";
+        role = "iptv";
+        static = {
+          address = "10.0.0.2";
+          prefixLength = 24;
+          gateway = "10.0.0.1";
+        };
+      };
+    }
+  ];
+  eval-vlan-dup = fail "eval-vlan-dup" [
+    base
+    {
+      janus.network.vlans.a = {
+        port = "wan";
+        id = 85;
+      };
+      janus.network.vlans.b = {
+        port = "wan";
+        id = 85;
+      };
+    }
+  ];
+  eval-dhcp-exclusive = fail "eval-dhcp-exclusive" [
+    base
+    {
+      janus.network.wans.main = {
+        uplink = "wan";
+        mode = "dhcp";
+        dhcp = {
+          vendorClass = "IPTV";
+          vendorClassHex = "49505456";
+        };
+      };
+    }
+  ];
+  eval-igmp = let
+    os = mk [
+      base
+      {
+        janus.network.vlans.carrier = {
+          port = "wan";
+          id = 85;
+        };
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+          role = "default";
+          metric = 100;
+        };
+        janus.network.wans.tv = {
+          uplink = "carrier";
+          mode = "dhcp";
+          role = "iptv";
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.igmpProxy = {
+          enable = true;
+          upstream = "tv";
+          downstream = ["home"];
+        };
+      }
+    ];
+    conf = os.config.environment.etc."janus/igmpproxy.conf".text;
+    nft = os.config.networking.nftables.tables.janus.content;
+  in
+    pkgs.runCommand "eval-igmp" {} ''
+      test ${if os.config.systemd.services ? janus-igmpproxy then "yes" else "no"} = yes
+      printf '%s\n' ${lib.escapeShellArg conf} > conf
+      grep -qx 'phyint wan.85 upstream ratelimit 0 threshold 1' conf
+      grep -qx 'phyint br-home downstream ratelimit 0 threshold 1' conf
+      grep -q 'altnet 0.0.0.0/0' conf
+      printf '%s\n' ${lib.escapeShellArg nft} > nft
+      grep -q 'ip protocol igmp accept' nft
+      grep -q '224.0.0.0/4 accept' nft
+      echo ok > "$out"
+    '';
+  eval-igmp-missing = fail "eval-igmp-missing" [
+    base
+    {janus.network.igmpProxy.enable = true;}
+  ];
+  eval-multicast = let
+    os = mk [
+      base
+      {
+        janus.network.wans.home = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.setTop.multicast = {
+          enable = true;
+          version = "v2";
+          upstream = "home";
+        };
+      }
+    ];
+    unit = os.config.systemd.services.janus-multicast;
+    nft = os.config.networking.nftables.tables.janus.content;
+    wan = os.config.systemd.network.networks."40-wan-home";
+    mroute = lib.findFirst (r: (r.Destination or "") == "224.0.0.0/4") null wan.routes;
+    yes = b: if b then "yes" else "no";
+  in
+    pkgs.runCommand "eval-multicast" {} ''
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_IFACE} = eth0
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_VERSION} = 2
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_SOURCE} = ""
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_TABLE} = 100
+      test ${yes (unit.environment.JANUS_MCAST_JOIN == "")} = yes
+      test ${yes (unit.environment.JANUS_MCAST_PPP == "")} = yes
+      test ${lib.escapeShellArg unit.serviceConfig.Type} = simple
+      test ${lib.escapeShellArg unit.serviceConfig.Restart} = on-failure
+      test ${if unit.serviceConfig.RemainAfterExit or false then "yes" else "no"} = no
+      test ${if os.config.janus.video.enable then "yes" else "no"} = no
+      test ${if os.config.systemd.network.networks ? "46-multicast-mcast" then "yes" else "no"} = no
+      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+      test ${lib.escapeShellArg mroute.Destination} = 224.0.0.0/4
+      test ${toString mroute.Table} = 100
+      test ${lib.escapeShellArg mroute.Scope} = link
+      printf '%s\n' ${lib.escapeShellArg nft} > nft
+      grep -q 'iifname { "eth0" } ip protocol igmp accept' nft
+      grep -q 'iifname { "eth0" } meta l4proto udp ip daddr 224.0.0.0/4 ip daddr != 224.0.0.0/24 ip daddr != 239.255.255.250 accept' nft
+      grep -q 'chain mcast_post' nft
+      grep -q 'type filter hook postrouting priority srcnat + 50; policy accept;' nft
+      awk '
+        /chain mcast_post \{/ { inchain = 1; next }
+        inchain && /^\}/ { exit }
+        inchain { print }
+      ' nft > mcast_post
+      grep -q 'oifname "eth0" ip daddr 224.0.0.0/4 ip saddr 0.0.0.0 drop' mcast_post
+      if grep -q 'ip saddr set' mcast_post; then
+        echo "an untagged join must not set a source" >&2
+        exit 1
+      fi
+      if grep -q 'snat ip to ip saddr map' nft; then
+        echo "multicast source must not be source NAT" >&2
+        exit 1
+      fi
+      if grep -q janus_mcast_src nft; then
+        echo "an untagged join has no address to translate" >&2
+        exit 1
+      fi
+      if grep -F 'route replace 224.0.0.0/4 dev "$iface" table "$table"' ${unit.serviceConfig.ExecStart}; then
+        echo "join device must not be installed in the WAN table" >&2
+        exit 1
+      fi
+      if grep -F 'addr replace' ${unit.serviceConfig.ExecStart}; then
+        echo "the WAN address must not be copied onto the join" >&2
+        exit 1
+      fi
+      grep -F 'addr flush' ${unit.serviceConfig.ExecStart}
+      echo ok > "$out"
+    '';
+  eval-multicast-vlan = let
+    os = mk [
+      base
+      {
+        janus.network.vlans.carrier = {
+          port = "wan";
+          id = 85;
+        };
+        janus.network.vlans.mcast = {
+          port = "wan";
+          id = 40;
+        };
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+          role = "default";
+          metric = 100;
+        };
+        janus.network.wans.tv = {
+          uplink = "carrier";
+          mode = "dhcp";
+          role = "iptv";
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.igmpProxy = {
+          enable = true;
+          upstream = "tv";
+          downstream = ["home"];
+        };
+        janus.setTop.multicast = {
+          enable = true;
+          version = "v3";
+          upstream = "tv";
+          vlan = "mcast";
+        };
+      }
+    ];
+    link = os.config.systemd.network.networks."46-multicast-mcast";
+    tv = os.config.systemd.network.networks."40-wan-tv";
+    unit = os.config.systemd.services.janus-multicast;
+    nft = os.config.networking.nftables.tables.janus.content;
+    wanRoute = lib.findFirst (r: (r.Destination or "") == "224.0.0.0/4") null tv.routes;
+    rule = lib.head link.routingPolicyRules;
+    yes = b: if b then "yes" else "no";
+    igmp = os.config.environment.etc."janus/igmpproxy.conf".text;
+  in
+    pkgs.runCommand "eval-multicast-vlan" {} ''
+      test ${lib.escapeShellArg link.matchConfig.Name} = wan.40
+      test ${lib.escapeShellArg link.networkConfig.DHCP} = no
+      test ${lib.escapeShellArg link.networkConfig.LinkLocalAddressing} = no
+      test ${yes (link.networkConfig ? KeepConfiguration)} = no
+      test ${yes (lib.hasInfix "ManageForeignRoutes=no" link.extraConfig)} = yes
+      test ${yes ((link.routes or []) != [])} = no
+      test ${lib.escapeShellArg rule.To} = 224.0.0.0/4
+      test ${lib.escapeShellArg rule.OutgoingInterface} = wan.40
+      test ${toString rule.Table} = 3001
+      test ${toString rule.Priority} = 8001
+      test ${lib.escapeShellArg rule.Family} = ipv4
+      test ${lib.escapeShellArg tv.matchConfig.Name} = wan.85
+      test ${lib.escapeShellArg wanRoute.Destination} = 224.0.0.0/4
+      test ${toString wanRoute.Table} = 101
+      test ${lib.escapeShellArg wanRoute.Scope} = link
+      test ${toString (os.config.systemd.network.config.routeTables."janus-mcast-mcast")} = 3001
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_IFACE} = wan.40
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_VERSION} = 3
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_SOURCE} = wan.85
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_TABLE} = 101
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_JOIN} = 3001
+      test ${yes (unit.environment.JANUS_MCAST_PPP == "")} = yes
+      test ${lib.escapeShellArg unit.serviceConfig.Restart} = on-failure
+      test ${yes (os.config.systemd.services ? janus-igmpproxy)} = yes
+      printf '%s\n' ${lib.escapeShellArg igmp} > igmp
+      grep -qx 'phyint wan.85 upstream ratelimit 0 threshold 1' igmp
+      printf '%s\n' ${lib.escapeShellArg nft} > nft
+      grep -q 'chain mcast_post' nft
+      grep -q 'type filter hook postrouting priority srcnat + 50; policy accept;' nft
+      grep -q 'map janus_mcast_src' nft
+      awk '
+        /chain mcast_post \{/ { inchain = 1; next }
+        inchain && /^\}/ { exit }
+        inchain { print }
+      ' nft > mcast_post
+      grep -q 'oifname "wan.40" ip daddr 224.0.0.0/4 ip saddr 0.0.0.0 ip saddr set ip saddr map @janus_mcast_src' mcast_post
+      grep -q 'oifname "wan.40" ip daddr 224.0.0.0/4 ip saddr 0.0.0.0 drop' mcast_post
+      set_at=$(grep -n 'ip saddr set ip saddr map @janus_mcast_src' mcast_post | cut -d: -f1)
+      drop_at=$(grep -n 'saddr 0.0.0.0 drop' mcast_post | cut -d: -f1)
+      test "$set_at" -lt "$drop_at"
+      if grep -q 'snat ip to ip saddr map' nft; then
+        echo "multicast source must not be source NAT" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "wan.40" } ip protocol igmp accept' nft
+      grep -q 'iifname { "wan.40" } meta l4proto udp ip daddr 224.0.0.0/4 ip daddr != 224.0.0.0/24 ip daddr != 239.255.255.250 accept' nft
+      if grep -F 'route replace 224.0.0.0/4 dev "$iface" table "$table"' ${unit.serviceConfig.ExecStart}; then
+        echo "stream tag must not be installed in the WAN table" >&2
+        exit 1
+      fi
+      if grep -F 'addr replace' ${unit.serviceConfig.ExecStart}; then
+        echo "the WAN address must not be copied onto the tag" >&2
+        exit 1
+      fi
+      grep -F 'route replace 224.0.0.0/4 dev "$iface" table "$join"' ${unit.serviceConfig.ExecStart}
+      grep -F 'route del 224.0.0.0/4 dev "$iface" table "$join"' ${unit.serviceConfig.ExecStart}
+      grep -F 'add element inet janus janus_mcast_src' ${unit.serviceConfig.ExecStart}
+      grep -F 'flush map inet janus janus_mcast_src' ${unit.serviceConfig.ExecStart}
+      echo ok > "$out"
+    '';
+  eval-multicast-pppoe = let
+    os = mk [
+      base
+      {
+        janus.security.allowInlineSecrets = true;
+        janus.network.vlans.carrier = {
+          port = "wan";
+          id = 85;
+        };
+        janus.network.vlans.mcast = {
+          port = "wan";
+          id = 40;
+        };
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "pppoe";
+          pppoe = {
+            username = "user@carrier";
+            password = "secret";
+          };
+        };
+        janus.network.wans.tv = {
+          uplink = "carrier";
+          mode = "pppoe";
+          role = "iptv";
+          pppoe = {
+            username = "iptv@carrier";
+            password = "secret";
+          };
+        };
+        janus.setTop.multicast = {
+          enable = true;
+          version = "v3";
+          upstream = "tv";
+          vlan = "mcast";
+        };
+      }
+    ];
+    parent = os.config.systemd.network.networks."40-wan-parent-tv";
+    link = os.config.systemd.network.networks."46-multicast-mcast";
+    unit = os.config.systemd.services.janus-multicast;
+    nft = os.config.networking.nftables.tables.janus.content;
+    yes = b: if b then "yes" else "no";
+  in
+    pkgs.runCommand "eval-multicast-pppoe" {} ''
+      test ${lib.escapeShellArg parent.matchConfig.Name} = wan.85
+      test ${yes (lib.any (r: (r.Destination or "") == "224.0.0.0/4") (parent.routes or []))} = no
+      test ${lib.escapeShellArg link.matchConfig.Name} = wan.40
+      test ${yes (lib.hasInfix "ManageForeignRoutes=no" link.extraConfig)} = yes
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_JOIN} = 3001
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_IFACE} = wan.40
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_SOURCE} = ppp-tv
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_PPP} = ppp-tv
+      test ${lib.escapeShellArg unit.environment.JANUS_MCAST_TABLE} = 101
+      grep -F 'route replace 224.0.0.0/4 dev "$ppp" table "$table"' ${unit.serviceConfig.ExecStart}
+      grep -F 'route replace 224.0.0.0/4 dev "$iface" table "$join"' ${unit.serviceConfig.ExecStart}
+      grep -F 'add element inet janus janus_mcast_src' ${unit.serviceConfig.ExecStart}
+      printf '%s\n' ${lib.escapeShellArg nft} > nft
+      awk '
+        /chain mcast_post \{/ { inchain = 1; next }
+        inchain && /^\}/ { exit }
+        inchain { print }
+      ' nft > mcast_post
+      grep -q 'ip saddr set ip saddr map @janus_mcast_src' mcast_post
+      grep -q 'saddr 0.0.0.0 drop' mcast_post
+      set_at=$(grep -n 'ip saddr set ip saddr map @janus_mcast_src' mcast_post | cut -d: -f1)
+      drop_at=$(grep -n 'saddr 0.0.0.0 drop' mcast_post | cut -d: -f1)
+      test "$set_at" -lt "$drop_at"
+      if grep -F 'route replace 224.0.0.0/4 dev "$iface" table "$table"' ${unit.serviceConfig.ExecStart}; then
+        echo "stream tag must not be installed in the WAN table" >&2
+        exit 1
+      fi
+      if grep -F 'addr replace' ${unit.serviceConfig.ExecStart}; then
+        echo "the WAN address must not be copied onto the tag" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-multicast-other-wan = fail "eval-multicast-other-wan" [
+    base
+    {
+      janus.network.vlans.carrier = {
+        port = "wan";
+        id = 85;
+      };
+      janus.network.vlans.other = {
+        port = "lan";
+        id = 50;
+      };
+      janus.network.wans.tv = {
+        uplink = "carrier";
+        mode = "dhcp";
+        role = "iptv";
+      };
+      janus.network.wans.side = {
+        uplink = "other";
+        mode = "dhcp";
+        role = "iptv";
+      };
+      janus.setTop.multicast = {
+        enable = true;
+        version = "v2";
+        upstream = "tv";
+        vlan = "other";
+      };
+    }
+  ];
+  eval-multicast-while-off = fail "eval-multicast-while-off" [
+    base
+    {janus.setTop.multicast.version = "v2";}
+  ];
+  eval-eds = fail "eval-eds" [
+    base
+    {
+      janus.network.wans.home = {
+        uplink = "wan";
+        mode = "dhcp";
+      };
+      janus.setTop.registration = {
+        protocol = "eds";
+        url = "http://203.0.113.10/login";
+        account = "subscriber";
+        passwordSecret = "stb-password";
+        wan = "home";
+      };
+    }
+  ];
+  eval-player = fail "eval-player" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
+    }
+  ];
 }

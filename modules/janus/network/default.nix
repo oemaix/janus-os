@@ -57,6 +57,21 @@
     ++ map (n: "vlan:${n}") (lib.attrNames cfg.vlans);
 
   known = name: lib.elem name linkNames;
+  vlanKey = name: let
+    hit = lib.findFirst (
+      n: n == name || "${cfg.vlans.${n}.port}.${toString cfg.vlans.${n}.id}" == name
+    ) null (lib.attrNames cfg.vlans);
+  in
+    if hit != null
+    then "vlan:${hit}"
+    else "link:${name}";
+  hexOk = s:
+    s == null
+    || (
+      builtins.match "[0-9A-Fa-f][0-9A-Fa-f]([0-9A-Fa-f][0-9A-Fa-f])*" s != null
+      && lib.stringLength s <= 510
+    );
+  dhcpClient = mode: mode == "dhcp" || mode == "wwan" || mode == "wifi";
 in {
   imports = [./lower.nix ./wifi.nix ./station.nix ./wwan.nix ./health.nix];
 
@@ -125,7 +140,7 @@ in {
           role = mkOption {
             type = types.enum ["default" "backup" "custom" "iptv"];
             default = "default";
-            description = "Routing role. iptv is specified and deferred until after 1.0.";
+            description = "Routing role. iptv installs no default route. It is the optional second upstream. docs/06 §4.";
           };
           metric = mkOption {
             type = types.nullOr types.int;
@@ -138,22 +153,37 @@ in {
                 vendorClass = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "DHCP vendor class.";
+                  description = "Option 60 as text. Unset sends none. Exclusive with vendorClassHex.";
+                };
+                vendorClassHex = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "Option 60 as hex bytes. Unset sends none. Exclusive with vendorClass.";
                 };
                 clientId = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "DHCP client id.";
+                  description = "Option 61 as text. Unset sends none. Exclusive with clientIdHex.";
+                };
+                clientIdHex = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "Option 61 as hex bytes. Unset sends none. Exclusive with clientId.";
                 };
                 requestOptions = mkOption {
-                  type = types.listOf types.str;
+                  type = types.listOf (types.ints.between 1 254);
                   default = [];
-                  description = "DHCP options to request.";
+                  description = "Option numbers to ask for. The payload that comes back is not applied.";
                 };
                 hostname = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "Hostname sent with DHCP.";
+                  description = "Option 12. Unset sends none.";
+                };
+                vendorSpecificHex = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "Option 125 the client sends. Unset sends none. An offer's option 125 is not applied.";
                 };
                 sendRelease = mkOption {
                   type = types.bool;
@@ -354,6 +384,11 @@ in {
             type = types.nullOr types.str;
             default = null;
             description = "MAC clone for a carrier lock.";
+          };
+          nat = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Masquerade LAN traffic out this WAN. Read when role is iptv. Other roles masquerade when the LAN asks. docs/06 §7.";
           };
         };
         config = lib.mkIf (config.role == "backup" || (config.role == "default" && outer.janus.network.internal.multipleDefaults)) {
@@ -655,7 +690,7 @@ in {
           enable = mkOption {
             type = types.bool;
             default = false;
-            description = "IGMP proxy. Deferred until after 1.0.";
+            description = "Proxy IGMP from upstream toward downstream LANs. False adds no unit. docs/06 §10.";
           };
           upstream = mkOption {
             type = types.nullOr types.str;
@@ -929,10 +964,95 @@ in {
             lib.all (iface: !lib.elem iface apIfaces) staIfaces;
           message = "A station interface name matches an access-point interface.";
         }
-      ];
-
-    warnings =
-      lib.optional cfg.igmpProxy.enable "janus.network.igmpProxy is deferred until after 1.0."
-      ++ lib.concatMap (n: lib.optional (cfg.wans.${n}.role == "iptv") "janus.network.wans.${n}.role = iptv installs no default route. IGMP is deferred until after 1.0.") wanNames;
+      ]
+      ++ (let
+        wanKeys = map (n: vlanKey cfg.wans.${n}.uplink) wanNames;
+        memberKeys = lib.concatMap (lan: map vlanKey lan.members) (lib.attrValues cfg.lans);
+      in [
+        {
+          assertion = lib.length wanKeys == lib.length (lib.unique wanKeys);
+          message = "Two WANs use the same uplink.";
+        }
+        {
+          assertion = lib.all (k: !lib.elem k memberKeys) wanKeys;
+          message = "A WAN uplink is also a LAN member.";
+        }
+        {
+          assertion = !cfg.igmpProxy.enable || (cfg.igmpProxy.upstream != null && cfg.wans ? ${cfg.igmpProxy.upstream});
+          message = "janus.network.igmpProxy.upstream must name a WAN.";
+        }
+        {
+          assertion = !cfg.igmpProxy.enable || cfg.igmpProxy.downstream != [];
+          message = "janus.network.igmpProxy.downstream needs at least one LAN.";
+        }
+        {
+          assertion = lib.all (n: cfg.lans ? ${n}) cfg.igmpProxy.downstream;
+          message = "janus.network.igmpProxy.downstream names a LAN that does not exist.";
+        }
+      ])
+      ++ lib.mapAttrsToList (n: vlan: {
+        assertion = cfg.ports ? ${vlan.port};
+        message = "janus.network.vlans.${n}.port is not a port.";
+      }) cfg.vlans
+      ++ lib.mapAttrsToList (n: vlan: {
+        assertion = lib.all (m:
+          m == n || cfg.vlans.${m}.port != vlan.port || cfg.vlans.${m}.id != vlan.id)
+        (lib.attrNames cfg.vlans);
+        message = "VLAN id ${toString vlan.id} is already on port ${vlan.port}.";
+      }) cfg.vlans
+      ++ lib.concatMap (n: let
+        wan = cfg.wans.${n};
+        d = wan.dhcp;
+        client = dhcpClient wan.mode;
+        payload =
+          d.vendorClass != null
+          || d.vendorClassHex != null
+          || d.clientId != null
+          || d.clientIdHex != null
+          || d.hostname != null
+          || d.vendorSpecificHex != null
+          || d.requestOptions != [];
+      in [
+        {
+          assertion = wan.role != "iptv" || wan.static.gateway == null;
+          message = "janus.network.wans.${n}.role = iptv installs no default route. Leave static.gateway unset (docs/06 §4).";
+        }
+        {
+          assertion = client || !payload;
+          message = "janus.network.wans.${n} sends DHCP options only for mode dhcp, wwan, or wifi.";
+        }
+        {
+          assertion = d.vendorClass == null || d.vendorClassHex == null;
+          message = "janus.network.wans.${n}.dhcp.vendorClass and vendorClassHex are exclusive.";
+        }
+        {
+          assertion = d.clientId == null || d.clientIdHex == null;
+          message = "janus.network.wans.${n}.dhcp.clientId and clientIdHex are exclusive.";
+        }
+        {
+          assertion = hexOk d.vendorClassHex;
+          message = "janus.network.wans.${n}.dhcp.vendorClassHex is an even run of hex digits, at most 255 bytes.";
+        }
+        {
+          assertion = hexOk d.clientIdHex;
+          message = "janus.network.wans.${n}.dhcp.clientIdHex is an even run of hex digits, at most 255 bytes.";
+        }
+        {
+          assertion = hexOk d.vendorSpecificHex;
+          message = "janus.network.wans.${n}.dhcp.vendorSpecificHex is an even run of hex digits, at most 255 bytes.";
+        }
+        {
+          assertion = d.clientId == null || builtins.match ".*[\n\r].*" d.clientId == null;
+          message = "janus.network.wans.${n}.dhcp.clientId is one line. Use clientIdHex for other bytes.";
+        }
+        {
+          assertion = d.hostname == null || builtins.match ".*[\n\r].*" d.hostname == null;
+          message = "janus.network.wans.${n}.dhcp.hostname is one line.";
+        }
+        {
+          assertion = d.vendorClass == null || builtins.match ".*[\n\r].*" d.vendorClass == null;
+          message = "janus.network.wans.${n}.dhcp.vendorClass is one line. Use vendorClassHex for other bytes.";
+        }
+      ]) wanNames;
   };
 }

@@ -21,6 +21,7 @@
     ./deploy.nix
     ./audio.nix
     ./video.nix
+    ./settop.nix
     ./http.nix
     ./speech.nix
     ./soloist.nix

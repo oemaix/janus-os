@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 ## 1. Principles
 
@@ -85,7 +85,8 @@ files is supported (FR-CFG-006, FR-CFG-011). Those files stay under that
 host's directory, or under `common/` when every host imports them.
 
 The player is `janus.setTop` on `lib.mkRouter` (D-0082). It is not a
-second constructor, and the options are not in the flake. `bestv-r3300-l`
+second constructor. The options are in the tree (*08* §1i). The player
+package is not embedded. `bestv-r3300-l`
 and `jiesai-s65` are board ids. The profile does not choose a
 bootloader, a device tree, or a flash procedure (*10* §3.9). The
 image rules are the same: the workstation builds it, the board only

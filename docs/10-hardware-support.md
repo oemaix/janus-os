@@ -360,8 +360,8 @@ that SoC. `nanopi-r4s` has no video output. `rpi-zero-2w` stays out
 because it has 512 MiB. `x86_64-test` is the same CI guest. It may
 enable the player so evaluation and a boot check run. That check does
 not open a connector and does not decode on a SoC. There is no second
-CI board. The package, when
-the module exists, is
+CI board. The module is in the tree. The player package is not
+embedded. When that package is pinned, it is
 `kodi-gbm` from nixos-26.05: Kodi 21.3 Omega, GLES, no X11, linked to
 FFmpeg 6.1.6. That FFmpeg has VAAPI and v4l2-m2m. It has no V4L2
 Request API. This revision does not apply the LibreELEC v4l2-request

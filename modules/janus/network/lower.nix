@@ -67,11 +67,24 @@
     else 100 + wanIndex.${name};
 
   wanTable = name: 100 + wanIndex.${name};
+  # docs/06 §13. The proxy uses this WAN's address, so 224/4 in this
+  # table must leave on this WAN. A distinct tag uses another table (T-0112).
+  mc = config.janus.setTop.multicast;
+  mcUpstream = name: mc.enable && mc.upstream == name && cfg.wans ? ${name};
 
   installDefault = name: let
     role = cfg.wans.${name}.role;
   in
     role == "default" || role == "backup";
+
+  # One networkd file matches a port. A second file for the same port
+  # drops the first, so VLAN= lives on the file that already owns it (T-0109).
+  portVlanNames = port: parentVlans.${port} or [];
+  hexSend = code: hex: let
+    n = lib.stringLength hex / 2;
+    pairs = map (i: lib.substring (i * 2) 2 hex) (lib.genList (i: i) n);
+  in "${toString code}:string:${lib.concatMapStrings (p: "\\x${p}") pairs}";
+  textSend = code: text: "${toString code}:string:${lib.replaceStrings ["\\"] ["\\\\"] text}";
 
   ulaOf = name: lan: let
     raw =
@@ -169,8 +182,12 @@
       };
     };
 
+  portOwned = name:
+    lib.any (lan: lib.elem name cfg.lans.${lan}.members) lanNames
+    || lib.any (n: cfg.wans.${n}.uplink == name) wanNames;
+
   parentFile = name: vlans:
-    lib.optionalAttrs (vlans != [] && !(lib.any (lan: lib.elem name cfg.lans.${lan}.members) lanNames)) {
+    lib.optionalAttrs (vlans != [] && !portOwned name) {
       "20-port-${name}" = {
         matchConfig.Name = portIface name;
         linkConfig.RequiredForOnline = "no";
@@ -189,18 +206,30 @@
     v6 = wan.ipv6.mode;
     dhcp = wan.mode == "dhcp" || wan.mode == "wwan" || wan.mode == "wifi";
     both = dhcp && v6 != "disabled";
+    ownedVlans =
+      if cfg.ports ? ${wan.uplink}
+      then portVlanNames wan.uplink
+      else [];
+    send = lib.optionals dhcp (
+      lib.optional (wan.dhcp.vendorClassHex != null) (hexSend 60 wan.dhcp.vendorClassHex)
+      ++ lib.optional (wan.dhcp.clientId != null) (textSend 61 wan.dhcp.clientId)
+      ++ lib.optional (wan.dhcp.clientIdHex != null) (hexSend 61 wan.dhcp.clientIdHex)
+      ++ lib.optional (wan.dhcp.vendorSpecificHex != null) (hexSend 125 wan.dhcp.vendorSpecificHex)
+    );
   in
     if wan.mode == "pppoe"
     then {
       "40-wan-parent-${name}" = {
         matchConfig.Name = iface;
-        networkConfig = {
-          LinkLocalAddressing = "ipv6";
-          IPv6AcceptRA = false;
-          ConfigureWithoutCarrier = true;
-          IPv6StableSecretAddress = true;
-          IPv6LinkLocalAddressGenerationMode = "stable-privacy";
-        };
+        networkConfig =
+          {
+            LinkLocalAddressing = "ipv6";
+            IPv6AcceptRA = false;
+            ConfigureWithoutCarrier = true;
+            IPv6StableSecretAddress = true;
+            IPv6LinkLocalAddressGenerationMode = "stable-privacy";
+          }
+          // lib.optionalAttrs (ownedVlans != []) {VLAN = ownedVlans;};
       };
     }
     else {
@@ -215,6 +244,7 @@
             IPv6StableSecretAddress = true;
             IPv6LinkLocalAddressGenerationMode = "stable-privacy";
           }
+          // lib.optionalAttrs (ownedVlans != []) {VLAN = ownedVlans;}
           // lib.optionalAttrs dhcp {
             DHCP =
               if both
@@ -229,9 +259,15 @@
             Gateway = wan.static.gateway;
             Metric = wanMetric name;
           }
-          ++ lib.optional (wan.mode == "static" && wan.static.gateway != null) {
+          ++ lib.optional (wan.mode == "static" && wan.role != "iptv" && wan.static.gateway != null) {
             Gateway = wan.static.gateway;
             Table = wanTable name;
+          }
+          # ppp-<name> is not this file (T-0071). The service owns that route.
+          ++ lib.optional (mcUpstream name && wan.mode != "pppoe") {
+            Destination = "224.0.0.0/4";
+            Table = wanTable name;
+            Scope = "link";
           };
         routingPolicyRules = lib.optional (wan.mode == "static" && wan.static.address != null) {
           From = "${wan.static.address}/32";
@@ -246,12 +282,17 @@
             UseHostname = false;
             UseDomains = false;
             UseRoutes = installDefault name;
+            UseGateway = installDefault name;
             RouteMetric = wanMetric name;
             SendRelease = wan.dhcp.sendRelease;
+            SendHostname = wan.dhcp.hostname != null;
           }
           // lib.optionalAttrs (dhcp && wan.dhcp.hostname != null) {Hostname = wan.dhcp.hostname;}
           // lib.optionalAttrs (dhcp && wan.dhcp.vendorClass != null) {VendorClassIdentifier = wan.dhcp.vendorClass;}
-          // lib.optionalAttrs (dhcp && wan.dhcp.clientId != null) {ClientIdentifier = wan.dhcp.clientId;};
+          // lib.optionalAttrs (dhcp && wan.dhcp.requestOptions != []) {
+            RequestOptions = lib.concatStringsSep " " (map toString wan.dhcp.requestOptions);
+          }
+          // lib.optionalAttrs (send != []) {SendOption = send;};
         linkConfig = lib.optionalAttrs (wan.macAddress != null) {MACAddress = wan.macAddress;};
       };
     };
@@ -503,8 +544,9 @@
             ${pkgs.iproute2}/bin/ip route del default dev "$iface" table "$table" 2>/dev/null || true
           fi
         ''}
-          ${lib.optionalString (!(wan.mode == "pppoe" && installDefault name)) ''
+          ${lib.optionalString (installDefault name && wan.mode != "pppoe") ''
           # No "via" means the default route is on-link, as with PPPoE.
+          # iptv and custom do not copy a default (docs/06 §4).
           gw=$(${pkgs.iproute2}/bin/ip -4 route show default dev "$iface" | ${pkgs.gawk}/bin/awk '{
             saw = 1
             for (i = 1; i <= NF; i++) if ($i == "via" && $(i + 1) != "") { print $(i + 1); found = 1; exit }
@@ -520,6 +562,23 @@
         fi
       '')
       wanNames}
+  '';
+
+  igmp = cfg.igmpProxy;
+  igmpOn =
+    igmp.enable
+    && igmp.upstream != null
+    && cfg.wans ? ${igmp.upstream}
+    && igmp.downstream != [];
+  igmpUpstream = if igmpOn then wanIface igmp.upstream else null;
+  igmpDown = if igmpOn then map (n: "br-${n}") igmp.downstream else [];
+  igmpConf = ''
+    quickleave
+    phyint ${igmpUpstream} upstream ratelimit 0 threshold 1
+            altnet 0.0.0.0/0
+    ${lib.concatMapStrings (down: ''
+      phyint ${down} downstream ratelimit 0 threshold 1
+    '') igmpDown}
   '';
 in {
   config = lib.mkMerge [
@@ -659,6 +718,9 @@ in {
               text = pppSecrets;
             };
           })
+          (lib.optionalAttrs igmpOn {
+            "janus/igmpproxy.conf".text = igmpConf;
+          })
         ]
       );
 
@@ -685,6 +747,34 @@ in {
             serviceConfig = {
               Type = "oneshot";
               ExecStart = policyScript;
+            };
+          };
+        })
+        (lib.mkIf igmpOn {
+          janus-igmpproxy = {
+            description = "IGMP proxy from ${igmp.upstream}";
+            after = ["systemd-networkd.service"];
+            wantedBy = ["multi-user.target"];
+            serviceConfig = {
+              Type = "simple";
+              ExecStart = pkgs.writeShellScript "janus-igmpproxy" ''
+                set -eu
+                iface=${lib.escapeShellArg igmpUpstream}
+                i=0
+                while [ "$i" -lt 60 ]; do
+                  if ${pkgs.iproute2}/bin/ip -4 -o addr show dev "$iface" | ${pkgs.gawk}/bin/awk 'NF { found = 1 } END { exit found ? 0 : 1 }'; then
+                    exec ${pkgs.igmpproxy}/bin/igmpproxy -n /etc/janus/igmpproxy.conf
+                  fi
+                  i=$((i + 1))
+                  sleep 1
+                done
+                echo "janus: IGMP upstream $iface has no IPv4 address" >&2
+                exit 1
+              '';
+              Restart = "on-failure";
+              RestartSec = 5;
+              AmbientCapabilities = "CAP_NET_ADMIN CAP_NET_RAW";
+              CapabilityBoundingSet = "CAP_NET_ADMIN CAP_NET_RAW";
             };
           };
         })

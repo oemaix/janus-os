@@ -42,9 +42,17 @@ LAN is editing two strings (FR-CFG-005). Peripherals of class `nic` and
 expected (WAN uplink, LAN member). The model is general: Janus does not
 special-case an IPTV VLAN.
 
-1.0 implements this on LAN ports. Attaching a VLAN to a WAN, the `iptv`
-role, and IGMP proxy stay in this document and are not part of the 1.0
-implementation (FR-NET-005, FR-NET-020).
+One port may carry more than one VLAN. The untagged network on that
+port, when there is one, is a LAN member or a WAN uplink. A tagged
+VLAN is a LAN member, a WAN uplink, or the multicast stream tag
+(§13, D-0086). That tag is not a LAN member and not a WAN uplink.
+Nothing requires
+`role = "default"` to be untagged, or `role = "iptv"` to be a tag on
+that same port. Two ports may carry the two WANs. A DHCP offer does
+not create a WAN and does not set a tag.
+
+These options are in the tree. A 1.0 image does not set a WAN VLAN,
+`role = "iptv"`, or IGMP proxy (FR-NET-005, FR-NET-020, D-0017).
 
 ## 4. WAN
 
@@ -92,8 +100,9 @@ Semantics:
   `vendorClass` and `vendorClassHex` are exclusive. `vendorSpecificHex`
   is option 125 the client sends. Unset sends none. An offer's option
   125 is not applied. Option 121 and option 249 are not installed.
-  **`custom`** installs only what `routes` says (policy routing table per
-  WAN for advanced users).
+  **`custom`** installs no default route in the main table. There is no
+  `routes` option. A static gateway is still installed in that WAN's
+  table. DHCP and PPPoE install no default for this role.
 * Every WAN gets its own routing table (`table = 100 + n`) with a rule
   `from <wan-address> lookup <table>` so replies leave the way they came.
 * PPPoE runs as `pppd` in a systemd unit; interface name is
@@ -240,7 +249,7 @@ itself is assigned at runtime, and an IPv4 literal is not an RDNSS address.
   `default|backup|custom`, `oifname <wan> ip saddr <lan-subnet> masquerade`.
   `<wan>` is the link. A WAN with `mode = "wwan"` is `wwan-<peripheral>`,
   the name networkd matches, not the peripheral name (T-0065). IPTV WANs
-  masquerade only if `iptv.nat = true`.
+  masquerade only if that WAN sets `nat = true`.
 * Port forwards:
 
 ```
@@ -322,10 +331,12 @@ zone-filtered like IPv4 (FR-NET-034).
 ## 10. Multicast / IPTV
 
 `janus.network.igmpProxy = { enable; upstream = "iptv"; downstream = [ "lan" ]; }`
-runs `igmpproxy` (or `smcroute` for static groups) and opens the relevant
-forward rules. IPTV set-top boxes typically also need DHCP options relayed;
-the IPTV WAN's `dhcp.requestOptions` and a LAN-level `dhcp.relayOptions`
-cover this.
+runs `igmpproxy` and opens the forward rules toward those LANs. `upstream`
+is a WAN name. `downstream` names LANs. False adds no unit. The
+daemon is IPv4. MLD is not this proxy (Q-0086). The WAN's
+`dhcp.requestOptions` lists numbers to ask for. The payload that comes
+back is not applied. Serving an option in a LAN offer, including option
+125 so a carrier STB learns a VLAN, is not this proxy (Q-0075).
 
 This proxy is the router. The player joins on the same `iptv` role for
 its own screen and may run beside the proxy (§13).
@@ -433,8 +444,9 @@ The network layer provides two hooks used by *07 — Proxy and DNS*:
 The player is `janus.setTop` on the router image (D-0082, UC-27,
 FR-STB-002). It adds no WAN and no LAN. One Ethernet may carry an
 untagged household LAN and a tagged uplink. The player options are
-*08* §1i. They are not in the tree. 1.0 leaves the player off. WAN
-VLAN and IGMP proxy toward LANs stay §3, §4, and §10.
+*08* §1i. They are in the tree. The player package is not embedded.
+1.0 leaves the switches off. WAN VLAN and IGMP proxy toward LANs stay
+§3, §4, and §10.
 
 `role = "iptv"` is the optional carrier upstream, on a VLAN the
 operator writes, with its own DHCP or static address and no default
@@ -457,11 +469,36 @@ SSH stays on LAN and `mgmt` when a LAN exists. With the player on and
 no LAN, SSH is accepted on the `default` WAN. The `iptv` WAN does not
 accept management.
 
-Multicast for the player is a join. `enable` defaults to false. True
-requires `version` `v2` or `v3` and names the WAN that sends the join.
-`vlan` unset uses that WAN's tag. A VLAN name is the tag on the stream
-and may differ from the WAN. That VLAN is not another WAN. IGMP proxy
-toward other hosts may be on beside the join.
+Multicast for the player is a join (D-0086). `enable` defaults to
+false. True requires `version` `v2` or `v3` and names the WAN that
+sends the join. `vlan` unset uses that WAN's tag. A VLAN name is the
+tag on the stream and may differ from the WAN. That VLAN is not another
+WAN. It does not take DHCP, and it is not given the WAN address.
+`igmpproxy` resolves its interface from that address, so a second
+local copy would move the proxy onto the tag (T-0113). The kernel
+sends IGMP from the first address on the output device and does not
+read the route for that protocol. Link-local stays off. While the
+upstream address exists, filter postrouting after the nat hook sets
+source `0.0.0.0` on the tag to that address on every packet. Source
+NAT is not used, because the nat hook would keep the first address
+(T-0114). When the address is gone, that set is removed and source
+`0.0.0.0` to `224.0.0.0/4` on the join interface is dropped in the
+same hook. The tag route is table `3000 + index`, selected by
+`to 224.0.0.0/4 oif <tag>` at priority `8000 + index`, and the service
+installs it only while the address exists. `ManageForeignRoutes=no`
+on that link, so networkd does not drop the route early and does not
+put it back (T-0112, T-0113). The route is not in the main table and
+not in the WAN table. The WAN network file owns `224.0.0.0/4` via the
+WAN interface in the WAN table, so the proxy stays on the WAN.
+`ppp-<name>` has no networkd file; the service installs
+`224.0.0.0/4 dev ppp-<name>` in the WAN table while that address
+exists and removes a tag route from that table. The service sets the IGMP
+version and retries until the interface and an address exist, then
+keeps reapplying. No group is configuration. The stream membership is the
+program that opens the address. This revision does not embed that
+program. IGMP proxy toward other hosts may be on beside the join.
+Input accepts IGMP, and UDP to `224.0.0.0/4` except `224.0.0.0/24` and
+`239.255.255.250`, on the join interface.
 
 `registration.protocol` defaults to `none` and then sends nothing.
 `eds` is subscriber authentication: the URL, the service account, and

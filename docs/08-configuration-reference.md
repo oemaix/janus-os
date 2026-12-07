@@ -232,11 +232,12 @@ role (FR-SVC-002, FR-SVC-003, D-0060). The vendor choice stays under
 
 ## 1i. `janus.setTop`
 
-Not in the module tree. After 1.0, on `lib.mkRouter`, and only on a
+In the module tree. After 1.0, on `lib.mkRouter`, and only on a
 player board (*10* §3.10, D-0082, UC-27, FR-STB-001). The router
 options stay. This section holds the player and the local join. It
 does not name a network object. `player.enable` defaults to false.
-False adds no package. Multicast is off unless set.
+False adds no package. True fails until the player package is pinned.
+Multicast is off unless set. It does not start Kodi.
 `registration.protocol` defaults to `none`. `eds` is the
 authentication URL, the service account, and the service password
 (D-0083). The carrier management server is not an option.
@@ -245,7 +246,7 @@ authentication URL, the service account, and the service password
 |---|---|---|---|
 | `player.enable` | bool | `false` | `kodi-gbm` on the KMS device named by `janus.video.output`. Kodi 21.3, GLES, no X11 session and no desktop, FFmpeg 6.1.6. False adds no package. Fails on a board *10* §3.10 does not list. Fails while `janus.video.enable` is false or `output` is unset (D-0085). |
 | `player.program` | `kodi` | `kodi` | Read only when `player.enable` is true. Any other value fails evaluation. |
-| `multicast.enable` | bool | `false` | False does not join. True requires `version` and `upstream`. |
+| `multicast.enable` | bool | `false` | False does not join. True requires `version` and `upstream`. A distinct tag is addressed as D-0086. |
 | `multicast.version` | null or `v2` \| `v3` | unset | Required when `enable` is true. Not detected. |
 | `multicast.upstream` | null or str | unset | A WAN name. Required when `enable` is true. `role = "iptv"` when that WAN exists, otherwise the `default` WAN. |
 | `multicast.vlan` | null or str | `null` | A `janus.network.vlans` name for the stream tag. `null` uses that WAN's tag. The VLAN is not another WAN. |
@@ -261,13 +262,22 @@ carrier management server. There is no channel-list option. The rows
 arrive in the `eds` exchange (D-0084). The player does not name a
 connector. The picture is `janus.video` (§1j, D-0085). While
 `janus.audio.enable` is false, that picture plays with no sound.
-Multicast and registration
+A distinct multicast tag does not take DHCP, does not take
+link-local, and is not given the WAN address. Filter postrouting after
+the nat hook sets source `0.0.0.0` on that tag to the current upstream
+address on every packet, and drops that source when the address is gone
+(D-0086, T-0114).
+Source NAT is not used. The
+tag's `224.0.0.0/4` is table `3000 + index` only while the address
+exists. The WAN table's `224.0.0.0/4` uses the WAN interface, so the
+IGMP proxy stays there. No group is a field. The stream
+membership is the program that opens the address. Multicast and registration
 do not read `janus.video`.
 
 `kernelProfile` `compact` fails while `janus.video.enable` is true.
 `matched` keeps the scanout driver for `janus.video.output` only while
-that switch is on and `output` is set, and keeps the current `DRM` cut
-while video is off (D-0052). `bestv-r3300-l` and
+that switch is on and `output` is set. With video off, `matched` keeps
+the current `DRM` cut unless playback is `hdmi` (Q-0084, D-0052). `bestv-r3300-l` and
 `jiesai-s65` are board ids. The profile names `eth0` and does not
 choose a bootloader or a device tree (*10* §3.9). Both units are in
 the lab (*24*). The image has not been booted on them.
@@ -349,7 +359,10 @@ checked again before reformat (D-0049).
 
 ### 4.2 `vlans.<name>`
 
-`port` (str), `id` (1–4094).
+`port` (str), `id` (1–4094). One port may carry more than one id.
+Untagged and tagged on that port are chosen separately. Untagged is a
+LAN member or a WAN uplink. A tagged VLAN is a LAN member, a WAN
+uplink, or the multicast stream tag (*06* §3, §13).
 
 ### 4.3 `wans.<name>`
 
@@ -377,8 +390,12 @@ Defaults: `role = "default"`, `metric = 100 + index` (`1100 + index` when
 `role` is `backup`), `ipv6.mode = "disabled"`, `healthCheck.enable =
 (role == "backup" || >1 default WANs)`. The player uses these same
 WANs (*06* §13). `dhcp.vendorClass`
-and `dhcp.vendorClassHex` are exclusive. `dhcp.vendorSpecificHex` is
-option 125 the client sends. An offer's option 125 is not applied.
+and `dhcp.vendorClassHex` are exclusive. `dhcp.clientId` and
+`dhcp.clientIdHex` are exclusive. `dhcp.hostname` is option 12.
+`dhcp.vendorSpecificHex` is option 125 the client sends. Unset sends
+none. An offer's option 125 is not applied. `nat` defaults to false
+and is read when `role` is `iptv`. Other roles masquerade when the LAN
+asks (*06* §7).
 
 ### 4.4 `lans.<name>`
 
@@ -647,7 +664,7 @@ export`. `janus-build fleet pull` writes leases into
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
-* `janus.setTop` is not evaluated yet (D-0082, §1i). When the player is on, the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `compact` fails while video is enabled. `multicast.upstream` must name a WAN. `multicast.enable` without `version` fails. `eds` fails until the HTTP exchange is written (D-0083). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
+* `janus.setTop` is evaluated (D-0082, §1i). `player.enable` fails until the player package is pinned, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
 
 ## 13. `janus.debug`
 
