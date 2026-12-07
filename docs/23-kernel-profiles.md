@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -94,8 +94,9 @@ one of them is a change of those decisions, not a local cleanup.
    driver it uses. `janus.audio.enable` with an embedded, USB, or HDMI
    device turns `SOUND` back on and then only that device's driver.
    `hdmi` also builds the HDMI controller while `janus.video.enable` is
-   false (Q-0084). `janus.video` does not turn playback on. Meson,
-   Rockchip, and Yanyu VGA leave `SOUND` off unless playback is `hdmi`.
+   false (Q-0084).    `janus.video` does not turn playback on. Meson and Rockchip picture
+   leave `SOUND` off unless playback is `hdmi` or the player is on
+   (T-0116). Yanyu VGA leaves `SOUND` off.
    The Pi HDMI driver depends on the kernel sound tree, so that
    connector turns `SOUND` on and still starts no player when playback
    is not `hdmi`. Bluetooth playback does not turn sound on. One USB Wi-Fi stick
@@ -279,7 +280,7 @@ keepers are:
 | Bluetooth dongle | `BT_HCIBTUSB` when a `bluetooth` peripheral is declared |
 | Onboard Bluetooth | `BT_HCIUART` when `janus.audio.enable` is true and playback is `bluetooth`, on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C |
 | `x86_64-test` | virtio net, virtio block, virtio SCSI, and the virtio and bochs display |
-| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off unless playback is `hdmi`. Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off unless playback is `hdmi`. The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
+| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off unless playback is `hdmi` or the player is on (T-0116). Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off unless playback is `hdmi` or the player is on (T-0116). The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
 | `janus.audio.playback.output = hdmi` | The HDMI controller and its codec, even when `janus.video.enable` is false. Meson and Rockchip keep `DRM_DW_HDMI_I2S_AUDIO`. The Pi keeps `DRM_VC4` and the codec it selects. The analog card stays off. `DRM_FBDEV_EMULATION` stays `y` so the link has a mode (Q-0084, T-0108) |
 
 An MMC host the initrd does not list stays built in: `MMC_MESON_GX`
@@ -306,7 +307,7 @@ even when the Pi sound driver is on, unless `janus.video` selects the
 Pi HDMI connector (T-0107). `SND_SOC_ROCKCHIP` is not a
 symbol on 6.18 and is not set (T-0018). Meson and Rockchip picture
 leave `DRM_DW_HDMI_I2S_AUDIO` and the analog card off unless playback
-is `hdmi`.
+is `hdmi` or `janus.setTop.player.enable` is true (T-0116).
 
 ## 7. Checks
 
@@ -315,8 +316,9 @@ The attribute-set checks read `structuredExtraConfig` and the patch
 is only `y` in the defconfig seed is invisible there, so the platform
 keepers are also forced `y` in the set.
 
-`eval-kernel-config` builds the `.config`. `off` accepts `n` or an
-absent line, because a child is not asked once its parent is `n`.
+`eval-kernel-config` builds the `.config`, including Le Potato with
+the player on (T-0118). `off` accepts `n` or an absent line, because
+a child is not asked once its parent is `n`.
 The `compact` checks still expect `DRM_ROCKCHIP` and `DRM_MESON` on.
 A new file is invisible to the flake until `git add` (T-0008).
 
@@ -326,9 +328,11 @@ A new file is invisible to the flake until `git add` (T-0008).
 fails while `enable` is true. `matched` keeps the scanout driver for
 `janus.video.output`, and EDID where that connector has it, only when
 `enable` is true and `output` is set. While `janus.audio.enable` is
-false, the picture plays with no sound.
-The infrared receiver a set-top board declares stays with the player,
-which is not built yet (D-0082, FR-STB-005). With video off, `matched`
+false, the picture option plays with no sound. The player plays the
+clip's tone on the HDMI playback PCM for that connector. `hdmi` and
+`hdmi0` use the first, and `hdmi1` uses the second (T-0116, T-0117).
+The infrared receiver a set-top board declares is still not a `matched`
+symbol (D-0082, FR-STB-005). The player itself is in the image. With video off, `matched`
 keeps `DRM` off except on `x86_64-test` and except
 `janus.audio.playback.output = hdmi`, which builds the HDMI controller
 (Q-0084, T-0108). A set `mode` is a `video=`

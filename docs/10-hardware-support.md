@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 ## 1. Terminology
 
@@ -352,8 +352,12 @@ connector still names it. `mode` is unset or `WIDTHxHEIGHT@RATE`.
 Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile
 on `edp` and `dsi`. A set value replaces that choice, for a sink that
 advertises a smaller mode than it can show and for a dummy plug.
-Sound is `janus.audio`. While that switch is false, the picture plays
-with no sound (D-0085). `playback.output = hdmi` plays on a listed HDMI
+Sound for the picture option is `janus.audio`. While that switch is
+false, the picture option plays with no sound (D-0085). The player
+plays the clip's tone on the HDMI playback PCM for that connector.
+`hdmi` and `hdmi0` use the first, and `hdmi1` uses the second. The
+match ignores case, and a missing index does not use another device
+(T-0116, T-0117). `playback.output = hdmi` plays on a listed HDMI
 connector and does not need `janus.video.enable`. The HDMI controller
 still comes up, and the framebuffer may show (Q-0084).
 The player is off in a 1.0 image. The rows marked
@@ -362,29 +366,30 @@ that SoC. `nanopi-r4s` has no video output. `rpi-zero-2w` stays out
 because it has 512 MiB. `x86_64-test` is the same CI guest. It may
 enable the player so evaluation and a boot check run. That check does
 not open a connector and does not decode on a SoC. There is no second
-CI board. The module is in the tree. The player package is not
-embedded. When that package is pinned, it is
-`kodi-gbm` from nixos-26.05: Kodi 21.3 Omega, GLES, no X11, linked to
-FFmpeg 6.1.6. That FFmpeg has VAAPI and v4l2-m2m. It has no V4L2
-Request API. This revision does not apply the LibreELEC v4l2-request
-patch (written for FFmpeg 9), the Amlogic FFmpeg fork, or the StarFive
-OMX plugins.
+CI board. The module is in the tree. The player is `kodi-gbm` from
+`oh-my-nix-channel` commit `513b74c28f5960d46a29df0ed1e7b98deedb66df`:
+Kodi 22.0rc2, GBM, GLES, no X11, linked to FFmpeg 9.0.2. This tree does
+not carry the LibreELEC v4l2-request patch or the Amlogic FFmpeg fork.
+The channel package applies them. The StarFive OMX plugins are not
+applied. With the player on, the service plays a generated local file,
+bars and a 440 Hz tone, on the connector `janus.video.output` names.
+No carrier address is configured (Q-0089).
 
 | Board | `janus.video.output` | Player | Decode with that package |
 |-------|---------------------|--------|--------------------------|
-| Libre Computer Le Potato (`le-potato`) | `hdmi` | yes | Software. Mainline `meson-vdec` is stateful H.264 and VP9. The Amlogic fork that would hand Kodi those frames is not applied. |
-| ROCK Pi 4C (`rockpi-4c`) | `hdmi` | yes | Software. Mainline stateless decode is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The v4l2-request FFmpeg patch is not applied. |
-| Raspberry Pi 4 / CM4 (`rpi4`) | `hdmi0` or `hdmi1`. On the Pi 4, `hdmi0` is the micro-HDMI next to the USB-C power inlet, and `hdmi1` is the other one. A CM4 needs a carrier that wires the named port. | yes | Software. The chip's H.264 block is stateful. HEVC is `rpivid` and needs the request API, which is not applied. |
-| Raspberry Pi 3 / 3+ (`rpi3`) | `hdmi` | yes | Software. The hardware decoder is H.264 only. A Pi 2 v1.2 uses this profile. |
-| Raspberry Pi 2 v1.1 (`rpi2`) | `hdmi` | yes | Software, same codec limit as the Pi 3, on a slower CPU. |
-| Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | VAAPI H.264 is in the stock FFmpeg, through i915. Bay Trail has no HEVC decoder. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. |
-| Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | Software. S905L has no VP9 block. The Amlogic fork is not applied. |
-| Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | Software. S905L-B has no VP9 block. The Amlogic fork is not applied. |
-| Toybrick TB-RK3399ProD (`toybrick-tb-rk3399prod`) | `hdmi` | yes | Software. The vendor VPU advertises 4K VP9 and 4K H.265. Mainline stateless decode on this RK3399 family is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The v4l2-request FFmpeg patch is not applied. The NPU is not this decoder. |
+| Libre Computer Le Potato (`le-potato`) | `hdmi` | yes | `kodi-gbm-amlogic`. Mainline `meson-vdec` is stateful H.264 and VP9. The player enables that driver and the GXL firmware it requests. The Amlogic fork's DRM_PRIME path does not cover this stateful decoder, so H.264 plays with a copy. |
+| ROCK Pi 4C (`rockpi-4c`) | `hdmi` | yes | `kodi-gbm-request`. Mainline stateless decode is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The request package is the FFmpeg side. The NPU is not this decoder. |
+| Raspberry Pi 4 / CM4 (`rpi4`) | `hdmi0` or `hdmi1`. On the Pi 4, `hdmi0` is the micro-HDMI next to the USB-C power inlet, and `hdmi1` is the other one. A CM4 needs a carrier that wires the named port. | yes | `kodi-gbm-request`. The chip's H.264 block is stateful. HEVC is `rpivid` through that package. |
+| Raspberry Pi 3 / 3+ (`rpi3`) | `hdmi` | yes | `kodi-gbm-request`. The hardware decoder is H.264 only. A Pi 2 v1.2 uses this profile. Software decode remains the fallback. |
+| Raspberry Pi 2 v1.1 (`rpi2`) | `hdmi` | yes | `kodi-gbm-request`, same codec limit as the Pi 3, on a slower CPU. |
+| Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | `kodi-gbm-vaapi`. VAAPI H.264 is in that FFmpeg, through i915. Bay Trail has no HEVC decoder. The VGA port has no HDMI PCM. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. Kodi does not attach that dongle. |
+| Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L has no VP9 block. `meson-vdec` and the GXL firmware are enabled. That firmware's VP9 blob does not make this chip decode VP9. |
+| Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L-B has no VP9 block. Same driver and firmware as the Bestv row. |
+| Toybrick TB-RK3399ProD (`toybrick-tb-rk3399prod`) | `hdmi` | yes | `kodi-gbm-request`. The vendor VPU advertises 4K VP9 and 4K H.265. Mainline stateless decode on this RK3399 family is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The NPU is not this decoder. |
 | StarFive VisionFive 2 (`visionfive2`) | HDMI | no | Upstream has no player path. `kodi-gbm` wants GLES, and this kernel has none for the IMG BXE. The vendor path is OMX and `wave5`. Those plugins are not applied. |
 | NanoPi R4S (`nanopi-r4s`) | none | no | No connector. The player fails evaluation. |
 | Raspberry Pi Zero 2 W (`rpi-zero-2w`) | The plug is mini-HDMI. The name would be `hdmi`. | no | 512 MiB. The player fails evaluation. |
-| `x86_64-test` | virtio, when the VM attaches one | CI only | The guest may enable the player. A passing check is the option and a boot, not a picture. Not a deployment board. |
+| `x86_64-test` | `virtio`. QEMU's DRM name is `Virtual-1`. | CI only | `kodi-gbm-vaapi`. The guest may enable the player. A passing check is evaluation, not a picture. Not a deployment board. |
 
 ### 3.11 Toybrick TB-RK3399ProD
 

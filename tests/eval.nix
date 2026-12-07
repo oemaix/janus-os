@@ -11787,12 +11787,166 @@ EOF
       };
     }
   ];
-  eval-player = fail "eval-player" [
+  eval-player = let
+    one = board: extra:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.system.kernelProfile = "matched";
+        }
+        extra
+      ];
+    play = board: output: mode:
+      one board {
+        janus.video.enable = true;
+        janus.video.output = output;
+        janus.video.mode = mode;
+        janus.setTop.player.enable = true;
+      };
+    potato = play "le-potato" "hdmi" "1920x1080@60";
+    pi = play "rpi4" "hdmi0" "1920x1080@60";
+    pi1 = play "rpi4" "hdmi1" "1920x1080@60";
+    yanyu = play "yanyu-stx-r19f" "vga" "1920x1080@60";
+    rock = play "rockpi-4c" "hdmi" "1920x1080@60";
+    guest = play "x86_64-test" "virtio" null;
+    off = one "le-potato" {};
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = os: name: tri (patchOf os).structuredExtraConfig.${name};
+    pkgOf = os: name:
+      lib.findFirst (p: (p.pname or "") == name) (throw "missing ${name}") os.config.environment.systemPackages;
+    unit = os: os.config.systemd.services.janus-player;
+    on = os:
+      os.config.systemd.services ? janus-player
+      && (os.config.systemd.services.janus-player.enable or false);
+  in
+    pkgs.runCommand "eval-player" {
+      nativeBuildInputs = [pkgs.gawk];
+      clip = potato.config.systemd.services.janus-player.environment.JANUS_PLAYER_CLIP;
+      fw = let
+        value = potato.config.hardware.firmware;
+      in
+        if builtins.isList value
+        then builtins.head value
+        else value;
+      script = potato.config.systemd.services.janus-player.serviceConfig.ExecStart;
+    } ''
+      set -eu
+      test -s "$clip"
+      test -e "$fw/lib/firmware/meson/vdec/gxl_h264.bin.zst"
+      test -e "$fw/lib/firmware/meson/vdec/gxl_mpeg12.bin.zst"
+      test -e "$fw/lib/firmware/meson/vdec/gxl_vp9.bin.zst"
+      grep -q -- '--connector' "$script"
+      grep -q 'JANUS_PLAYER_CLIP' "$script"
+      test ${lib.escapeShellArg (unit potato).environment.JANUS_PLAYER_CONNECTOR} = hdmi
+      test ${lib.escapeShellArg (unit potato).environment.JANUS_PLAYER_HDMI} = 0
+      test ${lib.escapeShellArg (unit potato).environment.JANUS_PLAYER_MODE} = 1920x1080@60
+      test ${lib.escapeShellArg (unit potato).serviceConfig.User} = janus-player
+      test ${lib.escapeShellArg (pkgOf potato "kodi-gbm-amlogic").version} = 22.0rc2
+      test ${lib.escapeShellArg (sym potato "VIDEO_MESON_VDEC")} = m
+      test ${lib.escapeShellArg (sym potato "MEDIA_SUPPORT")} = y
+      test ${lib.escapeShellArg (sym potato "DRM_DW_HDMI_I2S_AUDIO")} = m
+      test ${lib.escapeShellArg (sym potato "SOUND")} = m
+      test ${
+        if potato.config.janus.audio.enable || potato.config.services.pipewire.enable
+        then "yes"
+        else "no"
+      } = no
+      test ${lib.escapeShellArg (unit pi).environment.JANUS_PLAYER_CONNECTOR} = hdmi0
+      test ${lib.escapeShellArg (unit pi).environment.JANUS_PLAYER_HDMI} = 0
+      test ${lib.escapeShellArg (unit pi1).environment.JANUS_PLAYER_CONNECTOR} = hdmi1
+      test ${lib.escapeShellArg (unit pi1).environment.JANUS_PLAYER_HDMI} = 1
+      test ${lib.escapeShellArg (pkgOf pi "kodi-gbm-request").pname} = kodi-gbm-request
+      test ${lib.escapeShellArg (sym pi "DRM_VC4")} = m
+      test ${lib.escapeShellArg (sym pi "SOUND")} = m
+      test ${lib.escapeShellArg (unit yanyu).environment.JANUS_PLAYER_CONNECTOR} = vga
+      test -z ${lib.escapeShellArg (unit yanyu).environment.JANUS_PLAYER_HDMI}
+      test ${lib.escapeShellArg (pkgOf yanyu "kodi-gbm-vaapi").pname} = kodi-gbm-vaapi
+      test ${lib.escapeShellArg (sym yanyu "SOUND")} = n
+      test ${lib.escapeShellArg (unit rock).environment.JANUS_PLAYER_CONNECTOR} = hdmi
+      test ${lib.escapeShellArg (pkgOf rock "kodi-gbm-request").pname} = kodi-gbm-request
+      test ${lib.escapeShellArg (sym rock "DRM_DW_HDMI_I2S_AUDIO")} = m
+      test ${lib.escapeShellArg (sym rock "SOUND")} = m
+      test ${lib.escapeShellArg (unit guest).environment.JANUS_PLAYER_CONNECTOR} = Virtual-1
+      test -z ${lib.escapeShellArg (unit guest).environment.JANUS_PLAYER_HDMI}
+      test ${lib.escapeShellArg (pkgOf guest "kodi-gbm-vaapi").pname} = kodi-gbm-vaapi
+      if printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " guest.config.boot.kernelParams)} | grep -q '^video='; then
+        echo "virtio sets a kernel video mode" >&2
+        exit 1
+      fi
+      if grep -q 'grep -q HDMI' "$script"; then
+        echo "the player matches the uppercase HDMI string" >&2
+        exit 1
+      fi
+      sed -n '/# BEGIN hdmi-pcm/,/# END hdmi-pcm/p' "$script" | sed '1d;$d' > pick.awk
+      cat > cards-pi << 'EOF'
+       0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0
+                            vc4-hdmi-0
+       1 [vc4hdmi1       ]: vc4-hdmi - vc4-hdmi-1
+                            vc4-hdmi-1
+      EOF
+      cat > pcm-pi << 'EOF'
+      00-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1
+      01-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1
+      EOF
+      cat > cards-meson << 'EOF'
+       0 [MESONGXAUDIO   ]: meson-gx-audio - meson-gx-audio
+                            meson-gx-audio
+      EOF
+      cat > pcm-meson << 'EOF'
+      00-00: MM-OUT-A : MM-OUT-A : playback 1
+      00-02: HDMI-OUT : HDMI-OUT : playback 1
+      EOF
+      cat > cards-rock << 'EOF'
+       0 [HDMI          ]: simple-card - HDMI
+                            rockchip,hdmi
+      EOF
+      cat > pcm-rock << 'EOF'
+      00-00: rockchip-i2s-hifi-0 : rockchip-i2s-hifi-0 : playback 1
+      EOF
+      cat > cards-cap << 'EOF'
+       0 [PCH           ]: HDA-Intel - HDA Intel PCH
+                            HDA Intel PCH
+      EOF
+      cat > pcm-cap << 'EOF'
+      00-03: HDMI 0 : HDMI 0 : capture 1
+      00-07: HDMI 1 : HDMI 1 : playback 1
+      EOF
+      got=$(awk -v want=1 -f pick.awk cards-pi pcm-pi)
+      test "$got" = "1 0"
+      got=$(awk -v want=0 -f pick.awk cards-meson pcm-meson)
+      test "$got" = "0 2"
+      got=$(awk -v want=0 -f pick.awk cards-rock pcm-rock)
+      test "$got" = "0 0"
+      got=$(awk -v want=0 -f pick.awk cards-cap pcm-cap)
+      test "$got" = "0 7"
+      got=$(awk -v want=1 -f pick.awk cards-meson pcm-meson)
+      test -z "$got"
+      test ${
+        if on off
+        then "yes"
+        else "no"
+      } = no
+      echo ok > "$out"
+    '';
+  eval-player-zero = fail "eval-player-zero" [
     {
-      janus.hardware.board = "le-potato";
+      janus.hardware.board = "rpi-zero-2w";
       janus.access.ssh.authorizedKeys = [key];
       janus.video.enable = true;
       janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
+    }
+  ];
+  eval-player-without-video = fail "eval-player-without-video" [
+    {
+      janus.hardware.board = "le-potato";
+      janus.access.ssh.authorizedKeys = [key];
       janus.setTop.player.enable = true;
     }
   ];

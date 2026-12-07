@@ -90,6 +90,9 @@
             "armv7l-linux" = janus.inputs.soloist-armv7l;
           };
           # Locked speech sources. The narHash is in flake.lock. D-0062.
+          # Kodi 22 GBM players. The source is the pin; the narHash is in
+          # flake.lock. This tree does not carry the FFmpeg patches. D-0082.
+          janusKodiChannel = janus.inputs.oh-my-nix-channel;
           janusSpeech = {
             whisperSrc = janus.inputs.whisper-cpp;
             whisperModel = janus.inputs.whisper-base;

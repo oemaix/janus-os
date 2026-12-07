@@ -107,6 +107,12 @@ in
       janus.video.enable = true;
       janus.video.output = "vga";
     };
+    # Player on. The attrset does not run generate-config.pl. T-0118.
+    matchedPotatoPlayer = matched "le-potato" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
+    };
     matchedVf2 = matched "visionfive2" {};
     # janus.audio.enable on matched. generate-config.pl, not the attrset. T-0008.
     matchedPi4Audio = matched "rpi4" audioEmbedded;
@@ -329,6 +335,15 @@ in
     exact x86_64 DRM_I915 m "$matchedYanyuVideo"
     exact x86_64 DRM_FBDEV_EMULATION y "$matchedYanyuVideo"
     exact x86_64 SOUND n "$matchedYanyuVideo"
+    # Player on Le Potato. generate-config.pl, not the attrset. T-0118.
+    exact aarch64 MEDIA_SUPPORT y "$matchedPotatoPlayer"
+    exact aarch64 STAGING_MEDIA y "$matchedPotatoPlayer"
+    exact aarch64 VIDEO_DEV y "$matchedPotatoPlayer"
+    exact aarch64 VIDEO_MESON_VDEC m "$matchedPotatoPlayer"
+    exact aarch64 DRM y "$matchedPotatoPlayer"
+    exact aarch64 DRM_MESON m "$matchedPotatoPlayer"
+    exact aarch64 DRM_DW_HDMI_I2S_AUDIO m "$matchedPotatoPlayer"
+    exact aarch64 SOUND m "$matchedPotatoPlayer"
     # HDMI playback without janus.video. The codec needs the controller. T-0108.
     exact aarch64 DRM_DW_HDMI_I2S_AUDIO m "$matchedJiesaiHdmiAudio"
     exact aarch64 SND_SOC_HDMI_CODEC m "$matchedJiesaiHdmiAudio"

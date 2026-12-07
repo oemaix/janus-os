@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-# The player options and the local multicast join. Kodi is a later package.
+# The player and the local multicast join.
 # docs/08 §1i, D-0082, D-0083, FR-STB-003.
 {
   config,
   lib,
   options,
   pkgs,
+  janusKodiChannel ? null,
+  janusBuildPkgs ? pkgs,
   ...
 }: let
   inherit (lib) mkOption types;
@@ -100,6 +102,68 @@
     else if sourceIface == "" && joinIface != null && lib.hasPrefix "ppp-" joinIface
     then joinIface
     else "";
+  playerOn = cfg.player.enable;
+  video = config.janus.video;
+  # The channel owns the FFmpeg patches. This tree only picks the output.
+  # amlogic: GXL stateful H.264. request: Pi 4 HEVC and the other ARM
+  # boards. vaapi: the Yanyu and the CI guest. D-0082.
+  playerVariant =
+    if lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65"]
+    then "amlogic"
+    else if pkgs.stdenv.hostPlatform.isx86_64
+    then "vaapi"
+    else "request";
+  playerPkg =
+    if !playerOn || janusKodiChannel == null
+    then null
+    else pkgs.callPackage "${janusKodiChannel}/pkgs/kodi-gbm" {variant = playerVariant;};
+  # Bars and a 440 Hz tone. No carrier stream: that protocol is not
+  # measured (Q-0089). The file is data, so the build host writes it.
+  clip =
+    if !playerOn
+    then null
+    else
+      janusBuildPkgs.runCommand "janus-player-clip.mkv" {} ''
+        ${janusBuildPkgs.ffmpeg}/bin/ffmpeg -hide_banner -loglevel error \
+          -f lavfi -i 'testsrc2=size=640x360:rate=25' \
+          -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+          -t 8 -shortest \
+          -c:v libx264 -pix_fmt yuv420p -preset veryfast \
+          -c:a aac -ac 2 \
+          -f matroska "$out"
+      '';
+  # Launcher names. virtio is QEMU's Virtual-1. The others match
+  # janus.video.output, which the kodi-gbm wrapper already accepts.
+  kodiConnector =
+    if video.output == "virtio"
+    then "Virtual-1"
+    else video.output;
+  # Playback PCMs whose card or name contains hdmi, in /proc/asound order.
+  # hdmi and hdmi0 are the first. hdmi1 is the second. vga and virtio
+  # have no HDMI PCM (T-0117).
+  hdmiPcm =
+    if video.output == "hdmi" || video.output == "hdmi0"
+    then "0"
+    else if video.output == "hdmi1"
+    then "1"
+    else "";
+  mesonPlayer =
+    playerOn
+    && lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65"];
+  firmwareSlice = import ./hardware/firmware-slice.nix {
+    inherit lib pkgs;
+    builderPkgs = janusBuildPkgs;
+  };
+  # GXL names the driver requests. S905L still has no VP9 block. FR-STB-007.
+  mesonFirmware = firmwareSlice {
+    pname = "meson-vdec-firmware";
+    description = "Amlogic GXL video decoder firmware";
+    paths = [
+      "meson/vdec/gxl_mpeg12.bin"
+      "meson/vdec/gxl_h264.bin"
+      "meson/vdec/gxl_vp9.bin"
+    ];
+  };
 in {
   options.janus.setTop = {
     player.enable = mkOption {
@@ -107,7 +171,8 @@ in {
       default = false;
       description = ''
         kodi-gbm on the connector janus.video.output names.
-        False adds no package. This revision does not pin the player package.
+        False adds no package. True plays a generated local file.
+        A carrier address is not configuration (Q-0089).
       '';
     };
     player.program = mkOption {
@@ -177,8 +242,12 @@ in {
         message = "janus.setTop.player.enable needs janus.video.enable and janus.video.output (D-0085).";
       }
       {
-        assertion = !cfg.player.enable;
-        message = "janus.setTop.player.enable needs the pinned player package. This revision does not embed kodi-gbm (docs/13).";
+        assertion = !cfg.player.enable || janusKodiChannel != null;
+        message = "janus.setTop.player.enable needs the oh-my-nix-channel pin (D-0082).";
+      }
+      {
+        assertion = !cfg.player.enable || cfg.player.program == "kodi";
+        message = "janus.setTop.player.program is kodi.";
       }
       {
         assertion = mc.enable || (mc.version == null && mc.upstream == null && mc.vlan == null);
@@ -267,6 +336,131 @@ in {
         message = "janus.setTop.registration.protocol = eds waits for the HTTP exchange (D-0084). none, the WANs, and multicast do not wait.";
       }
     ];
+
+    # GXL decoder firmware. The profile does not claim VP9 on S905L.
+    hardware.firmware = lib.mkIf mesonPlayer [mesonFirmware];
+
+    users.users.janus-player = lib.mkIf playerOn {
+      isSystemUser = true;
+      group = "janus-player";
+      extraGroups = ["video" "render" "audio" "input"];
+      home = "/var/lib/janus/kodi";
+      createHome = false;
+    };
+    users.groups.janus-player = lib.mkIf playerOn {};
+    users.groups.render = lib.mkIf playerOn {};
+
+    systemd.tmpfiles.rules = lib.mkIf playerOn [
+      "d /var/lib/janus/kodi 0755 janus-player janus-player - -"
+      "d /var/lib/janus/kodi/userdata 0755 janus-player janus-player - -"
+    ];
+
+    environment.systemPackages = lib.optional (playerPkg != null) playerPkg;
+
+    # ALSA, not PipeWire. The picture option stays silent. This service
+    # plays the clip's tone on the HDMI playback PCM for that connector.
+    # The match ignores case, and a missing index does not use another
+    # device (T-0116, T-0117).
+    systemd.services.janus-player = lib.mkIf (playerOn && playerPkg != null) {
+      description = "Kodi on the board connector";
+      wantedBy = ["multi-user.target"];
+      after = ["systemd-tmpfiles-setup.service" "systemd-udev-trigger.service"];
+      wants = ["systemd-udev-trigger.service"];
+      environment = {
+        JANUS_PLAYER_BIN = "${playerPkg}/bin/kodi-gbm";
+        JANUS_PLAYER_CLIP = clip;
+        JANUS_PLAYER_CONNECTOR = kodiConnector;
+        JANUS_PLAYER_HDMI = hdmiPcm;
+        JANUS_PLAYER_MODE =
+          if video.mode == null
+          then ""
+          else video.mode;
+        KODI_DATA = "/var/lib/janus/kodi";
+      };
+      serviceConfig = {
+        Type = "simple";
+        User = "janus-player";
+        Group = "janus-player";
+        SupplementaryGroups = ["video" "render" "audio" "input"];
+        Restart = "on-failure";
+        RestartSec = 3;
+        RuntimeDirectory = "janus-player";
+        ExecStart = pkgs.writeShellScript "janus-player" ''
+          set -eu
+          i=0
+          while [ ! -e /dev/dri/card0 ] && [ "$i" -lt 30 ]; do
+            sleep 1
+            i=$((i + 1))
+          done
+          conf=$RUNTIME_DIRECTORY/asound.conf
+          pcm=
+          if [ -n "$JANUS_PLAYER_HDMI" ]; then
+            i=0
+            while [ "$i" -lt 15 ]; do
+              pcm=$(${pkgs.gawk}/bin/awk -v want="$JANUS_PLAYER_HDMI" '
+                # BEGIN hdmi-pcm
+                FNR == NR {
+                  if ($0 ~ /^[ ]*[0-9]+[ ]+\[/) {
+                    line = tolower($0)
+                    if (line ~ /hdmi/) hdmicard[$1 + 0] = 1
+                  }
+                  next
+                }
+                {
+                  line = tolower($0)
+                  if ($1 ~ /^[0-9]+-[0-9]+:$/ && line ~ /playback/) {
+                    split($1, a, "-")
+                    card = a[1] + 0
+                    dev = a[2]
+                    sub(/:$/, "", dev)
+                    if (line ~ /hdmi/ || hdmicard[card]) pcms[n++] = card " " (dev + 0)
+                  }
+                }
+                END {
+                  if ((want + 0) < n) print pcms[want + 0]
+                }
+                # END hdmi-pcm
+              ' /proc/asound/cards /proc/asound/pcm 2>/dev/null || true)
+              if [ -n "$pcm" ]; then
+                break
+              fi
+              sleep 1
+              i=$((i + 1))
+            done
+          fi
+          if [ -n "$pcm" ]; then
+            set -- $pcm
+            cat > "$conf" <<EOF
+          pcm.!default {
+            type hw
+            card $1
+            device $2
+          }
+          ctl.!default {
+            type hw
+            card $1
+          }
+          EOF
+            export ALSA_CONFIG_PATH=$conf
+          fi
+          settings=$KODI_DATA/userdata/guisettings.xml
+          if [ ! -e "$settings" ]; then
+            mkdir -p "$KODI_DATA/userdata"
+            cat > "$settings" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <settings version="4">
+              <setting id="audiooutput.audiodevice" default="false">ALSA:default</setting>
+              <setting id="audiooutput.channels" default="false">2</setting>
+          </settings>
+          EOF
+          fi
+          if [ -n "$JANUS_PLAYER_MODE" ]; then
+            exec "$JANUS_PLAYER_BIN" --connector "$JANUS_PLAYER_CONNECTOR" --mode "$JANUS_PLAYER_MODE" -- "$JANUS_PLAYER_CLIP"
+          fi
+          exec "$JANUS_PLAYER_BIN" --connector "$JANUS_PLAYER_CONNECTOR" -- "$JANUS_PLAYER_CLIP"
+        '';
+      };
+    };
 
     systemd.network.networks = lib.mkIf distinctTag {
       "46-multicast-${mc.vlan}" = {

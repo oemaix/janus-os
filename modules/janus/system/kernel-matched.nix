@@ -11,6 +11,8 @@
   wantEmbeddedAudio ? false,
   # HDMI playback. Does not read janus.video.enable. Q-0084, T-0108.
   wantHdmiAudio ? false,
+  # janus.setTop.player.enable. The picture option stays silent. T-0116.
+  wantPlayer ? false,
   # null unless janus.video.enable is true and output is set. D-0085.
   videoOutput ? null,
 }: let
@@ -113,7 +115,24 @@
     || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4")
     || (hdmiSink && lib.elem board ["rpi2" "rpi3" "rpi4"]);
   wantI915 = videoOutput == "vga" && board == "yanyu-stx-r19f";
-  wantI2s = hdmiSink && (meson || lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"]);
+  # The player plays the clip on the HDMI PCM. Pi HDMI selects its own
+  # codec. Meson and Rockchip need the I2S codec, which the picture
+  # option alone still leaves off. T-0107, T-0116.
+  playerHdmi =
+    wantPlayer
+    && lib.elem videoOutput ["hdmi" "hdmi0" "hdmi1"]
+    && lib.elem board [
+      "le-potato"
+      "bestv-r3300-l"
+      "jiesai-s65"
+      "toybrick-tb-rk3399prod"
+      "rockpi-4c"
+      "rpi2"
+      "rpi3"
+      "rpi4"
+    ];
+  wantI2s = (hdmiSink || playerHdmi) && (meson || lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"]);
+  wantMesonDecode = wantPlayer && meson && videoOutput == "hdmi";
   wantScanout = wantMesonHdmi || wantRockchipHdmi || wantVc4 || wantI915;
   # DRM_VC4 depends on SND. HDMI I2S needs it too. T-0108.
   wantKernelSound = wantSound || wantVc4 || wantI2s;
@@ -827,10 +846,20 @@
       ])
       ++ (lib.optional wantI915 "DRM_I915")
     )
-    # DRM_MESON_DW_HDMI implies this. Answer n unless playback is hdmi.
+    # DRM_MESON_DW_HDMI implies this. Answer n unless playback is hdmi
+    # or the player is on. T-0107, T-0116.
     // lib.optionalAttrs ((wantMesonHdmi || wantRockchipHdmi) && !wantI2s) {
       DRM_DW_HDMI_I2S_AUDIO = lib.mkForce (lib.kernel.option lib.kernel.no);
     }
+  )
+  # GXL stateful H.264. The compact cut turns the media menu off.
+  # These answers turn that driver back on for the player. S905L still
+  # has no VP9 block (FR-STB-007).
+  // lib.optionalAttrs wantMesonDecode (
+    # VIDEO_DEV is selected y once a built-in media driver needs it.
+    # m does not stick (the config check rejects it).
+    asYes ["MEDIA_SUPPORT" "STAGING_MEDIA" "VIDEO_DEV"]
+    // asMod ["VIDEO_MESON_VDEC"]
   );
 in {
   inherit symbols;

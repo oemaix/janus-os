@@ -33,6 +33,23 @@
         "type": "github"
       }
     },
+    "oh-my-nix-channel": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796655359,
+        "narHash": "sha256-5Wb94eqHOs5dOehiDOymVuprkPEUOGwxpdpmVAiqyro=",
+        "owner": "oemaix",
+        "repo": "oh-my-nix-channel",
+        "rev": "513b74c28f5960d46a29df0ed1e7b98deedb66df",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oemaix",
+        "repo": "oh-my-nix-channel",
+        "rev": "513b74c28f5960d46a29df0ed1e7b98deedb66df",
+        "type": "github"
+      }
+    },
     "piper": {
       "flake": false,
       "locked": {
@@ -150,6 +167,7 @@
       "inputs": {
         "iran-sing-box-rules": "iran-sing-box-rules",
         "nixpkgs": "nixpkgs",
+        "oh-my-nix-channel": "oh-my-nix-channel",
         "piper": "piper",
         "piper-en-us-lessac-medium": "piper-en-us-lessac-medium",
         "piper-en-us-lessac-medium-json": "piper-en-us-lessac-medium-json",

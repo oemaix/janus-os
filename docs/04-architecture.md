@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 ## 1. Architectural drivers
 
@@ -88,11 +88,11 @@ yet. Speech and that later face share `janus.edge.api`. That listener
 is not the maintenance page. Soloist, audio, and Bluetooth stay outside
 the namespace.
 
-Playback is later work on this same image (D-0082, UC-27).
-`janus.setTop` holds the player and the local multicast join. LAN, NAT,
-the DHCP server, and the proxy stay available beside it. The options
-are in the tree (*08* §1i). The player package is not embedded. A 1.0
-image leaves the switches off.
+Playback is on this same image and stays off unless the operator turns
+it on (D-0082, UC-27). `janus.setTop` holds the player and the local
+multicast join. LAN, NAT, the DHCP server, and the proxy stay available
+beside it. The options are in the tree (*08* §1i). A 1.0 image leaves
+the switches off.
 
 ## 4. Data model (canonical)
 

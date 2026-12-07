@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 This file is a quick reference for the lab bench. Read it before
 treating a board profile, or a finished item in *13*, as something the
@@ -68,9 +68,9 @@ offer that role.
 | Feature | Lab |
 |---------|-----|
 | Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Bestv R3300-L, the Jiesai S65, and the Toybrick TB-RK3399ProD are in the lab. Their profiles do not choose a bootloader or a device tree, and no Janus image has been booted on them. |
-| Play on the board connector | not tested. The boards that may play are *10* §3.10. The player is not in the image. |
+| Play on the board connector | not tested. The boards that may play are *10* §3.10. The image can start Kodi on a generated local file. This bench has not seen the picture. |
 | Soloist (music play) | not tested. Play on the board connector. |
-| Set-top and Kodi (video play) | not tested. Play on the board connector. |
+| Set-top and Kodi (video play) | not tested. The image can start Kodi on a generated local file, bars and a tone. This bench has not seen it. A carrier stream is not configured. |
 | LLM | not tested. |
 | Power cut | works. Repeated cuts in the lab. |
 | Ethernet WAN and LAN, DHCP, NAT, firewall | works on the boards that boot Janus. |

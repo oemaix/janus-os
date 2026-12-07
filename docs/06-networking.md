@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 ## 1. Substrate
 
@@ -444,7 +444,9 @@ The network layer provides two hooks used by *07 — Proxy and DNS*:
 The player is `janus.setTop` on the router image (D-0082, UC-27,
 FR-STB-002). It adds no WAN and no LAN. One Ethernet may carry an
 untagged household LAN and a tagged uplink. The player options are
-*08* §1i. They are in the tree. The player package is not embedded.
+*08* §1i. They are in the tree. The player is embedded and stays off
+unless `player.enable` is true. It plays a generated local file
+(Q-0089).
 1.0 leaves the switches off. WAN VLAN and IGMP proxy toward LANs stay
 §3, §4, and §10.
 
@@ -495,8 +497,8 @@ WAN interface in the WAN table, so the proxy stays on the WAN.
 exists and removes a tag route from that table. The service sets the IGMP
 version and retries until the interface and an address exist, then
 keeps reapplying. No group is configuration. The stream membership is the
-program that opens the address. This revision does not embed that
-program. IGMP proxy toward other hosts may be on beside the join.
+program that opens the address. The embedded player opens a generated
+local file, not a carrier address (Q-0089). IGMP proxy toward other hosts may be on beside the join.
 Input accepts IGMP, and UDP to `224.0.0.0/4` except `224.0.0.0/24` and
 `239.255.255.250`, on the join interface.
 

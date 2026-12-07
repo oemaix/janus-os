@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -102,3 +102,4 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0086 | Why does the IGMP proxy not do MLD? | The pinned daemon is `igmpproxy` 0.4, and it is IPv4. `smcroute` is static and needs a group address, which this host does not configure. `pim6sd` in this pin is not a release. A second daemon would also hold the multicast routing socket beside `igmpproxy`. MLD stays out. See FR-NET-020 and *06* §10. |
 | Q-0087 | Why is the stream tag's route not in the WAN table? | That table is selected for every packet from the WAN address (*06* §4), and igmpproxy sends from that address on the WAN interface. `224.0.0.0/4 dev <tag>` there would send the proxy out the tag. The tag route is table `3000 + index`, selected only when the output interface is already the tag, at priority `8000 + index`. The WAN table keeps `224.0.0.0/4` via the WAN interface. A route in the main table would send other multicast out the tag. The tag route is installed only while the upstream address exists. networkd owns the WAN route and the `oif` rule. Link-local `224.0.0.0/24` and SSDP `239.255.255.250` stay out of the join input. See D-0086 and T-0112. |
 | Q-0088 | Why does the Toybrick profile not use the ROCK Pi 4C boot path? | Both boards are in the RK3399 family, and `rockpi-4c` already boots with mainline U-Boot and `rk3399-rock-pi-4c.dtb`. This board is RK3399Pro. Mainline in this kernel has no Toybrick device tree. The vendor tree's `rk3399pro-toybrick-prod-linux` is not the Janus image. The vendor page lists 3 GiB or 6 GiB and 16 GiB or 32 GiB eMMC. The lab unit is the 6 GiB build, with 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants use this same profile, so it does not pick a size. See D-0087 and T-0115. |
+| Q-0089 | Why does the player open a generated file instead of a carrier stream? | The carrier's protocol and parameters have not been measured, so there is no known working stream to write down. Inventing an address would play the wrong thing. `janus.setTop.player.enable` starts `kodi-gbm` on `janus.video.output` and plays a generated local file: bars and a 440 Hz tone, so the connector can show a picture and the HDMI PCM can play a tone. A known multicast address is later. `eds` stays closed (D-0084). See D-0082. |

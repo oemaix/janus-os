@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-08 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -51,7 +51,7 @@ learning path: copy, edit values, build.
 | `reboot.schedule` | null or str | off | Maintenance reboot. `monthly` is 04:00 on the 1st, `yearly` is 04:00 on 1 January, or a five-field cron whose day-of-week is `*`. Further actions on this reboot are sibling options (D-0049). |
 | `reboot.fsck` | bool | `false` | On that reboot, run a full state check. It stops after 30 minutes. Hitting that cap fails the boot and does not reformat. The request is removed before the check, so a check that does not finish is not repeated. A normal boot does not. Requires `reboot.schedule`. |
 | `region` | `cn\|ru\|ir` | `cn` | Reference region. Selects domestic DNS and the `blockQuic` default in *21*. Routing rules stay empty until written. Not a hot override. |
-| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041), unless `janus.video.enable` selects a connector on `matched` (D-0085) or `janus.audio.playback.output` is `hdmi` (Q-0084). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded or USB device on `matched` (D-0061). `compact` still drops sound. Compute accelerators stay off (D-0057). |
+| `kernelProfile` | `standard\|compact\|matched` | `standard` | `standard` is the NixOS kernel. `compact` is one config for every board and drops sound, desktop and 3D GPUs, compute accelerators, cameras and TV, HDMI-CEC and infrared remotes, industrial I/O and Comedi, InfiniBand, and SAN. NIC drivers, Wi-Fi, USB, WWAN, Bluetooth, MMC, the NVMe host, AHCI, simpledrm, SoC scanout that does not depend on ALSA, f2fs, vfat, and virtio stay. Raspberry Pi HDMI depends on ALSA and is not in `compact`. The board consoles are serial (D-0051). `matched` includes that cut, then keeps a driver only when this board or a declared peripheral uses it (D-0052). How the profiles are built is *23*. It also turns foreign SoC platforms off and keeps one vendor per board. A kept vendor still builds that vendor's other SoCs. `DRM` stays only on `x86_64-test` (T-0041), unless `janus.video.enable` selects a connector on `matched` (D-0085) or `janus.audio.playback.output` is `hdmi` (Q-0084). An MMC host the initrd does not list stays built in. Huawei NCM (`12d1:1506`) keeps `huawei_cdc_ncm`. Sound stays off unless `janus.audio.enable` selects an embedded, USB, or HDMI device, or `janus.setTop.player.enable` plays on Meson or Rockchip HDMI (T-0116). `hdmi` builds the HDMI controller even when `janus.video.enable` is false (Q-0084). The Pi picture driver also turns the kernel sound tree on and still starts no player when playback is not `hdmi`. `compact` still drops that sound and fails while video or HDMI playback is enabled. Compute accelerators stay off (D-0057). |
 
 ## 1a. `janus.soloist`
 
@@ -237,15 +237,16 @@ In the module tree. After 1.0, on `lib.mkRouter`, and only on a
 player board (*10* §3.10, D-0082, UC-27, FR-STB-001). The router
 options stay. This section holds the player and the local join. It
 does not name a network object. `player.enable` defaults to false.
-False adds no package. True fails until the player package is pinned.
-Multicast is off unless set. It does not start Kodi.
+False adds no package. True starts `kodi-gbm` on `janus.video.output`
+and plays a generated local file, bars and a 440 Hz tone (Q-0089).
+Multicast is off unless set. It does not start Kodi by itself.
 `registration.protocol` defaults to `none`. `eds` is the
 authentication URL, the service account, and the service password
 (D-0083). The carrier management server is not an option.
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
-| `player.enable` | bool | `false` | `kodi-gbm` on the KMS device named by `janus.video.output`. Kodi 21.3, GLES, no X11 session and no desktop, FFmpeg 6.1.6. False adds no package. Fails on a board *10* §3.10 does not list. Fails while `janus.video.enable` is false or `output` is unset (D-0085). |
+| `player.enable` | bool | `false` | `kodi-gbm` on the KMS device named by `janus.video.output`. Kodi 22.0rc2 from `oh-my-nix-channel`, GBM, GLES, no X11 session and no desktop, FFmpeg 9.0.2. False adds no package. True plays a generated local file. Fails on a board *10* §3.10 does not list. Fails while `janus.video.enable` is false or `output` is unset (D-0085, Q-0089). |
 | `player.program` | `kodi` | `kodi` | Read only when `player.enable` is true. Any other value fails evaluation. |
 | `multicast.enable` | bool | `false` | False does not join. True requires `version` and `upstream`. A distinct tag is addressed as D-0086. |
 | `multicast.version` | null or `v2` \| `v3` | unset | Required when `enable` is true. Not detected. |
@@ -262,7 +263,11 @@ specified. The player does not invent one. It also does not contact a
 carrier management server. There is no channel-list option. The rows
 arrive in the `eds` exchange (D-0084). The player does not name a
 connector. The picture is `janus.video` (§1j, D-0085). While
-`janus.audio.enable` is false, that picture plays with no sound.
+`janus.audio.enable` is false, the picture option plays with no sound.
+The player plays the clip's tone on the HDMI playback PCM for that
+connector. `hdmi` and `hdmi0` use the first, and `hdmi1` uses the
+second. The match ignores case, and a missing index does not use
+another device (T-0116, T-0117). `vga` and `virtio` have no HDMI PCM.
 A distinct multicast tag does not take DHCP, does not take
 link-local, and is not given the WAN address. Filter postrouting after
 the nat hook sets source `0.0.0.0` on that tag to the current upstream
@@ -309,9 +314,9 @@ driver for `output`, and EDID where that connector has it, only when
 `enable` is true and `output` is set. With video off, `matched` keeps
 the current `DRM` cut unless playback is `hdmi`, which builds the HDMI
 controller (Q-0084). `x86_64-test` keeps virtio and bochs either way
-(D-0052). The picture works while `janus.audio` is absent, and then it
+(D-0052). The picture option works while `janus.audio` is absent, and then it
 plays with no sound. Meson and Rockchip HDMI leave the HDMI codec off
-unless playback is `hdmi`. The Pi HDMI driver depends on the kernel
+unless playback is `hdmi` or the player is on (T-0116). The Pi HDMI driver depends on the kernel
 sound tree and still starts no player when playback is not `hdmi`.
 `playback.output = hdmi` builds the HDMI controller even when this
 switch is false (Q-0084). The Yanyu VGA port has no audio; sound there is
@@ -671,7 +676,7 @@ export`. `janus-build fleet pull` writes leases into
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
-* `janus.setTop` is evaluated (D-0082, §1i). `player.enable` fails until the player package is pinned, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
+* `janus.setTop` is evaluated (D-0082, §1i). `player.enable` starts `kodi-gbm` from the pinned channel and plays a generated local file, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
 
 ## 13. `janus.debug`
 

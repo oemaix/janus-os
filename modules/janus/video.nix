@@ -16,6 +16,9 @@
     "bestv-r3300-l" = ["hdmi"];
     "jiesai-s65" = ["hdmi"];
     "toybrick-tb-rk3399prod" = ["hdmi"];
+    # The CI guest. QEMU's virtio display uses the DRM name Virtual-1.
+    # There is no modedb video= line for it. D-0082.
+    "x86_64-test" = ["virtio"];
   };
   allowed = outputs.${board} or [];
   listed =
@@ -34,6 +37,11 @@
     hdmi1 = "HDMI-A-2";
     vga = "VGA-1";
   };
+  # virtio has no kernel modedb name. Kodi receives Virtual-1 itself.
+  kernelConnector =
+    if cfg.output == null
+    then null
+    else connector.${cfg.output} or null;
 in {
   options.janus.video = {
     enable = mkOption {
@@ -110,7 +118,7 @@ in {
     ];
 
     boot.kernelParams = lib.optional (
-      cfg.enable && cfg.output != null && lib.elem cfg.output allowed && cfg.mode != null && modeOk
-    ) "video=${connector.${cfg.output}}:${cfg.mode}e";
+      cfg.enable && cfg.output != null && lib.elem cfg.output allowed && cfg.mode != null && modeOk && kernelConnector != null
+    ) "video=${kernelConnector}:${cfg.mode}e";
   };
 }

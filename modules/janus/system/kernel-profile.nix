@@ -263,6 +263,7 @@
         || config.janus.audio.recording.input == "embedded"
       );
     wantHdmiAudio = config.janus.audio.enable && config.janus.audio.playback.output == "hdmi";
+    wantPlayer = config.janus.setTop.player.enable;
     videoOutput =
       if config.janus.video.enable && config.janus.video.output != null
       then config.janus.video.output
@@ -288,7 +289,8 @@ in {
       (D-0085) or janus.audio.playback.output is hdmi (Q-0084). An MMC
       host the initrd does not list stays built in.
       Sound stays off unless janus.audio.enable selects an embedded, USB,
-      or HDMI device. hdmi builds the HDMI controller even when
+      or HDMI device, or janus.setTop.player.enable plays on Meson or
+      Rockchip HDMI (T-0116). hdmi builds the HDMI controller even when
       janus.video.enable is false (Q-0084). The Pi picture driver also
       turns the kernel sound tree on and still starts no player when
       playback is not hdmi. compact still drops that sound and fails

@@ -49,6 +49,11 @@
   inputs.piper-zh-cn-huayan-medium.flake = false;
   inputs.piper-zh-cn-huayan-medium-json.url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json";
   inputs.piper-zh-cn-huayan-medium-json.flake = false;
+  # Kodi 22 GBM players. This tree does not carry the FFmpeg patches.
+  # A later channel commit is a URL change, then `nix flake update`.
+  # docs/13, D-0082.
+  inputs.oh-my-nix-channel.url = "github:oemaix/oh-my-nix-channel/513b74c28f5960d46a29df0ed1e7b98deedb66df";
+  inputs.oh-my-nix-channel.flake = false;
 
   outputs = {
     self,
@@ -143,6 +148,10 @@
         vm-x86_64-net = import ./tests/vm-net.nix {inherit pkgs nixpkgs self;};
         limine-bios = import ./tests/limine-bios.nix {inherit pkgs;};
         eval-kernel-config = import ./tests/kernel-config.nix {inherit pkgs self;};
+        # The version string does not compile the player. T-0119.
+        kodi-gbm-vaapi = pkgs.callPackage "${self.inputs.oh-my-nix-channel}/pkgs/kodi-gbm" {
+          variant = "vaapi";
+        };
       });
 
     formatter = forAllSystems (pkgs: pkgs.alejandra);
