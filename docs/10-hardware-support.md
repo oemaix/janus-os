@@ -455,7 +455,7 @@ The NPU is not `janus.edge.llm`. That option does not exist yet.
 |-------|---------|------------------|
 | `nic` | Additional Ethernet port (USB 3 GbE, USB 2.5 GbE) | kernel drivers (`r8152`, `ax88179`, `aqc111`); udev naming |
 | `wifi` | Access point for a LAN, or a WPA2 station uplink when the profile lists `sta` (*06* §11, D-0063) | `hostapd` or `wpa_supplicant`, mac80211; firmware from `linux-firmware` |
-| `wwan` | 4G/5G uplink | `usb_modeswitch`, kernel `cdc_ether`/`cdc_ncm`/`huawei_cdc_ncm`/`rndis_host`/`qmi_wwan`/`cdc_mbim`; `qmicli` / `mbimcli` for QMI and MBIM (ADR-0015) |
+| `wwan` | 4G/5G uplink | `usb_modeswitch`, kernel `cdc_ether`/`cdc_ncm`/`huawei_cdc_ncm`/`rndis_host`/`qmi_wwan`/`cdc_mbim`/`cdc_acm`/`qcserial`; `qmicli` / `mbimcli` for QMI and MBIM (ADR-0015); `AT+CGDCONT` and `AT*ENAP` for the Ericsson MBM row (ADR-0038) |
 | `bluetooth` | Allowlisted. No routing feature. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth`, without Soloist (D-0061, FR-HW-009). `recording.input = bluetooth` still fails while HFP and HSP stay off. | BlueZ |
 | `hmi` | Small LCD/OLED/e-ink status display, optional buttons | `janus-hmi` daemon (framebuffer/SPI drivers), `gpio-keys` |
 | `power` | Battery voltage, current, power (INA219) | in-tree `ti,ina219` hwmon; a generated device-tree overlay on boards that need one |
@@ -463,13 +463,19 @@ The NPU is not `janus.edge.llm`. That option does not exist yet.
 ### 4.2 WWAN model
 
 A 4G dongle is *one Peripheral of class `wwan`* regardless of how it
-presents itself. The `wwan.mode` selects the data-plane driver; the control
-plane (AT over USB serial, QMI, MBIM) is optional and used for status only
-(signal, operator, SIM state, data usage), never for routing decisions.
+presents itself. The `wwan.mode` selects the data-plane driver.
+
+QMI connects with `qmicli` before DHCP. MBIM connects with `mbimcli`
+before DHCP. `ecm`, `ncm`, and `rndis` are DHCP clients, except the
+Ericsson MBM row `413c:818d`, which sends `AT+CGDCONT` and `AT*ENAP`
+on a CDC ACM port before DHCP (ADR-0038, §4.14). That dial opens the
+PDP context. It does not choose the WAN role or the metric. AT on every
+other row is status only (signal, operator, SIM state, data usage) and
+is not a routing decision.
 
 | Mode | Data plane | Appears as | Control plane |
 |------|------------|------------|---------------|
-| `ecm` / `ncm` / `rndis` | dongle does NAT/DHCP internally or bridges | Ethernet NIC, named `wwan-<peripheral>` | AT port (`/dev/ttyUSB<n>`), if exposed after mode switch |
+| `ecm` / `ncm` / `rndis` | The module serves DHCP, except `413c:818d`, which has no PDP context until `AT*ENAP` | Ethernet NIC, named `wwan-<peripheral>` | AT port (`/dev/ttyUSB<n>` or `ttyACM*`) for status. `413c:818d` dials on `ttyACM*` before DHCP |
 | `qmi` | raw-IP via `qmi_wwan` | `wwan-<peripheral>` | `qmicli` for connect/status |
 | `mbim` | `cdc_mbim` | `wwan-<peripheral>` | `mbimcli` |
 
@@ -478,16 +484,22 @@ Evaluation fails when the ID is absent or the row records no mode. An
 explicit `ecm`, `ncm`, `rndis`, `qmi`, or `mbim` overrides that row.
 Huawei `12d1:1506` in `ncm` uses `huawei_cdc_ncm`. That driver selects
 `cdc_ncm`. Other `ncm` sticks use `cdc_ncm` alone.
-Janus sends `apn` for `qmi` and `mbim` only. Ethernet modes ignore it;
-the module already has an APN.
+Janus sends `apn` for `qmi`, `mbim`, and the Ericsson MBM row
+`413c:818d`. That row is `ncm` and still dials `AT+CGDCONT` and
+`AT*ENAP` before DHCP (ADR-0038, §4.14). Other `ecm`, `ncm`, and
+`rndis` rows ignore `apn`; the module already has an APN.
 
 The board-agnostic module handles mode switching, link bring-up per mode,
-and health reporting into `/run/janus/wwan/<name>`. The allowlist has no
+and health reporting into `/run/janus/wwan/<name>`. On `413c:818d` the
+connect script writes `dial=up` or `dial=failed` in that file. Health
+leaves a `dial=` line in place. A file with no such line gets
+`dial=down` (T-0123). The allowlist has no
 `usb_modeswitch` message. An empty `wwan.modeSwitch` does not invent one.
 A non-empty set is written as a usb_modeswitch config and run before the
 link comes up. A WAN with `mode = "wwan"` references the
-peripheral; internally it becomes a `dhcp` WAN (Ethernet modes) or a
-QMI/MBIM-managed link. The netdev is `wwan-<peripheral>`. networkd
+peripheral; internally it becomes a `dhcp` WAN (Ethernet modes, after
+the Ericsson dial when the row is `413c:818d`) or a QMI/MBIM-managed
+link. The netdev is `wwan-<peripheral>`. networkd
 matches that name, and nftables forward and masquerade use it. The
 peripheral name is not an interface (T-0065).
 
@@ -529,12 +541,15 @@ are not part of the profile. QMI and MBIM are not how this unit attaches.
 | Raspberry Pi 3 / 3+ onboard CYW43430 / CYW43455 | board radio, `match.onboard` | wifi (AP, 2.4 GHz HT20, WPA2) | supported via in-tree `brcmfmac` (§4.12) |
 | Raspberry Pi 4 / CM4 onboard CYW43455 / CYW43456 | board radio, `match.onboard` | wifi (AP, 2.4/5 GHz HT20, WPA2) | supported via in-tree `brcmfmac` (§4.12) |
 | Fibocom NL668 (LTE Cat.4) | `05c6:90b6` (product string `Android`) | wwan, Ethernet mode | supported on Le Potato. Same USB ID as other Qualcomm gadgets; the user declares the peripheral. |
-| EigenComm, exposed as a NIC | `19d1:0001` | wwan (ethernet mode, LTE Cat.1) | supported on Zero 2 W. The micro-USB port is a host (§3.7). |
+| EigenComm / OpenLuat Air600E-EA | `19d1:0001` | wwan (ethernet mode, LTE Cat.1) | supported on Zero 2 W. The micro-USB port is a host (§3.7). Declare `rndis` or `ecm` (§4.14). |
 | mcuzone Pi Zero UPS (INA219) | I²C `0x40` | power | supported on Zero 2 W (FR-HW-008) |
 | Waveshare Pi Zero UPS (INA219) | I²C `0x43` | power | Address reserved. No discharge measurement, so no readings and shutdown stays unarmed (FR-HW-008). |
 | Huawei E3372h (HiLink) | `12d1:14dc` / `12d1:1f01` | wwan (ecm/rndis) | supported |
 | Huawei E3372s (stick) | `12d1:1506` | wwan (ncm) + AT | supported via in-tree `huawei_cdc_ncm` |
-| Quectel EC25 / EM12 (USB) | `2c7c:0125` / `2c7c:0512` | wwan (qmi) + AT | supported |
+| Quectel EC25, EC20 R2.0 Mini PCIe (EC20CEFA-MINIPCIE-C), EC20CEHDLG-128-SNNS1 | `2c7c:0125` | wwan (qmi) + AT | supported. One USB ID. `lsusb` names it EC25. EC20CEHDLG has no GPS (§4.14). |
+| Quectel EM12 (USB) | `2c7c:0512` | wwan (qmi) + AT | supported |
+| Quectel EC20 R1.0 Mini PCIe (EC20CEA-MINIPCIE-C) | `05c6:9215` | wwan (qmi) + AT (`qcserial`) | supported. `lsusb` still prints Acer Gobi 2000 (§4.14). |
+| Dell DW5550 / 2XGNJ / Ericsson F5521gw | `413c:818d` | wwan (ncm) + `AT*ENAP` | supported. HSPA+ only. Dial, then DHCP (ADR-0038, §4.14). |
 | ZTE MF833 | `19d2:1405` | wwan (rndis) | supported |
 | Generic CSR BT 4.0 dongle | `0a12:0001` | bluetooth | supported; confirmed on Le Potato. Allowlisted. Soloist A2DP playback uses this dongle when `janus.audio.playback.output` is `bluetooth` (D-0061, FR-HW-009). |
 | Waveshare 1.3" OLED HAT | 40-pin HAT, SH1106, 4-wire SPI | hmi | supported on Raspberry Pi boards (§4.6) |
@@ -916,6 +931,131 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
+
+### 4.14 Mini-PCIe cellular modules
+
+These cards use the USB pins on the Mini-PCIe connector. They do not
+speak PCI Express. A slot that wires only the PCIe lanes will not see
+them. The SIM uses the UIM pins on that edge. None of them needs a
+host firmware file. `linux-firmware` has nothing to install for these
+modules. Quectel's out-of-tree `qmi_wwan_q` and GobiNet drivers are
+not used. ModemManager is not used (ADR-0015).
+
+The readings below are from a NixOS machine on 2026-12-08, with no SIM
+and no antennas. Each card created a WWAN netdev and that netdev was
+down. That is enumeration. It is not a carrier, and it is not a missing
+driver (T-0121). The names `wwp0s20f0u2i4` and `wwp0s20f0u2i6` are that
+host's predictable names for one USB port. They are not part of the
+profile. Janus names the netdev `wwan-<peripheral>`.
+
+#### Dell DW5550 / 2XGNJ / Ericsson F5521gw
+
+One card, three labels. The module is the Ericsson F5521gw. Dell sells
+it as the DW5550. The part number is 2XGNJ. The measured unit
+enumerated as `413c:818d`, product Dell DW5550. The host netdev was
+`wwp0s20f0u2i6`.
+
+HSPA+ only. There is no LTE. Published rates are 21 Mbit/s down and
+5.76 Mbit/s up. A network that has retired UMTS will not carry traffic.
+The card has a GPS receiver. GPS is not the data path, and Janus does
+not open it.
+
+The data plane is CDC NCM (`cdc_ncm`). The command ports are CDC ACM
+(`cdc_acm`, `ttyACM*`). `matched` keeps `USB_ACM` for this row. Other
+`ncm` rows do not dial. This row does not already hold an APN. Janus
+sends AT commands on a CDC ACM port of this device, then DHCP
+(ADR-0038). When `wwan.pin` is set and the SIM asks for it, `AT+CPIN`
+comes first. The data dial is:
+
+1. `AT+CGDCONT=1,"IP","<apn>"`
+2. `AT*ENAP=1,1`
+
+The connect process holds that port open. Closing it drops DTR and the
+PDP context (T-0121). The script probes every `ttyACM` of this USB
+device. `wwan.atPort` names one port instead. The port is opened, and
+then `stty` sets 115200 8N1 with echo off on that open fd. `HUPCL`
+stays set. The kernel drops DTR on the last close only while that flag
+is set, and `stty` while the hold fd is open is not that close
+(T-0125). `stty -F` before the open does not survive it: `cdc_acm`
+returns to 9600 on the next first open (T-0122). `apn` is letters, digits,
+`.`, `_`, and `-`. A quote fails evaluation. With no SIM the netdev
+still appears, `AT*ENAP` fails, and the connect unit fails. DHCP has
+nothing to take. Inserting a SIM later needs that unit started again.
+
+`wwan.pin`, when set, is 4 to 8 digits. The script sends `AT+CPIN?`.
+It sends `AT+CPIN` only while the answer is `SIM PIN`. The status file
+records the command name and not the digits. A QMI row reads
+`qmicli --uim-get-card-status` and sends `--uim-verify-pin=PIN1,<pin>`
+only while the line `PIN1 state` is `enabled-not-verified` (libqmi
+1.38). `PIN2 state` is `enabled-not-verified` on a normal SIM even
+when PIN1 is `disabled` or `enabled-verified`. That line is not a
+reason to send PIN1 (T-0124). The card-status text includes the ICCID
+and is not copied into the status file.
+No allowlist row is `mbim`. A PIN on an `mbim` mode is rejected. The
+connect script exits `pin=unsupported` if one is reached.
+`wwan.auth` fails evaluation. One string does not name a username, a
+password, and a protocol (Q-0093).
+
+Other brandings of the same module were not this card and are not
+rows: Ericsson `0bdb:190d` and `0bdb:1911`, HP `03f0:3a1d`, Toshiba
+`0930:1313` and `0930:1314`.
+
+#### Quectel EC20-CE and EC25
+
+`2c7c:0125` is one QMI composition. Mainline names it Quectel EC25 and
+EC20 R2.0 Mini PCIe. The measured cards are:
+
+| Order code | GPS | USB ID | What `lsusb` printed |
+|------------|-----|--------|----------------------|
+| EC20CEFA-MINIPCIE-C | yes | `2c7c:0125` | Quectel EC25 LTE |
+| EC20CEHDLG-128-SNNS1 | no | `2c7c:0125` | Quectel EC25 LTE |
+
+Both created `wwp0s20f0u2i4` on that host, down, with no SIM and no
+antennas. The allowlist matches the USB ID. It does not match the
+product string, and it does not match the GPS pad (T-0120). The EM12
+is the other ID, `2c7c:0512`.
+
+The data plane is `qmi_wwan`. AT ports on this ID bind `option`
+(`ttyUSB*`). Janus sends the APN with `qmicli --wds-start-network`,
+turns raw IP on, and then takes DHCP. Where the card has GPS, that
+receiver is an NMEA port. Janus does not open it.
+
+The published EC20-CE bands are LTE FDD B1, B3, and B8, LTE TDD B38,
+B39, B40, and B41, WCDMA B1 and B8, and GSM 900 and 1800 MHz. B7 and
+B20 are absent. EC20CEHDLG-128-SNNS1 is that radio family without a
+GNSS receiver. A unit switched to ECM with `AT+QCFG="usbnet"`
+enumerates as a different device and is not this row.
+
+EC20CEA-MINIPCIE-C is EC20-CE hardware R1.0 in the same Mini PCIe-C
+form, not the R2.0 ID. The measured unit enumerated as `05c6:9215`.
+`lsusb` still prints Acer Gobi 2000 and Quectel EC20 LTE. The host
+netdev was `wwp0s20f0u2i4`, down, with no SIM and no antennas.
+
+The data plane is the same QMI path as `2c7c:0125`. `qmi_wwan` binds
+interface 4. The serial ports bind `qcserial`, not `option`.
+`matched` keeps `USB_SERIAL_QUALCOMM` and the image loads `qcserial`.
+The QMI channel does not need that serial driver. AT status does. The
+card includes GPS. Janus does not open the NMEA port. The bands are
+the EC20-CE set above. `05c6:90b6` is the Fibocom Ethernet-mode row, a
+different product.
+
+#### OpenLuat Air600E-EA
+
+Air600E-EA is the EigenComm row `19d1:0001`. The default AT
+composition is RNDIS, so the declaration is `wwan.mode = "rndis"`.
+`AT+SETUSB=2` is `ecm`. `auto` fails evaluation because the row lists
+more than one mode. Ethernet modes ignore `apn`. The command ports are
+CDC ACM. `matched` keeps `USB_ACM` for this row. This unit was not
+attached for the 2026-12-08 reading.
+
+#### Quectel EC600NCNAC-N05-UNNSA
+
+Not an allowlist row. No USB ID was read from that order code.
+Published candidates under the EC600N name are `2c7c:6001` and
+`2c7c:6002`. Those numbers are not this label until a unit is read.
+Declaring either ID fails evaluation. The standard AT firmware on that
+series holds the APN and serves DHCP on ECM or RNDIS. That is not
+enough to add a row.
 
 ## 5. Performance notes (guidance for NFR-004/005)
 

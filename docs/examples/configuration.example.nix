@@ -33,6 +33,15 @@
     # Ethernet modes do not take an APN. A qmi or mbim dongle does.
     # lte0 = { class = "wwan"; match.usbVendorProduct = "12d1:1506"; wwan.mode = "auto"; };
 
+    # Quectel EC25, EC20CEFA-MINIPCIE-C, and EC20CEHDLG-128-SNNS1 share 2c7c:0125.
+    # EC20CEA-MINIPCIE-C is 05c6:9215. Both are qmi. docs/10 §4.14.
+    # lte1 = { class = "wwan"; match.usbVendorProduct = "2c7c:0125"; wwan.mode = "auto"; };
+    # lte2 = { class = "wwan"; match.usbVendorProduct = "05c6:9215"; wwan.mode = "auto"; };
+
+    # Dell DW5550 / 2XGNJ. ncm, then AT*ENAP, then DHCP. The APN is letters,
+    # digits, ".", "_", and "-". docs/10 §4.14, ADR-0038.
+    # dell = { class = "wwan"; match.usbVendorProduct = "413c:818d"; wwan.mode = "auto"; };
+
     # Waveshare 1.3" OLED HAT. The board must be rpi-zero-2w, rpi3, or rpi4.
     # screen = {
     #   class = "hmi";

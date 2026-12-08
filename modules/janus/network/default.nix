@@ -295,22 +295,22 @@ in {
                 apn = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "APN. Used for qmi and mbim. Ethernet modes ignore it.";
+                  description = "APN. Used for qmi, mbim, and the Ericsson MBM row 413c:818d. Other Ethernet modes ignore it.";
                 };
                 pin = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "SIM PIN. Requires janus.security.allowInlineSecrets.";
+                  description = "SIM PIN, 4 to 8 digits. Sent on the Ericsson MBM row when AT+CPIN? answers SIM PIN, and on qmi when the PIN1 state line is enabled-not-verified. A PIN2 state is not that check. mbim has no PIN command in this tree. Requires janus.security.allowInlineSecrets.";
                 };
                 auth = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "WWAN authentication.";
+                  description = "Unset. A set value fails evaluation. No username, password, or protocol is defined.";
                 };
               };
             };
             default = {};
-            description = "WWAN uplink. Ethernet modes are DHCP clients. QMI and MBIM connect before networkd.";
+            description = "WWAN uplink. Ethernet modes are DHCP clients, except the Ericsson MBM row, which dials before DHCP. QMI and MBIM connect before networkd.";
           };
           wifi = mkOption {
             type = types.submodule {
@@ -833,6 +833,40 @@ in {
           assertion = cfg.wans.${n}.wwan.pin == null || config.janus.security.allowInlineSecrets;
           message = "janus.network.wans.${n}.wwan.pin is inline. Set janus.security.allowInlineSecrets or a secret file.";
         }
+        {
+          assertion = cfg.wans.${n}.wwan.pin == null || builtins.match "[0-9]{4,8}" cfg.wans.${n}.wwan.pin != null;
+          message = "janus.network.wans.${n}.wwan.pin is 4 to 8 digits. See docs/10 §4.14.";
+        }
+        {
+          assertion = let
+            wan = cfg.wans.${n};
+            periph = wan.wwan.peripheral;
+            id =
+              if periph == null || !(hw ? ${periph})
+              then null
+              else hw.${periph}.match.usbVendorProduct;
+            recorded =
+              if id == null
+              then []
+              else (allow.usb.${id} or {}).modes or [];
+            asked =
+              if periph == null || !(hw ? ${periph})
+              then null
+              else hw.${periph}.wwan.mode;
+            effective =
+              if asked == "auto"
+              then if recorded == [] then null else builtins.head recorded
+              else asked;
+          in
+            wan.mode != "wwan"
+            || wan.wwan.pin == null
+            || effective != "mbim";
+          message = "janus.network.wans.${n}.wwan.pin is not sent for mbim. This tree has no MBIM PIN command. See docs/10 §4.14.";
+        }
+        {
+          assertion = cfg.wans.${n}.wwan.auth == null;
+          message = "janus.network.wans.${n}.wwan.auth has no username, password, or protocol. Leave it unset. See docs/06 §4.";
+        }
       ])
       wanNames
       ++ lib.mapAttrsToList (n: ap: {
@@ -856,6 +890,29 @@ in {
         {
           assertion = cfg.wans.${n}.mode != "wwan" || (cfg.wans.${n}.wwan.peripheral != null && config.janus.hardware.peripherals ? ${cfg.wans.${n}.wwan.peripheral});
           message = "janus.network.wans.${n}.mode = wwan needs a declared wwan peripheral.";
+        }
+        {
+          assertion = let
+            wan = cfg.wans.${n};
+            periph = wan.wwan.peripheral;
+            id =
+              if periph == null || !(hw ? ${periph})
+              then null
+              else hw.${periph}.match.usbVendorProduct;
+            dial =
+              if id == null
+              then null
+              else (allow.usb.${id} or {}).dial or null;
+            apn = wan.wwan.apn;
+          in
+            wan.mode != "wwan"
+            || dial != "mbm"
+            || apn == null
+            || builtins.match "[A-Za-z0-9._-]*" apn != null;
+          message = ''
+            janus.network.wans.${n}.wwan.apn on the Ericsson MBM row is letters, digits, ".", "_", and "-".
+            See docs/10 §4.14 and ADR-0038.
+          '';
         }
       ])
       wanNames

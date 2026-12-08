@@ -67,7 +67,7 @@
 | Init / service manager | systemd (initrd and main) | `boot.initrd.systemd.enable = true` for ordered mounts, fsck of state partition and `/etc` overlay. |
 | Network | systemd-networkd | Bridges, VLANs, DHCP client, static, RA/PD client. |
 | PPPoE | pppd (`rp-pppoe` plugin) | Managed by a systemd unit per PPPoE WAN; publishes state to `/run/janus/wan/<name>`. |
-| WWAN | `usb_modeswitch` + networkd for Ethernet modes; `qmicli` / `mbimcli` for QMI and MBIM | ADR-0015. ModemManager is not used. |
+| WWAN | `usb_modeswitch` + networkd for Ethernet modes; `qmicli` / `mbimcli` for QMI and MBIM; AT dial then DHCP for the Ericsson MBM row | ADR-0015 and ADR-0038. ModemManager is not used. |
 | DHCPv4 server, RA | dnsmasq (DHCP only); networkd RA | ADR-0009. Leases persisted on the state partition. |
 | Firewall / NAT | nftables | Single ruleset generated from zones, rules, forwards, tproxy/tun redirection. |
 | Proxy engine | sing-box (default) or Xray | `janus-engine` runs as `janus-engine` with `CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE`, and `CAP_NET_RAW`. A root oneshot renders the configuration, because that step reads secret files. TUN or TPROXY inbound. |

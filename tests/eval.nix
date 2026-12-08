@@ -3842,6 +3842,8 @@ in {
       echo ${lib.escapeShellArg switch} | grep -q usb_modeswitch
       conf=$(printf '%s\n' ${lib.escapeShellArg switch} | awk '{print $NF}')
       grep -q 'DefaultVendor=0x2c7c' "$conf"
+      test ${lib.escapeShellArg os.config.systemd.services.janus-wwan-cell.serviceConfig.Type} = oneshot
+      bash -n ${connect}
       echo ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.kernelModules)} | grep -q qmi_wwan
       cat > rules.nft <<'EOF'
       ${rules}
@@ -3871,14 +3873,244 @@ in {
       }
     ];
     mods = lib.concatStringsSep " " os.config.boot.kernelModules;
+    connect = os.config.systemd.services.janus-wwan-cell.serviceConfig.ExecStart or "";
   in
     pkgs.runCommand "eval-wwan-huawei-ncm" {} ''
       case ${lib.escapeShellArg mods} in
         *cdc_ncm*huawei_cdc_ncm*) ;;
         *) echo "huawei ncm modules are ${mods}" >&2; exit 1 ;;
       esac
+      if [ -n ${lib.escapeShellArg connect} ] && grep -F -q 'AT*ENAP' ${connect}; then
+        echo "huawei ncm dials AT*ENAP" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
+  eval-wwan-mbm = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.lte = {
+          class = "wwan";
+          match.usbVendorProduct = "413c:818d";
+        };
+        janus.network.wans.cell = {
+          uplink = "lte";
+          mode = "wwan";
+          wwan.peripheral = "lte";
+          wwan.apn = "cmnet";
+        };
+      }
+    ];
+    connect = os.config.systemd.services.janus-wwan-cell.serviceConfig.ExecStart;
+    health = os.config.systemd.services.janus-wwan-health-cell.serviceConfig.ExecStart;
+    mods = lib.concatStringsSep " " os.config.boot.kernelModules;
+  in
+    pkgs.runCommand "eval-wwan-mbm" {} ''
+      test ${lib.escapeShellArg os.config.systemd.network.networks."40-wan-cell".matchConfig.Name} = wwan-lte
+      test ${lib.escapeShellArg os.config.systemd.network.networks."40-wan-cell".networkConfig.DHCP} = ipv4
+      test ${lib.escapeShellArg os.config.systemd.services.janus-wwan-cell.serviceConfig.Type} = notify
+      grep -F -q 'AT+CGDCONT=1,\"IP\",\"$apn\"' ${connect}
+      grep -F -q 'AT*ENAP=1,1' ${connect}
+      grep -F -q 'apn=cmnet' ${connect}
+      grep -q 'systemd-notify' ${connect}
+      grep -q 'sleep infinity' ${connect}
+      open_line=$(grep -n 'exec 3<>"$1"' ${connect} | head -1 | cut -d: -f1)
+      stty_line=$(grep -n 'stty -F "$1"' ${connect} | head -1 | cut -d: -f1)
+      test -n "$open_line"
+      test -n "$stty_line"
+      test "$open_line" -lt "$stty_line"
+      stty_text=$(grep -F 'stty -F "$1"' ${connect} | head -1)
+      printf '%s\n' "$stty_text" | grep -F -q ' hupcl '
+      if printf '%s\n' "$stty_text" | grep -F -q -- '-hupcl'; then
+        echo "wwan dial clears HUPCL" >&2
+        exit 1
+      fi
+      if grep -F -q 'AT*ENAP' ${health}; then
+        echo "wwan health dials again" >&2
+        exit 1
+      fi
+      if grep -F -q 'dial=mbm' ${health}; then
+        echo "wwan health claims the dial" >&2
+        exit 1
+      fi
+      grep -F -q 'dial=*)' ${health}
+      grep -F -q 'dial=down' ${health}
+      mods=${lib.escapeShellArg mods}
+      printf '%s\n' "mbm modules: $mods" >&2
+      printf '%s\n' "$mods" | grep -q cdc_ncm
+      printf '%s\n' "$mods" | grep -q cdc_acm
+      bash -n ${connect}
+      bash -n ${health}
+      echo ok > "$out"
+    '';
+  eval-wwan-mbm-pin = let
+    os = mk [
+      base
+      {
+        janus.security.allowInlineSecrets = true;
+        janus.hardware.peripherals.lte = {
+          class = "wwan";
+          match.usbVendorProduct = "413c:818d";
+        };
+        janus.network.wans.cell = {
+          uplink = "lte";
+          mode = "wwan";
+          wwan.peripheral = "lte";
+          wwan.apn = "cmnet";
+          wwan.pin = "1234";
+        };
+      }
+    ];
+    connect = os.config.systemd.services.janus-wwan-cell.serviceConfig.ExecStart;
+  in
+    pkgs.runCommand "eval-wwan-mbm-pin" {} ''
+      grep -F -q 'AT+CPIN?' ${connect}
+      grep -F -q 'AT+CPIN=\"$pin\"' ${connect}
+      if grep -F -q 'AT+CPIN="1234"' ${connect}; then
+        echo "wwan connect stores the PIN in the AT text" >&2
+        exit 1
+      fi
+      grep -F -q 'line//"$pin"/' ${connect}
+      bash -n ${connect}
+      echo ok > "$out"
+    '';
+  eval-wwan-mbm-pin-bad = fail "eval-wwan-mbm-pin-bad" [
+    base
+    {
+      janus.security.allowInlineSecrets = true;
+      janus.hardware.peripherals.lte = {
+        class = "wwan";
+        match.usbVendorProduct = "413c:818d";
+      };
+      janus.network.wans.cell = {
+        uplink = "lte";
+        mode = "wwan";
+        wwan.peripheral = "lte";
+        wwan.pin = "12ab";
+      };
+    }
+  ];
+  eval-wwan-auth = fail "eval-wwan-auth" [
+    base
+    {
+      janus.hardware.peripherals.lte = {
+        class = "wwan";
+        match.usbVendorProduct = "2c7c:0125";
+      };
+      janus.network.wans.cell = {
+        uplink = "lte";
+        mode = "wwan";
+        wwan.peripheral = "lte";
+        wwan.auth = "pap";
+      };
+    }
+  ];
+  eval-wwan-qmi-pin = let
+    os = mk [
+      base
+      {
+        janus.security.allowInlineSecrets = true;
+        janus.hardware.peripherals.lte = {
+          class = "wwan";
+          match.usbVendorProduct = "2c7c:0125";
+        };
+        janus.network.wans.cell = {
+          uplink = "lte";
+          mode = "wwan";
+          wwan.peripheral = "lte";
+          wwan.apn = "cmnet";
+          wwan.pin = "1234";
+        };
+      }
+    ];
+    connect = os.config.systemd.services.janus-wwan-cell.serviceConfig.ExecStart;
+  in
+    pkgs.runCommand "eval-wwan-qmi-pin" {} ''
+      grep -F -q -- '--uim-get-card-status' ${connect}
+      grep -F -q "PIN1 state: 'enabled-not-verified'" ${connect}
+      grep -F -q -- '--uim-verify-pin="PIN1,$pin"' ${connect}
+      if grep -F -q '*enabled-not-verified*' ${connect}; then
+        echo "qmi pin matches every enabled-not-verified line" >&2
+        exit 1
+      fi
+      if grep -F -q '"$card" >>' ${connect}; then
+        echo "qmi pin copies the card status" >&2
+        exit 1
+      fi
+      if grep -F -q 'PIN1,1234' ${connect}; then
+        echo "qmi connect stores the PIN in the verify argument" >&2
+        exit 1
+      fi
+      bash -n ${connect}
+      echo ok > "$out"
+    '';
+  eval-wwan-mbm-apn = fail "eval-wwan-mbm-apn" [
+    base
+    {
+      janus.hardware.peripherals.lte = {
+        class = "wwan";
+        match.usbVendorProduct = "413c:818d";
+      };
+      janus.network.wans.cell = {
+        uplink = "lte";
+        mode = "wwan";
+        wwan.peripheral = "lte";
+        wwan.apn = "in'ternet";
+      };
+    }
+  ];
+  eval-wwan-ec20-r1 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.lte = {
+          class = "wwan";
+          match.usbVendorProduct = "05c6:9215";
+        };
+        janus.network.wans.cell = {
+          uplink = "lte";
+          mode = "wwan";
+          wwan.peripheral = "lte";
+          wwan.apn = "cmnet";
+        };
+      }
+    ];
+    connect = os.config.systemd.services.janus-wwan-cell.serviceConfig.ExecStart;
+    mods = lib.concatStringsSep " " os.config.boot.kernelModules;
+  in
+    pkgs.runCommand "eval-wwan-ec20-r1" {} ''
+      test ${lib.escapeShellArg os.config.systemd.services.janus-wwan-cell.serviceConfig.Type} = oneshot
+      grep -q wds-start-network ${connect}
+      if grep -F -q 'AT*ENAP' ${connect}; then
+        echo "ec20 r1 uses the ericsson dial" >&2
+        exit 1
+      fi
+      mods=${lib.escapeShellArg mods}
+      printf '%s\n' "ec20 modules: $mods" >&2
+      printf '%s\n' "$mods" | grep -q qmi_wwan
+      printf '%s\n' "$mods" | grep -q qcserial
+      bash -n ${connect}
+      echo ok > "$out"
+    '';
+  eval-wwan-ec600n = fail "eval-wwan-ec600n" [
+    base
+    {
+      janus.hardware.peripherals.lte = {
+        class = "wwan";
+        match.usbVendorProduct = "2c7c:6001";
+      };
+    }
+  ];
+  eval-wwan-ec600n-6002 = fail "eval-wwan-ec600n-6002" [
+    base
+    {
+      janus.hardware.peripherals.lte = {
+        class = "wwan";
+        match.usbVendorProduct = "2c7c:6002";
+      };
+    }
+  ];
   eval-remote = let
     os = mk [
       base
@@ -8878,6 +9110,25 @@ EOF
         wwan.mode = "ncm";
       };
     };
+    potatoDell = one "le-potato" {
+      cell = {
+        class = "wwan";
+        match.usbVendorProduct = "413c:818d";
+      };
+    };
+    potatoEc20 = one "le-potato" {
+      cell = {
+        class = "wwan";
+        match.usbVendorProduct = "05c6:9215";
+      };
+    };
+    potatoAir = one "le-potato" {
+      cell = {
+        class = "wwan";
+        match.usbVendorProduct = "19d1:0001";
+        wwan.mode = "rndis";
+      };
+    };
     listed = os: lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
     # Names NixOS appends while includeDefaultModules stays true. T-0027.
     nixDefaults = [
@@ -8991,6 +9242,17 @@ EOF
       ${eq potatoPair "RTL8192CU" "n"}
       ${eq potatoFull "USB_NET_QMI_WWAN" "m"}
       ${eq potatoFull "USB_WDM" "m"}
+      ${eq potatoFull "USB_SERIAL_QUALCOMM" "n"}
+      ${eq potatoDell "USB_ACM" "m"}
+      ${eq potatoDell "USB_NET_CDC_NCM" "m"}
+      ${eq potatoDell "USB_NET_CDCETHER" "m"}
+      ${eq potatoDell "USB_SERIAL_QUALCOMM" "n"}
+      ${eq potatoEc20 "USB_SERIAL_QUALCOMM" "m"}
+      ${eq potatoEc20 "USB_NET_QMI_WWAN" "m"}
+      ${eq potatoEc20 "USB_WDM" "m"}
+      ${eq potatoAir "USB_ACM" "m"}
+      ${eq potatoAir "USB_NET_RNDIS_HOST" "m"}
+      ${eq potatoAir "USB_SERIAL_QUALCOMM" "n"}
       ${eq potatoFull "USB_NET_CDCETHER" "n"}
       ${eq potatoFull "BT" "y"}
       ${eq potatoFull "BT_HCIBTUSB" "m"}

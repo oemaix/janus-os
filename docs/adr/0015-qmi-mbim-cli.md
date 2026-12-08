@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; the Ericsson MBM row dials before DHCP (ADR-0038) |
 | Date | 2026-09-28 |
 | Affects | *10* §4.2 |
 

@@ -76,7 +76,7 @@
       wwan.atPort = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "Serial device for AT status. Null selects the allowlist port.";
+        description = "Serial device for AT. Null scans CDC ACM ports on the Ericsson MBM row. QMI and MBIM keep their control device.";
       };
       hmi.profile = mkOption {
         type = types.nullOr (types.enum ["waveshare-1.3-oled-hat"]);

@@ -58,9 +58,11 @@
       class = "wwan";
       modes = ["ecm" "ncm" "rndis"];
     };
+    # OpenLuat Air600E-EA uses this ID. AT ports are CDC ACM. docs/10 §4.14.
     "19d1:0001" = {
       class = "wwan";
       modes = ["ecm" "ncm" "rndis"];
+      serial = "acm";
     };
     "12d1:14dc" = {
       class = "wwan";
@@ -74,9 +76,24 @@
       class = "wwan";
       modes = ["ncm"];
     };
+    # EC25, EC20 R2.0 Mini PCIe (EC20CEFA-MINIPCIE-C), and
+    # EC20CEHDLG-128-SNNS1. lsusb names the ID EC25. docs/10 §4.14.
     "2c7c:0125" = {
       class = "wwan";
       modes = ["qmi"];
+    };
+    # EC20-CE R1.0 Mini PCIe (EC20CEA-MINIPCIE-C). AT is qcserial.
+    "05c6:9215" = {
+      class = "wwan";
+      modes = ["qmi"];
+      serial = "qcserial";
+    };
+    # Dell DW5550 / 2XGNJ / Ericsson F5521gw. NCM, then AT*ENAP. ADR-0038.
+    "413c:818d" = {
+      class = "wwan";
+      modes = ["ncm"];
+      serial = "acm";
+      dial = "mbm";
     };
     "2c7c:0512" = {
       class = "wwan";

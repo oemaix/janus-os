@@ -20,7 +20,7 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0012](0012-impure-subscription-fetch.md) | Impure subscription fetch, optional snapshot hash | Accepted |
 | [0013](0013-volatile-journal.md) | Volatile journal | Accepted |
 | [0014](0014-sops-nix-age.md) | sops-nix with age for credentials | Accepted; key custody refined by 0022 |
-| [0015](0015-qmi-mbim-cli.md) | libqmi and libmbim command-line tools | Accepted |
+| [0015](0015-qmi-mbim-cli.md) | libqmi and libmbim command-line tools | Accepted; the Ericsson MBM row dials before DHCP (0038) |
 | [0016](0016-fail-closed.md) | Fail closed when the engine is down | Accepted |
 | [0017](0017-hot-overrides-no-onsite-rebuild.md) | Hot overrides; no Nix evaluation on the board | Accepted; refines 0002 |
 | [0018](0018-private-config-repo.md) | Private config repo, not a fork per user | Accepted; release pin refined by 0024 |
@@ -43,3 +43,4 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0035](0035-grpc-multi-mode.md) | gRPC multi mode | Accepted; refines 0034; XHTTP mode and extra are refined by 0037 |
 | [0036](0036-sing-box-quic-header-and-key.md) | sing-box has no QUIC header or key | Accepted; refines 0031 |
 | [0037](0037-xhttp-mode-and-extra.md) | XHTTP mode and extra | Accepted; refines 0035 |
+| [0038](0038-ericsson-mbm-dial.md) | Ericsson MBM dials before DHCP | Accepted; refines 0015; a set SIM PIN is entered before the dial (*10* §4.14). The held ACM tty keeps HUPCL (T-0125). |

@@ -41,6 +41,14 @@
       else builtins.head modes;
   wwanModes = lib.unique (lib.filter (m: m != null) (map modeOf ps));
   hasMode = mode: lib.elem mode wwanModes;
+  rowOf = p:
+    if usbOf p == null
+    then {}
+    else allow.usb.${usbOf p} or {};
+  # CDC ACM is the AT port on the Dell DW5550 and on EigenComm.
+  # qcserial is the AT port on EC20 R1.0. docs/10 §4.14, ADR-0038.
+  wantAcm = lib.any (p: (rowOf p).serial or null == "acm" || (rowOf p).dial or null == "mbm") ps;
+  wantQcserial = lib.any (p: (rowOf p).serial or null == "qcserial") ps;
   # Huawei NCM selects USB_WDM. The generic cdc_ncm driver does not bind
   # 12d1:1506. docs/10 §4.2.
   wantHuaweiNcm =
@@ -178,6 +186,7 @@
     "USB_WDM"
     "USB_SERIAL"
     "USB_SERIAL_OPTION"
+    "USB_SERIAL_QUALCOMM"
     "USB_SERIAL_FTDI_SIO"
     "USB_SERIAL_CP210X"
     "CFG80211"
@@ -290,6 +299,8 @@
     ++ usbNet
     ++ (lib.optional wantHuaweiNcm "USB_NET_HUAWEI_CDC_NCM")
     ++ (lib.optionals wantSerial ["USB_SERIAL" "USB_SERIAL_OPTION"])
+    ++ (lib.optional wantAcm "USB_ACM")
+    ++ (lib.optional wantQcserial "USB_SERIAL_QUALCOMM")
     ++ (lib.optionals wantWifi ["CFG80211" "MAC80211"])
     ++ (lib.optional onboardWifi "BRCMFMAC")
     ++ wifiUsb

@@ -81,6 +81,18 @@ in
         wwan.mode = "ncm";
       };
     };
+    matchedPotatoDell = matched "le-potato" {
+      janus.hardware.peripherals.cell = {
+        class = "wwan";
+        match.usbVendorProduct = "413c:818d";
+      };
+    };
+    matchedPotatoEc20 = matched "le-potato" {
+      janus.hardware.peripherals.cell = {
+        class = "wwan";
+        match.usbVendorProduct = "05c6:9215";
+      };
+    };
     matchedZero = matched "rpi-zero-2w" {};
     matchedZeroRadio = matched "rpi-zero-2w" {
       janus.hardware.peripherals.radio = {
@@ -235,6 +247,14 @@ in
     exact aarch64 USB_NET_HUAWEI_CDC_NCM m "$matchedPotato"
     exact aarch64 USB_WDM m "$matchedPotato"
     exact aarch64 USB_NET_CDC_NCM m "$matchedPotato"
+    exact aarch64 USB_SERIAL_QUALCOMM n "$matchedPotato"
+    exact aarch64 USB_ACM m "$matchedPotatoDell"
+    exact aarch64 USB_NET_CDC_NCM m "$matchedPotatoDell"
+    exact aarch64 USB_NET_CDCETHER m "$matchedPotatoDell"
+    exact aarch64 USB_SERIAL_QUALCOMM n "$matchedPotatoDell"
+    exact aarch64 USB_SERIAL_QUALCOMM m "$matchedPotatoEc20"
+    exact aarch64 USB_NET_QMI_WWAN m "$matchedPotatoEc20"
+    exact aarch64 USB_WDM m "$matchedPotatoEc20"
     exact aarch64 MMC_BCM2835 y "$matchedZero"
     exact aarch64 MMC_SDHCI_IPROC n "$matchedZero"
     exact aarch64 MMC_BCM2835 y "$matchedZeroRadio"

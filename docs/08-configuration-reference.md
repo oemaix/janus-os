@@ -333,7 +333,7 @@ replaces it and fails evaluation while `output` is unset. `janus.setTop.player.e
 | `peripherals.<name>.match` | attrs | — | `usbVendorProduct = "0bda:8153"`, `usbPath` (kernel USB port, such as `1-1.2`), `mac`, or `pciSlot`. Two Wi-Fi sticks of one USB id need a distinct `usbPath` or a distinct `mac` (*10* §4.4, D-0071). `onboard = true` is the radio soldered to the board (*10* §4.7, §4.10, §4.12). `i2cAddress` is the I²C address of a `power` peripheral, such as `"0x40"` (*10* §4.5). |
 | `peripherals.<name>.wwan.mode` | enum | `auto` | `auto` uses the mode the allowlist records for that USB ID (*10* §4.2). Explicit values: `ecm` `ncm` `rndis` `qmi` `mbim`. |
 | `peripherals.<name>.wwan.modeSwitch` | attrs | `{}` | usb_modeswitch parameters. Empty does not run usb_modeswitch. |
-| `peripherals.<name>.wwan.atPort` | str/null | auto | Serial device for AT commands (status only) |
+| `peripherals.<name>.wwan.atPort` | str/null | null | Serial device for AT. Null scans the CDC ACM ports on the Ericsson MBM row (`413c:818d`). QMI and MBIM keep their control device. |
 | `peripherals.<name>.hmi.profile` | enum | — | `waveshare-1.3-oled-hat` sets the SH1106 panel, SPI pins, and the key map in *10* §4.6. Behaviour is *15*. |
 | `peripherals.<name>.hmi.driver` | enum | from profile | `sh1106` `ssd1306` `st7789` `waveshare-epd-2in13` |
 | `peripherals.<name>.hmi.keys.<name>` | enum | profile default | Replace one key's action: `refresh`, `reboot-hold`, `factory-reset`, `unbound`. The joystick stays navigation. |
@@ -387,6 +387,20 @@ in the `wan` zone, and it keeps the dongle MAC. `wifi.networks` lists
 and `priority` (default 0, higher first). Open networks, WPA-Enterprise,
 a network added without a rebuild, and captive-portal completion are
 after 1.0. The other modes are `dhcp`, `static`, `pppoe`, and `wwan`.
+
+The SIM and the carrier profile are `janus.network.wans.<name>.wwan`,
+read when `mode` is `wwan`. They are not
+`janus.hardware.peripherals.<name>.wwan`. That set is `mode`,
+`modeSwitch`, and `atPort` (§2). The peripheral names the modem. The
+WAN names the subscription on that modem.
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `janus.network.wans.<name>.wwan.peripheral` | str/null | `null` | Name of a `peripherals.<name>` whose class is `wwan`. `mode = "wwan"` fails evaluation while this is unset or names no such peripheral. |
+| `janus.network.wans.<name>.wwan.apn` | str/null | `null` | Access point name, alone. Sent for `qmi` (`qmicli --wds-start-network=apn=<apn>,ip-type=4`), for `mbim` (`mbimcli --connect=apn=<apn>`), and for the Ericsson row `413c:818d` (`AT+CGDCONT=1,"IP","<apn>"`, then `AT*ENAP=1,1`). On that row the value is letters, digits, `.`, `_`, and `-`; a quote fails evaluation; `null` is the empty APN. Other `ecm`, `ncm`, and `rndis` rows ignore it. The module already holds an APN (*10* §4.2, §4.14, ADR-0038). |
+| `janus.network.wans.<name>.wwan.pin` | str/null | `null` | SIM PIN, 4 to 8 digits. `null` sends nothing, which is a SIM whose PIN check is off. A set value requires `janus.security.allowInlineSecrets`. The Ericsson row sends `AT+CPIN` only while `AT+CPIN?` answers `SIM PIN`. A `qmi` row sends `qmicli --uim-verify-pin=PIN1,<pin>` only while the `PIN1 state` line from `--uim-get-card-status` is `enabled-not-verified` (libqmi 1.38). `PIN2 state` uses the same words and is not that check. The card-status text, including the ICCID, is not written to the status file. The status file records the command name and not the digits. No allowlist row is `mbim`. A PIN with `mbim` fails evaluation (*10* §4.14, T-0124). |
+| `janus.network.wans.<name>.wwan.auth` | str/null | `null` | Leave unset. Any set value fails evaluation (Q-0093). This is not the APN, and it is not a username and password. A carrier that requires PAP or CHAP beside the APN has no option in this tree. The connect path sends neither a username nor a password. |
+
 `pppoe` takes one of `password`, `passwordFile`, or `passwordSecret` (*06* §4).
 `pppd` keeps `nodefaultroute`. While `ppp-<name>` has an IPv4 address,
 `janus-wan-policy` installs the metric default and the same on-link

@@ -275,7 +275,7 @@ keepers are:
 |-------|------------|
 | Onboard Ethernet | `E1000E` on the Yanyu, `R8169` on the NanoPi R4S, `BCMGENET` on the Pi 4, `DWMAC_ROCKCHIP` on the RK3399 boards, `DWMAC_MESON` on Le Potato, the Bestv R3300-L, and the Jiesai S65, `DWMAC_STARFIVE` on the VisionFive 2, and that MAC's PHY |
 | Storage | MMC on the boards that boot from it. NVMe on the ROCK Pi 4C and the VisionFive 2. AHCI and USB storage on the Yanyu |
-| USB NIC, USB Wi-Fi, WWAN mode | The driver for that id or mode. Huawei `12d1:1506` in `ncm` also keeps `huawei_cdc_ncm` |
+| USB NIC, USB Wi-Fi, WWAN mode | The driver for that id or mode. Huawei `12d1:1506` in `ncm` also keeps `huawei_cdc_ncm`. `413c:818d` and `19d1:0001` keep `USB_ACM`. `05c6:9215` keeps `USB_SERIAL_QUALCOMM` |
 | Onboard radio | `BRCMFMAC` when `match.onboard` is set. `0bda:8176` keeps `rtl8xxxu` and leaves `rtl8192cu` off |
 | Bluetooth dongle | `BT_HCIBTUSB` when a `bluetooth` peripheral is declared |
 | Onboard Bluetooth | `BT_HCIUART` when `janus.audio.enable` is true and playback is `bluetooth`, on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C |

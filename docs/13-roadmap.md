@@ -242,8 +242,10 @@ tree does not mean that behavior exists. Stubs are not finished features.
   change policy. `janus-build fleet`, `status`, `backup`, and `deploy`
   are the build-host commands in *16*.
 * WWAN Ethernet modes are DHCP clients. QMI and MBIM run `qmicli` or
-  `mbimcli` before networkd (ADR-0015). A backup WAN can fail over when
-  its health targets fail.
+  `mbimcli` before networkd (ADR-0015). The Dell DW5550 row sends
+  `AT+CGDCONT` and `AT*ENAP` before DHCP and holds the ACM port
+  (ADR-0038). A set SIM PIN is entered when the SIM asks (*10* §4.14).
+  A backup WAN can fail over when its health targets fail.
 * Tailscale and optional WireGuard join the `mgmt` zone. There is no
   reverse SSH.
 * Connection audit (FR-MON-007) records metadata as JSON Lines on the

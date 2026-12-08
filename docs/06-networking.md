@@ -173,6 +173,16 @@ Semantics:
   is `backup`. While that cable has carrier, its lease keeps the
   lower-metric default (D-0036). When the Ethernet route is `linkdown`,
   lookup skips it and this backup carries traffic.
+* **`wwan`** is one `wwan` peripheral (*10* §4.2). The netdev is
+  `wwan-<peripheral>`. `qmi` and `mbim` send `apn` before DHCP.
+  The Ericsson MBM row `413c:818d` is `ncm` and still sends
+  `AT+CGDCONT` and `AT*ENAP` before DHCP (ADR-0038, *10* §4.14).
+  That `apn` is letters, digits, `.`, `_`, and `-`. Other `ecm`,
+  `ncm`, and `rndis` rows ignore `apn`. `wwan.pin` is 4 to 8 digits.
+  The Ericsson row sends it while `AT+CPIN?` answers `SIM PIN`. A
+  `qmi` row sends it while the `PIN1 state` line is
+  `enabled-not-verified`. `PIN2 state` is not that line (*10* §4.14).
+  `wwan.auth` fails evaluation (Q-0093).
 
 ## 5. LAN
 

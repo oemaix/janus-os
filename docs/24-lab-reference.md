@@ -50,6 +50,10 @@ until then.
 | RTL8188GU (`0bda:b711`), FAST FW150US 免驱版 2.0 | Le Potato | works. Access point. The same retail name without 免驱版 2.0 is RTL8188EUS (`0bda:8179`), a station. |
 | RTL8192EU (`0bda:818b`) access point, 2.4 GHz | Le Potato | partial. Tried briefly. |
 | Fibocom NL668 (`05c6:90b6`), Ethernet mode | Le Potato | works. DHCP answers when the SIM and the antennas are fitted. Janus sends no APN. |
+| Dell DW5550 / 2XGNJ (`413c:818d`) | NixOS host, not a Janus board | partial. 2026-12-08, no SIM and no antennas. `lsusb` `413c:818d`, product Dell DW5550. The host netdev was `wwp0s20f0u2i6` and it was down. No Janus image. |
+| Quectel EC20CEFA-MINIPCIE-C (`2c7c:0125`) | NixOS host, not a Janus board | partial. 2026-12-08, no SIM and no antennas. `lsusb` names it EC25. The host netdev was `wwp0s20f0u2i4` and it was down. No Janus image. |
+| Quectel EC20CEHDLG-128-SNNS1 (`2c7c:0125`) | NixOS host, not a Janus board | partial. 2026-12-08, no SIM and no antennas. No GPS. Same USB ID, and `lsusb` names it EC25. The host netdev was `wwp0s20f0u2i4` and it was down. No Janus image. |
+| Quectel EC20CEA-MINIPCIE-C (`05c6:9215`) | NixOS host, not a Janus board | partial. 2026-12-08, no SIM and no antennas. `lsusb` prints Acer Gobi 2000 and Quectel EC20 LTE. The host netdev was `wwp0s20f0u2i4` and it was down. No Janus image. |
 | EigenComm (`19d1:0001`), Ethernet WWAN | Zero 2 W | works |
 | Waveshare 1.3" panel, SPI | Zero 2 W | works |
 | mcuzone INA219 (`0x40`) | Zero 2 W | works |
@@ -57,8 +61,9 @@ until then.
 
 Every other peripheral marked supported in *10* §4.3 is not tested on
 this bench. That includes the USB Ethernet adapters, the MediaTek
-sticks, the Huawei and Quectel modems, and the Pi 3 and Pi 4 onboard
-radios.
+sticks, the Huawei modems, the Quectel EM12, and the Pi 3 and Pi 4
+onboard radios. The EC20 and DW5550 rows above were enumerated on a
+NixOS host. No Janus image has dialed them.
 
 RTL8188CUS as an access point measured about 4 Mbit/s. Janus does not
 offer that role.
