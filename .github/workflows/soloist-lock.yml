@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+name: soloist-lock
+
+on:
+  schedule:
+    # Minute 17 stays off the crowded turn of the hour. Through
+    # 2026-12-15 UTC this updates every hour, weekend included. After
+    # that, the first run of a UTC day updates and later hours stop
+    # before Nix. A delayed start still updates: the gate does not
+    # read the clock. After the commit history is clear, this line
+    # becomes `17 1 * * *` (01:17 UTC, 09:17 Asia/Shanghai) so GitHub
+    # starts the job once a day.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: soloist-lock
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Decide whether this run updates Soloist
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "manual run"
+            exit 0
+          fi
+          # Seven days from 2026-12-09, Saturday and Sunday included.
+          hourly_through=2026-12-15
+          today=$(date -u +%Y-%m-%d)
+          if [[ "$today" > "$hourly_through" ]]; then
+            last=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d --grep='^chore: update the Soloist lock$')
+            if [ "$last" = "$today" ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "skip: Soloist lock already committed on ${today}"
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "update: ${today}"
+
+      # The job token can push. It is not passed into this action.
+      - uses: cachix/install-nix-action@v31
+        if: steps.gate.outputs.run == 'true'
+
+      # These three names only. A bare `nix flake update` moves nixpkgs
+      # and the other inputs on this schedule.
+      - name: Update the three Soloist inputs
+        id: lock
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          set -eu
+          hashes() {
+            jq -r '
+              .nodes["soloist-x86_64"].locked.narHash,
+              .nodes["soloist-aarch64"].locked.narHash,
+              .nodes["soloist-armv7l"].locked.narHash
+            ' flake.lock
+          }
+          hashes > /tmp/soloist-before
+          nix flake update soloist-x86_64 soloist-aarch64 soloist-armv7l
+          hashes > /tmp/soloist-after
+          if cmp -s /tmp/soloist-before /tmp/soloist-after; then
+            git checkout -- flake.lock
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Soloist narHash values are unchanged"
+            exit 0
+          fi
+          diff -u /tmp/soloist-before /tmp/soloist-after || true
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN pushes do not start eval.yml. These are the checks
+      # that read CHANGELOG.md and, on x86_64, run `soloist --version`.
+      - name: Build the Soloist eval checks
+        if: steps.gate.outputs.run == 'true' && steps.lock.outputs.changed == 'true'
+        run: |
+          set -eu
+          nix build --no-link \
+            .#checks.x86_64-linux.eval-soloist-on \
+            .#checks.x86_64-linux.eval-soloist-arm64 \
+            .#checks.x86_64-linux.eval-soloist-arm32
+
+      - name: Commit the Soloist lock
+        if: steps.gate.outputs.run == 'true' && steps.lock.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flake.lock
+          git commit -m "chore: update the Soloist lock"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:${BRANCH}"
