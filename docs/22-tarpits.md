@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-09 |
+| Last updated | 2026-12-10 |
 
 A tarpit is a failure that looks like progress until a later build or
 boot. The binding choice stays in the cited document. This list is the
@@ -143,3 +143,4 @@ does not undo it.
 | T-0128 | kept | `services.journald.storage` and `services.journald.extraConfig` are gone. Set `services.journald.settings.Journal.Storage`. `SystemMaxUse` and `Compress` belong on that set only when `janus.system.journal.persistent` is true. The default storage stays `volatile`. See ADR-0013. |
 | T-0129 | kept | NixOS 26.11 writes `vnstat.conf` from `services.vnstat.settings` as `key=value`. vnstat reads `keyword argument`. `mkForce` the spaced file: `DatabaseDir "/var/lib/vnstat"`, `SaveInterval 15`, and `DailyDays` from `janus.monitoring.history.retentionDays`. Do not drop that file in favor of the settings generator. See *05* and *12*. |
 | T-0130 | kept | NixOS 26.11 removed `stdenv.hostPlatform.linux-kernel`. The net VM client kernel is `system.build.toplevel/kernel`. Do not append `linux-kernel.target` to `system.build.kernel`. |
+| T-0131 | kept | A cross `sing-box` follows nixpkgs and builds `cronet-go` (`withNaiveOutbound` and `withStaticCronet` default to true). `build-naive` points GN at the build platform's wrapped clang and sets `use_sysroot=false`. GN still passes `--target` for the host. The wrapper keeps the build platform's glibc on the include path, `__x86_64__` stays unset, and `gnu/stubs.h` includes `gnu/stubs-32.h`, which that glibc dev output does not ship. The image then fails at `cronet-go` before `janus-proxy`. Native and emulated builds match the wrapper's target and do not hit this. While NixOS/nixpkgs#599930 is open, the cross image turns both switches off. Naive is not a Janus protocol. Do not put the nixpkgs defaults back on a cross build before that issue is fixed. Remove the overlay when it is. Emulated and native images keep cronet. See *09* §4. |

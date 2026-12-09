@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-09 |
+| Last updated | 2026-12-10 |
 
 ## 1. Principles
 
@@ -141,6 +141,15 @@ router go through hot overrides instead.
 `mkRouter` selects `crossSystem` when `janus.build.strategy = "cross"`,
 defaulting to `"emulated"` for aarch64 and `"cross"` for the others. Users
 with an aarch64 machine set `"native"`.
+
+A cross image does not build nixpkgs' `cronet-go`. That package's
+`build-naive` passes the host triple to the build platform's wrapped
+clang with `use_sysroot` off, and the build platform's glibc then asks
+for `gnu/stubs-32.h` (NixOS/nixpkgs#599930, T-0131). `mkRouter` turns
+`withNaiveOutbound` and `withStaticCronet` off for that sing-box only.
+Naive is not a Janus protocol. Emulated and native images keep the
+nixpkgs sing-box, including cronet. Remove the overlay when that issue
+is fixed.
 
 `lib.mkRouter` takes `buildSystem`, the machine that runs the compiler.
 Pure flake evaluation has no `builtins.currentSystem`, so the default is

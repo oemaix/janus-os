@@ -12256,6 +12256,36 @@ EOF
       janus.setTop.player.enable = true;
     }
   ];
+  # T-0131. The cross drv must not name cronet-go. The emulated drv must.
+  # Discard the output dependency so the check reads the .drv and does not
+  # build sing-box (T-0025).
+  eval-cross-sing-box = let
+    drv = pkg: builtins.unsafeDiscardOutputDependency pkg.drvPath;
+    crossed = mk [
+      {
+        janus.hardware.board = "rpi4";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.build.strategy = "cross";
+      }
+    ];
+    emulated = mk [
+      {
+        janus.hardware.board = "rpi4";
+        janus.access.ssh.authorizedKeys = [key];
+      }
+    ];
+  in
+    pkgs.runCommand "eval-cross-sing-box" {} ''
+      if grep -q cronet-go ${drv crossed.pkgs.sing-box}; then
+        echo "cross sing-box still builds cronet-go (T-0131)" >&2
+        exit 1
+      fi
+      if ! grep -q cronet-go ${drv emulated.pkgs.sing-box}; then
+        echo "emulated sing-box dropped cronet-go (T-0131)" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
   eval-player-without-video = fail "eval-player-without-video" [
     {
       janus.hardware.board = "le-potato";

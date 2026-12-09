@@ -134,6 +134,17 @@
           ++ lib.optional cross {
             nixpkgs.hostPlatform = system;
             nixpkgs.buildPlatform = buildSystem;
+            # T-0131. nixpkgs builds cronet-go with the build platform's
+            # wrapped clang and the host triple. Drop this overlay when
+            # https://github.com/NixOS/nixpkgs/issues/599930 is fixed.
+            nixpkgs.overlays = [
+              (_final: prev: {
+                sing-box = prev.sing-box.override {
+                  withNaiveOutbound = false;
+                  withStaticCronet = false;
+                };
+              })
+            ];
           };
       }
       // lib.optionalAttrs (!cross) {inherit system;}
