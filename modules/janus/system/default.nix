@@ -192,14 +192,17 @@ in {
     services.timesyncd.enable = mkDefault true;
     services.timesyncd.servers = cfg.ntp.servers;
 
-    services.journald.storage =
-      if cfg.journal.persistent
-      then "persistent"
-      else "volatile";
-    services.journald.extraConfig = mkIf cfg.journal.persistent ''
-      SystemMaxUse=${cfg.journal.maxUse}
-      Compress=yes
-    '';
+    services.journald.settings.Journal =
+      {
+        Storage =
+          if cfg.journal.persistent
+          then "persistent"
+          else "volatile";
+      }
+      // lib.optionalAttrs cfg.journal.persistent {
+        SystemMaxUse = cfg.journal.maxUse;
+        Compress = "yes";
+      };
 
     # The board does not evaluate and does not switch generations (FR-OPS-001).
     nix.enable = false;

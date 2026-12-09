@@ -2,7 +2,7 @@
 {
   description = "Janus OS, an image-deployed NixOS router";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.sops-nix.url = "github:Mic92/sops-nix/5efb5a6f4f5ab192817d28557dd4d650fa14d866";
   inputs.sops-nix.inputs.nixpkgs.follows = "nixpkgs";
   # The rule-set branch is the ref `nix flake update` follows. flake.lock
@@ -65,7 +65,7 @@
     forAllSystems = f:
       nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     train = let
-      # nixpkgs 5e2305d (nixos-26.05) has no lib.stringTrim.
+      # nixos-26.11 still has no lib.stringTrim.
       # trimWith keeps each end unless that side is set.
       raw = nixpkgs.lib.trimWith {
         start = true;

@@ -35,6 +35,7 @@
         systemd.services.janus-vm-report = {
           description = "Print DHCP and engine state on the serial console";
           wantedBy = ["multi-user.target"];
+          wants = ["network-online.target"];
           after = ["dnsmasq.service" "janus-engine.service" "network-online.target"];
           serviceConfig.Type = "oneshot";
           script = ''
@@ -151,7 +152,6 @@
       )
     ];
   };
-  clientKernel = "${client.config.system.build.kernel}/${pkgs.stdenv.hostPlatform.linux-kernel.target}";
 in
   pkgs.runCommand "vm-x86_64-net" {
     nativeBuildInputs = [pkgs.qemu pkgs.python3 pkgs.coreutils];
@@ -201,7 +201,7 @@ in
     qemu-system-x86_64 \
       -m 2048 -smp 1 -no-reboot -display none \
       -machine accel=tcg \
-      -kernel ${clientKernel} \
+      -kernel ${client.config.system.build.toplevel}/kernel \
       -initrd ${client.config.system.build.netbootRamdisk}/initrd \
       -append "$cparams" \
       -netdev socket,id=lan,connect=127.0.0.1:5234 \

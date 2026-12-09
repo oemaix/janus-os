@@ -214,6 +214,7 @@ in {
     systemd.services.janus-http = {
       description = "Shared HTTP listener";
       wantedBy = ["multi-user.target"];
+      wants = ["network-online.target"];
       after =
         ["janus-http-cert.service" "network-online.target"]
         ++ lib.optional needsSops "sops-install-secrets.service"

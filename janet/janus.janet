@@ -353,6 +353,16 @@
 (defn tls-protocol? [protocol]
   (find |(= protocol $) tls-protocols))
 
+# JSON from Nix and from a stored subscription uses string keys.
+# A keyword table from blank-node uses keywords. Write the key that is already there.
+(defn put-at [t k v]
+  (def s (if (keyword? k) (string k) k))
+  (def kw (keyword s))
+  (cond
+    (not (nil? (get t s))) (put t s v)
+    (not (nil? (get t kw))) (put t kw v)
+    (put t s v)))
+
 (defn apply-tls [node q]
   (def sec (or (get q "security") (get q "tls") ""))
   (def forced? (tls-protocol? (get node :protocol)))
@@ -1064,6 +1074,23 @@
   (each k ks (set cur (if cur (at cur k) nil)))
   cur)
 
+# A manual node leaves the flag false. A stored file can omit tls.
+# These four protocols are still TLS (T-0050, T-0126).
+(defn ensure-protocol-tls [node]
+  (when (tls-protocol? (at node :protocol))
+    (def tls-key
+      (cond
+        (not (nil? (get node "tls"))) "tls"
+        (not (nil? (get node :tls))) :tls
+        "tls"))
+    (def tls (or (get node tls-key) @{}))
+    (put node tls-key tls)
+    (put-at tls :enable true)
+    (when (nil? (filled (at tls :serverName)))
+      (def host (filled (at node :server)))
+      (when host (put-at tls :serverName host))))
+  node)
+
 (defn tag-of [node] (at node :name))
 
 # labels.janet is loaded next and calls these by name. A later defn is
@@ -1129,6 +1156,7 @@
     item))
 
 (defn outbound-for-node [node]
+  (ensure-protocol-tls node)
   (def tag (tag-of node))
   (def base @{:type (at node :protocol) :tag tag :server (at node :server) :server_port (at node :port) :routing_mark 74})
   (when (at-in node [:tls :enable])
@@ -1662,6 +1690,7 @@
   stream)
 
 (defn xray-outbound [node]
+  (ensure-protocol-tls node)
   (def tag (tag-of node))
   (def proto (at node :protocol))
   (def addr (at node :server))

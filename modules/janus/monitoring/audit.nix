@@ -47,6 +47,7 @@ in {
     systemd.services.janus-audit = {
       description = "Connection audit log";
       wantedBy = ["multi-user.target"];
+      wants = ["network-online.target"];
       after = ["network-online.target"];
       unitConfig.ConditionPathExists = "!/var/lib/janus/audit/paused";
       serviceConfig = {

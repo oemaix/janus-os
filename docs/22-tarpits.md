@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-09 |
 
 A tarpit is a failure that looks like progress until a later build or
 boot. The binding choice stays in the cited document. This list is the
@@ -138,3 +138,8 @@ does not undo it.
 | T-0123 | kept | `413c:818d` health must not replace the connect script's `dial=` line. `dial=up` and `dial=failed` stay. A file with no `dial=` line gets `dial=down`. Do not write `dial=mbm` as if the dial had succeeded. See *10* §4.2. |
 | T-0124 | kept | `qmicli --uim-get-card-status` prints `PIN2 state: 'enabled-not-verified'` on a normal SIM while PIN1 is `disabled` or `enabled-verified`. A match on `enabled-not-verified` then runs `--uim-verify-pin=PIN1` and the connect exits before `--wds-start-network`. Match the line `PIN1 state: 'enabled-not-verified'` only. Do not copy the card-status text into `/run/janus/wwan`. That text includes the ICCID. See *10* §4.14. |
 | T-0125 | kept | `tty_port_shutdown` lowers DTR only when `HUPCL` is set. `stty -hupcl` on the ACM fd that `413c:818d` holds until the unit stops, so stopping the unit and a failed port leave DTR up and the PDP context stays. Leave `HUPCL` set. `stty -F` while that fd is already open is not the last close, so the flag does not drop DTR during the settings change. See *10* §4.14 and T-0121. |
+| T-0126 | kept | A manual Trojan node leaves `tls.enable` false, and a stored subscription file can omit `tls`. The renderers then wrote no TLS. xray 26 rejects that outbound unless the address is private, and sing-box sends the Trojan header in cleartext. Enable TLS for `trojan`, `anytls`, `hysteria2`, and `tuic` on the manual node and in both renderers, including when the flag is false or absent. A missing server name is the server host. Do not write `allowInsecure` into the xray stream. See *07* §3.2, *08* §6.1, and T-0050. |
+| T-0127 | kept | NixOS 26.11 removed the scripted initrd. Setting `boot.initrd.systemd.enable` fails evaluation, including `true`. Leave the option unset. Initrd units stay under `boot.initrd.systemd.services`. See *04*. |
+| T-0128 | kept | `services.journald.storage` and `services.journald.extraConfig` are gone. Set `services.journald.settings.Journal.Storage`. `SystemMaxUse` and `Compress` belong on that set only when `janus.system.journal.persistent` is true. The default storage stays `volatile`. See ADR-0013. |
+| T-0129 | kept | NixOS 26.11 writes `vnstat.conf` from `services.vnstat.settings` as `key=value`. vnstat reads `keyword argument`. `mkForce` the spaced file: `DatabaseDir "/var/lib/vnstat"`, `SaveInterval 15`, and `DailyDays` from `janus.monitoring.history.retentionDays`. Do not drop that file in favor of the settings generator. See *05* and *12*. |
+| T-0130 | kept | NixOS 26.11 removed `stdenv.hostPlatform.linux-kernel`. The net VM client kernel is `system.build.toplevel/kernel`. Do not append `linux-kernel.target` to `system.build.kernel`. |

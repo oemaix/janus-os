@@ -79,12 +79,14 @@ in {
     cfg = config.janus.monitoring;
   in {
     services.vnstat.enable = cfg.enable && (cfg.scope == "counters" || cfg.scope == "per-host");
-    environment.etc."vnstat.conf" = lib.mkIf config.services.vnstat.enable {
+    # NixOS 26.11 also writes this path from services.vnstat.settings.
+    # That generator uses key=value. vnstat still wants the spaced form.
+    environment.etc."vnstat.conf" = lib.mkIf config.services.vnstat.enable (lib.mkForce {
       text = ''
         DatabaseDir "/var/lib/vnstat"
         SaveInterval 15
         DailyDays ${toString cfg.history.retentionDays}
       '';
-    };
+    });
   };
 }

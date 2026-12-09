@@ -191,6 +191,20 @@
     logLevel = "debug";
   };
 
+  # Trojan, anytls, Hysteria2, and TUIC are TLS even when the flag is left false (T-0126).
+  tlsOf = n:
+    if builtins.elem n.protocol ["trojan" "anytls" "hysteria2" "tuic"]
+    then
+      n.tls
+      // {
+        enable = true;
+        serverName =
+          if n.tls.serverName != null
+          then n.tls.serverName
+          else n.server;
+      }
+    else n.tls;
+
   nodeOf = name: n: {
     name = name;
     protocol = n.protocol;
@@ -198,7 +212,7 @@
     port = n.port;
     tags = n.tags;
     labels = n.labels;
-    tls = n.tls;
+    tls = tlsOf n;
     transport = n.transport;
     vmess = n.vmess;
     vless = n.vless;

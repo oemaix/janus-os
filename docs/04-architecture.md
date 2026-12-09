@@ -64,7 +64,7 @@
 
 | Component | Implementation | Notes |
 |-----------|----------------|-------|
-| Init / service manager | systemd (initrd and main) | `boot.initrd.systemd.enable = true` for ordered mounts, fsck of state partition and `/etc` overlay. |
+| Init / service manager | systemd (initrd and main) | NixOS 26.11 has no scripted initrd. Do not set `boot.initrd.systemd.enable`. Initrd units still order the mounts, the state fsck, and the `/etc` overlay. |
 | Network | systemd-networkd | Bridges, VLANs, DHCP client, static, RA/PD client. |
 | PPPoE | pppd (`rp-pppoe` plugin) | Managed by a systemd unit per PPPoE WAN; publishes state to `/run/janus/wan/<name>`. |
 | WWAN | `usb_modeswitch` + networkd for Ethernet modes; `qmicli` / `mbimcli` for QMI and MBIM; AT dial then DHCP for the Ericsson MBM row | ADR-0015 and ADR-0038. ModemManager is not used. |

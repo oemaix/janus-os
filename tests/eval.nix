@@ -1261,6 +1261,12 @@ in {
             tls.serverName = "www.example.com";
             tls.insecure = true;
           };
+          nodes.plain = {
+            protocol = "trojan";
+            server = "203.0.113.20";
+            port = 443;
+            trojan.passwordFile = "/var/lib/janus/secrets/trojan";
+          };
         };
       }
     ];
@@ -1287,6 +1293,10 @@ in {
       nativeBuildInputs = [pkgs.sing-box pkgs.jq];
     } ''
       sing-box check -c ${engine}
+      jq -e 'any(.dns.servers[]; .type == "fakeip")' ${engine} >/dev/null
+      jq -e 'any(.outbounds[]; .type == "vless" and .server == "203.0.113.10" and .tls.enabled == true)' ${engine} >/dev/null
+      jq -e 'any(.outbounds[]; .type == "trojan" and .server == "203.0.113.20" and .tls.enabled == true and .tls.server_name == "203.0.113.20")' ${engine} >/dev/null
+      jq -e 'any(.route.rule_set[]; .type == "remote" and .format == "binary")' ${engine} >/dev/null
       jq -e '.inbounds[] | select(.type == "tun" and .auto_route == false and .stack == "gvisor")' ${engine} >/dev/null
       jq -e '.outbounds[] | select(.tag == "direct" and .routing_mark == 74)' ${engine} >/dev/null
       jq -e 'any(.outbounds[]; .type == "urltest" and (.tag | startswith("sel-")))' ${engine} >/dev/null
@@ -1676,9 +1686,9 @@ in {
     pkgs.runCommand "eval-proxy-password" {
       nativeBuildInputs = [pkgs.jq pkgs.sing-box];
     } ''
-      jq -e '.[] | select(.name == "secret") | .trojan.passwordFile == "/var/lib/janus/secrets/trojan" and .trojan.password == "janus-build-check"' ${nodes} >/dev/null
+      jq -e '.[] | select(.name == "secret") | .trojan.passwordFile == "/var/lib/janus/secrets/trojan" and .trojan.password == "janus-build-check" and .tls.enable == true and .tls.serverName == "203.0.113.10"' ${nodes} >/dev/null
       jq -e '.secret == "/var/lib/janus/secrets/trojan"' ${passwords} >/dev/null
-      jq -e '.outbounds[] | select(.tag == "secret") | .password == "janus-build-check"' ${engine} >/dev/null
+      jq -e '.outbounds[] | select(.tag == "secret") | .password == "janus-build-check" and .tls.enabled == true and .tls.server_name == "203.0.113.10"' ${engine} >/dev/null
       sing-box check -c ${engine}
       echo ok > "$out"
     '';
@@ -1822,6 +1832,7 @@ in {
       nativeBuildInputs = [pkgs.jq pkgs.xray pkgs.nftables pkgs.janet pkgs.util-linux pkgs.gawk];
     } ''
       xray run -test -c ${engine}
+      jq -e 'any(.outbounds[]; .tag == "demo" and .protocol == "trojan" and .streamSettings.security == "tls" and .streamSettings.tlsSettings.serverName == "203.0.113.10" and (.streamSettings.tlsSettings | has("allowInsecure") | not))' ${engine} >/dev/null
       jq -e '.inbounds[] | select(.protocol == "dokodemo-door" and .port == 12345)' ${engine} >/dev/null
       jq -e '.inbounds[] | select(.tag == "dns-udp4" and .listen == "0.0.0.0" and .port == 15353 and .streamSettings.sockopt.tproxy == "tproxy")' ${engine} >/dev/null
       jq -e '.inbounds[] | select(.tag == "dns-udp6" and .listen == "::" and .port == 15353 and .streamSettings.sockopt.tproxy == "tproxy" and .streamSettings.sockopt.v6only == true)' ${engine} >/dev/null
@@ -1891,7 +1902,7 @@ in {
       } > "$root/run.sh"
       ${pkgs.bashNonInteractive}/bin/bash "$root/run.sh" render
       jq -e 'any(.inbounds[]; .tag == "refresh" and .port == 2080)' "$root/var/lib/janus/engine/config.json" >/dev/null
-      jq -e 'any(.outbounds[]; .tag == "cnix/a" and .protocol == "trojan")' "$root/var/lib/janus/engine/config.json" >/dev/null
+      jq -e 'any(.outbounds[]; .tag == "cnix/a" and .protocol == "trojan" and .streamSettings.security == "tls" and .streamSettings.tlsSettings.serverName == "203.0.113.20" and (.streamSettings.tlsSettings | has("allowInsecure") | not))' "$root/var/lib/janus/engine/config.json" >/dev/null
       jq -e '[.outbounds[] | select(.tag == "demo")] | length == 1' "$root/var/lib/janus/engine/config.json" >/dev/null
       printf '%s\n' '[]' > "$root/empty.json"
       mkdir -p "$root/janet"
@@ -5343,6 +5354,8 @@ in {
       sing-box check -c trojan-engine.json
       janet "$script" render --model model.json --nodes trojan.json --engine xray --rule-set remote --output trojan-xray.json
       jq -e 'any(.outbounds[]; .protocol == "trojan" and .settings.servers[0].address == "bare.example" and .streamSettings.security == "tls" and .streamSettings.tlsSettings.serverName == "bare.example")' trojan-xray.json >/dev/null
+      jq -e 'any(.outbounds[]; .settings.servers[0].address == "edge.example" and .streamSettings.security == "tls" and (.streamSettings.tlsSettings | has("allowInsecure") | not))' trojan-xray.json >/dev/null
+      xray run -test -c trojan-xray.json
       printf '%s\n' '- {name: clash-trojan, type: trojan, server: clash.example, port: 443, password: secret, fp: chrome, allowInsecure: true}' > clash-trojan.txt
       janet "$script" normalize --format clash --input clash-trojan.txt --output clash-trojan.json
       jq -e '.[0].tls.enable == true and .[0].tls.serverName == "clash.example" and .[0].tls.utls == "chrome" and .[0].tls.insecure == true' clash-trojan.json >/dev/null
@@ -10044,6 +10057,44 @@ EOF
       } = yes
       printf '%s\n' ${lib.escapeShellArg rules} | grep -q 'tcp dport 8473 accept'
       printf '%s\n' ${lib.escapeShellArg rules} | grep -q 'tcp dport 8473 drop'
+      echo ok > "$out"
+    '';
+  eval-network-online = let
+    os = mk [
+      base
+      {
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.access.web.enable = true;
+        janus.access.web.passphraseFile = "/var/lib/janus/secrets/web-passphrase";
+        janus.edge.api.enable = true;
+        janus.edge.api.tokenSecret = "edge-api-router";
+        janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+        janus.monitoring.audit.enable = true;
+        janus.monitoring.prometheus.enable = true;
+      }
+    ];
+    warns = lib.concatStringsSep "\n" os.config.warnings;
+    wantsOf = unit: lib.concatStringsSep " " (os.config.systemd.services.${unit}.wants or []);
+  in
+    pkgs.runCommand "eval-network-online" {} ''
+      for unit in janus-web janus-http janus-audit janus-metrics; do
+        case "$unit" in
+          janus-web) wants=${lib.escapeShellArg (wantsOf "janus-web")} ;;
+          janus-http) wants=${lib.escapeShellArg (wantsOf "janus-http")} ;;
+          janus-audit) wants=${lib.escapeShellArg (wantsOf "janus-audit")} ;;
+          janus-metrics) wants=${lib.escapeShellArg (wantsOf "janus-metrics")} ;;
+        esac
+        printf '%s\n' "$wants" | grep -F -q network-online.target
+      done
+      if printf '%s\n' ${lib.escapeShellArg warns} | grep -F -q "doesn't depend on it"; then
+        echo "a unit orders network-online.target without a dependency" >&2
+        printf '%s\n' ${lib.escapeShellArg warns} >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
   eval-http-wan = fail "eval-http-wan" [

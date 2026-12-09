@@ -192,6 +192,7 @@ in {
     systemd.services.janus-web = {
       description = "Maintenance page";
       wantedBy = ["multi-user.target"];
+      wants = ["network-online.target"];
       after =
         ["janus-web-cert.service" "network-online.target"]
         ++ lib.optional needsSops "sops-install-secrets.service"

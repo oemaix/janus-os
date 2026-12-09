@@ -455,7 +455,8 @@ in {
     # from the state partition by janus-persist-etc.
     system.etc.overlay.enable = true;
     system.etc.overlay.mutable = false;
-    boot.initrd.systemd.enable = true;
+    # NixOS 26.11 removed the scripted initrd. Setting
+    # boot.initrd.systemd.enable fails evaluation (T-0127).
     systemd.sysusers.enable = true;
     # The NixOS default list adds ahci and nvme. matched answers
     # SATA_AHCI n except on the Yanyu, and BLK_DEV_NVME n on the boards

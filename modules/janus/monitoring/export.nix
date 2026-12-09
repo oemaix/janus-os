@@ -179,6 +179,7 @@ in {
 
       systemd.services.janus-metrics = {
         description = "Write engine metrics for the Prometheus textfile collector";
+        wants = ["network-online.target"];
         after = ["network-online.target"];
         serviceConfig = {
           Type = "oneshot";

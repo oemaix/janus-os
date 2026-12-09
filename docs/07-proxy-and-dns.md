@@ -135,8 +135,8 @@ Hysteria2, and TUIC are TLS. A share link, a Clash item, and a sing-box
 outbound enable it without `security=tls`, a Clash `tls` field, or
 `tls.enabled`. `sni`, `peer`, `fp`, and `allowInsecure` still apply.
 Clash Meta's `client-fingerprint` and `skip-cert-verify` are those same
-two fields. A missing `sni` on Trojan, anytls, Hysteria2, and TUIC is the server host. The rendered outbound
-has `tls.enabled` set. The password is kept. A Clash document is the `proxies` list, or a
+two fields. A missing `sni` on Trojan, anytls, Hysteria2, and TUIC is the server host. A manual node of those four protocols enables TLS even when `tls.enable` is false. A stored subscription file that omits `tls` does the same in both renderers. A missing server name is the server host. The rendered outbound
+has `tls.enabled` set. The password is kept. xray omits `allowInsecure`; sing-box still writes `insecure`. A Clash document is the `proxies` list, or a
 root list of the same items. One line `{...}` and an indented block
 are both that list. `network` becomes the transport type. `tcp` stays
 unset. `ws-opts`, `grpc-opts`, `h2-opts`, `http-opts`,

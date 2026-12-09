@@ -206,7 +206,7 @@ in {
           tls.enable = mkOption {
             type = types.bool;
             default = false;
-            description = "TLS.";
+            description = "TLS. Trojan, anytls, Hysteria2, and TUIC enable it even when this is false.";
           };
           tls.serverName = mkOption {
             type = types.nullOr types.str;

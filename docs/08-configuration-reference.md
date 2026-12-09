@@ -491,7 +491,7 @@ does not present a group.
 
 `protocol`, `server`, `port`, `tls.{enable, serverName, alpn, utls,
 insecure, reality.{publicKey, shortId}}`, `transport.{type, path, host,
-serviceName, mode, headerType, seed, key, extra}`, `tags` (list of strings, matchable). `mode` is the gRPC mode `gun` or `multi` (ADR-0035), or an XHTTP mode `auto`, `packet-up`, `stream-up`, or `stream-one` (ADR-0037). `key` is the QUIC key sing-box 1.14 cannot send (ADR-0036). `extra` is the XHTTP JSON object (ADR-0037). `headerType` and `seed` are the mKCP fields xray 26 removed (ADR-0034). Protocol-specific:
+serviceName, mode, headerType, seed, key, extra}`, `tags` (list of strings, matchable). Trojan, anytls, Hysteria2, and TUIC enable TLS even when `tls.enable` is false. A missing `serverName` is the server host (*07* §3.2). `mode` is the gRPC mode `gun` or `multi` (ADR-0035), or an XHTTP mode `auto`, `packet-up`, `stream-up`, or `stream-one` (ADR-0037). `key` is the QUIC key sing-box 1.14 cannot send (ADR-0036). `extra` is the XHTTP JSON object (ADR-0037). `headerType` and `seed` are the mKCP fields xray 26 removed (ADR-0034). Protocol-specific:
 
 * `vmess.{uuid, security, alterId}` — `alterId` defaults to 0; new nodes should prefer VLESS
 * `vless.{uuid, flow}` — `flow = "xtls-rprx-vision"|null`
