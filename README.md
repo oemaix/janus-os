@@ -1,12 +1,29 @@
 # Janus OS
 
 Janus OS turns one declarative configuration into a read-only NixOS
-image for a small board. Censorship circumvention is a first-class
-feature. You build the image on another machine. That machine needs
-[Nix](https://nixos.org/download/) with flakes enabled. It does not
-have to run NixOS. The board runs the image. It does not evaluate Nix.
+image for a small board. You build the image on another machine. That
+machine needs [Nix](https://nixos.org/download/) with flakes enabled.
+It does not have to run NixOS. The board runs the image. It does not
+evaluate Nix. Root and the Nix store stay read-only.
 
-## Build a router
+The image routes, and the same file can give the board other jobs.
+Censorship circumvention, policy routing, and split DNS stay
+first-class. Playback, Spotify Connect, and speech stay off until the
+configuration turns them on, so an image that leaves them off stays a
+router.
+
+On a connector the board lists, `janus.video` and `janus.setTop` start
+Kodi and open a generated local clip. The same section can join a
+multicast stream. A carrier channel list and subscriber login are not
+in this revision. `janus.soloist` installs the locked Soloist build
+and appears as a Spotify Connect device, through the board, USB audio,
+HDMI, or a Bluetooth speaker. `janus.edge.speech` serves recognition
+and synthesis to other devices on the LAN: whisper.cpp and Piper, on
+the CPU, on one listener and one token. A language model on an NXP
+Ara240 or a Hailo-10H is reserved as `janus.edge.llm` and is not an
+option yet.
+
+## Build an image
 
 The manual is [English](manual/en/README.md),
 [Russian](manual/ru/README.md), and
