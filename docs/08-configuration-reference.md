@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-11 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -284,10 +284,12 @@ do not read `janus.video`.
 `matched` keeps the scanout driver for `janus.video.output` only while
 that switch is on and `output` is set. With video off, `matched` keeps
 the current `DRM` cut unless playback is `hdmi` (Q-0084, D-0052). `bestv-r3300-l` and
-`jiesai-s65` are board ids. The profile names `eth0` and does not
-choose a bootloader or a device tree (*10* §3.9). Both lab units are
-1 GiB RAM and 8 GiB eMMC (*24*). Other RAM sizes exist, so the profile
-does not choose a RAM size. The image has not been booted on them.
+`jiesai-s65` are board ids. The profile names `eth0` and installs the
+p212 FIP and `meson-gxl-s905x-p212.dtb` (*10* §3.9, D-0088, T-0134).
+U-Boot waits 2 seconds for any key (T-0135). Both lab
+units are 1 GiB RAM and a 7456 MiB eMMC user area (*24*). Other RAM
+sizes exist, so the profile does not choose a RAM size. The image has
+not been booted on them.
 `toybrick-tb-rk3399prod` is the same kind of board id (*10* §3.11,
 D-0087). It names `eth0` and does not choose a RAM size, a bootloader, a device
 tree, or an eMMC size. The lab unit is marked `T331040232D`: 6 GiB RAM,
@@ -690,7 +692,7 @@ export`. `janus-build fleet pull` writes leases into
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
-* `janus.setTop` is evaluated (D-0082, §1i). `player.enable` starts `kodi-gbm` from the pinned channel and plays a generated local file, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The profile does not choose a bootloader or a device tree.
+* `janus.setTop` is evaluated (D-0082, §1i). `player.enable` starts `kodi-gbm` from the pinned channel and plays a generated local file, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The bootloader and the device tree are D-0088. The booted tree drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR (T-0134). The profile does not choose a RAM size or a CMA size. The image has not been booted on them.
 
 ## 13. `janus.debug`
 

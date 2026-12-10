@@ -148,6 +148,7 @@
         vm-x86_64-net = import ./tests/vm-net.nix {inherit pkgs nixpkgs self;};
         limine-bios = import ./tests/limine-bios.nix {inherit pkgs;};
         eval-kernel-config = import ./tests/kernel-config.nix {inherit pkgs self;};
+        uboot-gxl-tv = import ./tests/uboot-gxl-tv.nix {inherit pkgs nixpkgs self;};
         # The version string does not compile the player. T-0119.
         kodi-gbm-vaapi = pkgs.callPackage "${self.inputs.oh-my-nix-channel}/pkgs/kodi-gbm" {
           variant = "vaapi";

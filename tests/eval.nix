@@ -13,11 +13,16 @@
       configRevision = self.rev or "unknown";
       name = "eval";
     };
-  nameOf = modules: (mk modules).config.system.build.toplevel.name;
-  bad = modules: builtins.tryEval (nameOf modules);
-  pass = name: modules:
+  # NixOS 26.11 leaves toplevel.name lazy so `nix flake show` stays
+  # cheap. Failed assertions throw from toplevel.type and from the
+  # builder. A check that only reads .name reports success. T-0133.
+  checked = modules: (mk modules).config.system.build.toplevel.type;
+  bad = modules: builtins.tryEval (checked modules);
+  pass = name: modules: let
+    os = mk modules;
+  in
     pkgs.runCommand name {} ''
-      echo ${lib.escapeShellArg (nameOf modules)} > "$out"
+      echo ${lib.escapeShellArg (builtins.seq os.config.system.build.toplevel.type os.config.system.build.toplevel.name)} > "$out"
     '';
   fail = name: modules:
     pkgs.runCommand name {} ''
@@ -11113,7 +11118,8 @@ EOF
       echo ok > "$out"
     '';
   # Bestv R3300-L and Jiesai S65. One eth0, untagged DHCP WAN, and SSH.
-  # No second port, bootloader, device tree, RAM size, or CMA. FR-STB-007.
+  # p212 FIP at sector 1, p212 device tree, 7456 MiB. No RAM or CMA size.
+  # FR-STB-007, D-0088.
   eval-amlogic-tv = let
     one = board: extra:
       mk [
@@ -11155,6 +11161,7 @@ EOF
     in ''
       echo ${lib.escapeShellArg board}
       echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.type}
       test ${
         if os.config.janus.network.ports.eth0.device == null
         then "yes"
@@ -11173,16 +11180,40 @@ EOF
         else "no"
       } = yes
       test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.access.ssh.zones)} = lan,mgmt
-      test ${lib.escapeShellArg (image.dtbName or "")} = ""
-      test ${lib.escapeShellArg (image.firmwareInstall or "")} = ""
+      test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-p212.dtb
+      fw=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.firmwareInstall or ""))}
+      printf '%s\n' "$fw" | grep -q u-boot.gxl.sd.bin
+      printf '%s\n' "$fw" | grep -q p212_defconfig
+      printf '%s\n' "$fw" | grep -q 'skip=1 seek=1'
+      printf '%s\n' "$fw" | grep -q 'count=444'
+      if printf '%s\n' "$fw" | grep -q libretech; then
+        echo ${lib.escapeShellArg "${board} installs the Le Potato FIP"} >&2
+        exit 1
+      fi
+      if printf '%s\n' "$fw" | grep -q lepotato; then
+        echo ${lib.escapeShellArg "${board} installs the lepotato FIP inputs"} >&2
+        exit 1
+      fi
       test ${
         if image.amlogicSd or false
         then "yes"
         else "no"
-      } = no
-      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 0
-      test ${toString (image.emmcLimitMiB or 0)} = 8192
+      } = yes
+      edit=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.bootExtra or ""))}
+      printf '%s\n' "$edit" | grep -q mmc-hs200-1_8v
+      printf '%s\n' "$edit" | grep -q mmc-ddr-1_8v
+      printf '%s\n' "$edit" | grep -q 50000000
+      printf '%s\n' "$edit" | grep -q 1800000
+      if printf '%s\n' "$edit" | grep -q 3300000; then
+        echo "p212 tree pins VDDIO_BOOT at 3.3 V" >&2
+        exit 1
+      fi
+      printf '%s\n' "$edit" | grep -q /reserved-memory/linux,cma
+      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 3
+      test ${toString (image.emmcLimitMiB or 0)} = 7456
       printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=ttyAML0,115200n8
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw gpt
       if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq 'cma=|mem='; then
         echo ${lib.escapeShellArg "${board} sets a RAM or CMA size"} >&2
         exit 1
@@ -11213,9 +11244,42 @@ EOF
     pkgs.runCommand "eval-amlogic-tv" {} ''
       set -eu
       . ${../pkgs/slot-layout.sh}
-      test "$(slot_layout_mib 0 256 64 2560 512)" = 6018
-      over=$(slot_layout_mib 0 256 64 4096 512)
-      test "$over" -gt 8192
+      test "$(slot_layout_mib 3 256 64 2560 512)" = 6021
+      over=$(slot_layout_mib 3 256 64 4096 512)
+      test "$over" -gt 7456
+      grep -F -q -- 'get_effective_memsize' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'boot_targets' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'mmc2 mmc1' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- '/delete-property/ mmc-hs200-1_8v' ${../pkgs/janus-gxl-tv-uboot.patch}
+      if grep -F -q -- '/delete-property/ mmc-ddr-1_8v' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "p212 U-Boot drops 1.8 V DDR" >&2
+        exit 1
+      fi
+      if grep -F -q -- '3300000' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "p212 U-Boot pins VDDIO_BOOT at 3.3 V" >&2
+        exit 1
+      fi
+      grep -F -q -- '/delete-node/ linux,cma;' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'CONFIG_BOOTDELAY=2' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'CONFIG_BOOTCOMMAND="run distro_bootcmd"' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- '# CONFIG_AUTOBOOT_KEYED is not set' ${../pkgs/janus-gxl-tv-uboot.patch}
+      if grep -E -q -- 'CONFIG_BOOTDELAY=(0|-2)' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "gxl tv U-Boot drops the repair countdown" >&2
+        exit 1
+      fi
+      if grep -F -q -- 'CONFIG_AUTOBOOT_KEYED=y' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "gxl tv U-Boot requires a keyed autoboot stop" >&2
+        exit 1
+      fi
+      if grep -E '^[ +].*get_unaligned_be64' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "gxl tv dram_init still reads the device tree size" >&2
+        exit 1
+      fi
+      if grep -F -q -- 'lepotato' ${../pkgs/uboot-gxl-tv.nix}; then
+        echo "gxl tv U-Boot copies the lepotato FIP" >&2
+        exit 1
+      fi
+      grep -F -q -- 'p212/' ${../pkgs/uboot-gxl-tv.nix}
       grep -F -q -- 'slot_layout_mib' ${../pkgs/image.nix}
       grep -F -q -- 'emmcLimitMiB' ${../pkgs/image.nix}
       grep -F -q -- 'emmcLimitMiB' ${../modules/janus/storage/default.nix}
@@ -11233,8 +11297,19 @@ EOF
     {
       janus.hardware.board = "bestv-r3300-l";
       janus.access.ssh.authorizedKeys = [key];
-      system.build.janusBoardImage = {
-        dtbName = "meson-gxl-s905x-p212.dtb";
+      system.build.janusBoardImage = lib.mkForce {
+        emmcLimitMiB = 7456;
+        dtbName = "meson-gxl-s905x-libretech-cc.dtb";
+        dtbSource = "dtbs/amlogic/meson-gxl-s905x-p212.dtb";
+        amlogicSd = true;
+        firmwareInstall = "fw=uboot-p212_defconfig/u-boot.gxl.sd.bin";
+        bootExtra = ''
+          mmc-hs200-1_8v
+          mmc-ddr-1_8v
+          50000000
+          1800000
+          /reserved-memory/linux,cma
+        '';
       };
     }
   ];

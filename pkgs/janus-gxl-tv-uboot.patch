@@ -1,0 +1,77 @@
+--- a/arch/arm/mach-meson/board-common.c
++++ b/arch/arm/mach-meson/board-common.c
+@@ -33,21 +33,16 @@
+ #ifndef CONFIG_SPL_BUILD
+ int dram_init(void)
+ {
+-	const fdt64_t *val;
+-	int offset;
+-	int len;
++	phys_size_t size = get_effective_memsize();
+ 
+-	offset = fdt_path_offset(gd->fdt_blob, "/memory");
+-	if (offset < 0)
++	/*
++	 * The p212 /memory node is 2 GiB. GX_AO_SEC_GP_CFG0 holds the
++	 * trained size in MiB. Reading the node freezes the placeholder.
++	 */
++	if (size == 0)
+ 		return -EINVAL;
+ 
+-	val = fdt_getprop(gd->fdt_blob, offset, "reg", &len);
+-	if (len < sizeof(*val) * 2)
+-		return -EINVAL;
+-
+-	/* Use unaligned access since cache is still disabled */
+-	gd->ram_size = get_unaligned_be64(&val[1]);
+-
++	gd->ram_size = size;
+ 	return 0;
+ }
+ #endif
+--- a/board/amlogic/p212/p212.c
++++ b/board/amlogic/p212/p212.c
+@@ -45,3 +45,13 @@
+ 
+ 	return 0;
+ }
++
++int meson_board_late_init(void)
++{
++	/*
++	 * sd_emmc_a is mmc 0, sd_emmc_b is mmc 1, sd_emmc_c is mmc 2.
++	 * The Janus FAT is on the eMMC. Scan that disk before the SD slot.
++	 */
++	env_set("boot_targets", "mmc2 mmc1");
++	return 0;
++}
+--- a/arch/arm/dts/meson-gxl-s905x-p212-u-boot.dtsi
++++ b/arch/arm/dts/meson-gxl-s905x-p212-u-boot.dtsi
+@@ -5,3 +5,15 @@
+  */
+ 
+ #include "meson-gxl-u-boot.dtsi"
++
++/* Lab eMMC link is DDR at 50 MHz. The stored tree keeps 1.8 V DDR. T-0134. */
++&sd_emmc_c {
++	/delete-property/ mmc-hs200-1_8v;
++	max-frequency = <50000000>;
++};
++
++/ {
++	reserved-memory {
++		/delete-node/ linux,cma;
++	};
++};
+--- a/configs/p212_defconfig
++++ b/configs/p212_defconfig
+@@ -53,3 +53,9 @@
+ CONFIG_USB_XHCI_DWC3=y
+ CONFIG_USB_DWC3=y
+ CONFIG_USB_DWC3_MESON_GXL=y
++CONFIG_DISTRO_DEFAULTS=y
++CONFIG_AUTOBOOT=y
++CONFIG_BOOTDELAY=2
++# CONFIG_AUTOBOOT_KEYED is not set
++CONFIG_USE_BOOTCOMMAND=y
++CONFIG_BOOTCOMMAND="run distro_bootcmd"

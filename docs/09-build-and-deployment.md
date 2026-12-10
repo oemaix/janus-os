@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-10 |
+| Last updated | 2026-12-11 |
 
 ## 1. Principles
 
@@ -87,17 +87,20 @@ host's directory, or under `common/` when every host imports them.
 The player is `janus.setTop` on `lib.mkRouter` (D-0082). It is not a
 second constructor. The options are in the tree (*08* §1i). The player
 is embedded and stays off unless `player.enable` is true. `bestv-r3300-l`
-and `jiesai-s65` are board ids. The profile does not choose a
-bootloader, a device tree, or a flash procedure (*10* §3.9). The
-image rules are the same: the workstation builds it, the board only
-runs it, and the root and the store are read-only. The boot medium on
-those two boards is 8 GiB eMMC, so the slot layout has to fit that
+and `jiesai-s65` are board ids. They share one image: the p212 FIP at
+sector 1, `meson-gxl-s905x-p212.dtb`, and the D-0055 disk layout
+(*10* §3.9, D-0088). U-Boot waits 2 seconds for any key and then runs
+`distro_bootcmd` (T-0135). The profile does not choose a RAM size or a CMA
+size. The image rules are the same: the workstation builds it, the
+board only runs it, and the root and the store are read-only. The
+measured user area is 7456 MiB, so the slot layout has to fit that
 part. The image build measures the Nix partition and refuses a layout
-over 8192 MiB. `toybrick-tb-rk3399prod` is a board id of the same
-kind (*10* §3.11, D-0087). It does not choose a bootloader, a device
-tree, or an eMMC size. The lab unit is 32 GiB eMMC and 6 GiB RAM, with
-4 GiB usable and 2 GiB reserved for the NPU. Other variants exist, so
-the profile sets no limit and that 8192 MiB check is not this board.
+over 7456 MiB. The image has not been booted on either unit.
+`toybrick-tb-rk3399prod` is a board id of the same kind (*10* §3.11,
+D-0087). It does not choose a bootloader, a device tree, or an eMMC
+size. The lab unit is 32 GiB eMMC and 6 GiB RAM, with 4 GiB usable and
+2 GiB reserved for the NPU. Other variants exist, so the profile sets
+no eMMC limit. The 7456 MiB check is the television boards' user area.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is

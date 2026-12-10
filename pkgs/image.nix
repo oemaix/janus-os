@@ -46,8 +46,8 @@
   slots ? false,
   # Raspberry Pi 2 boot ROM reads an MBR FAT partition. docs/05 §2, docs/10 §3.
   hybridFatMbr ? false,
-  # Le Potato FIP occupies LBA 1. The image keeps a DOS table and a backup
-  # GPT. docs/10 §3.6, D-0055.
+  # GXL FIP occupies LBA 1. Le Potato and the television boards keep a
+  # DOS table and a backup GPT. docs/10 §3.6, D-0055, D-0088.
   amlogicSd ? false,
   gptFix ? null,
   # Refuse a slot layout larger than this, after the Nix partition is

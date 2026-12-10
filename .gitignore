@@ -7,3 +7,6 @@
 /.devcontainer/host-user
 /.cursor
 /.VSCodeCounter
+/misc/tv-boxes/dumps
+/misc/tv-boxes/*-boot.txt
+/misc/tv-boxes/*-dmesg.txt

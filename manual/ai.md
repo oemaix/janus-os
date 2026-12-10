@@ -219,6 +219,14 @@ Read this file before answering a question about using Janus OS.
   primary, logical filesystems). The backup GPT keeps the PARTUUIDs.
   The kernel command line includes `gpt`. The first boot moves the
   backup to the last sector and leaves sector 1 unchanged.
+- Bestv R3300-L and Jiesai S65 (D-0088, docs/10 §3.9) share that disk
+  layout and install their own `u-boot.gxl.sd.bin`, built from
+  `p212_defconfig` and the `p212` FIP inputs. The device tree is
+  `meson-gxl-s905x-p212.dtb`. The console is `ttyAML0`. The booted tree
+  drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR.
+  U-Boot waits 2 seconds and stops for any key, then runs `distro_bootcmd`. The Le Potato
+  FIP and device tree are not this image. The measured user area is
+  7456 MiB. No Janus image has been booted on either unit.
 - StarFive VisionFive 2 (D-0047) uses one GPT image for SD, eMMC, and
   NVMe. The prerequisite is U-Boot 2026.04 already in QSPI, both boot
   pins low. Older firmware is not a boot path. Janus does not write the

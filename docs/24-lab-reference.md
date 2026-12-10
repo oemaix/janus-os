@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-11 |
 
 This file is a quick reference for the lab bench. Read it before
 treating a board profile, or a finished item in *13*, as something the
@@ -34,8 +34,8 @@ until then.
 | Yanyu STX-R19F | `yanyu-stx-r19f` | works. Janus boots, including Limine. The jack map in *10* §3.1 was read on OpenWrt. |
 | StarFive VisionFive 2 | `visionfive2` | works |
 | ROCK Pi 4C v1.2 | `rockpi-4c` | not tested. The unit is in the lab. The Janus image has not been booted. |
-| Bestv R3300-L | `bestv-r3300-l` | not tested. The unit is in the lab: 1 GiB RAM and 8 GiB eMMC. Other RAM sizes exist. The profile names `eth0` and does not choose a RAM size, a bootloader, or a device tree. No Janus image has been booted (*10* §3.9, D-0082). |
-| Jiesai S65 | `jiesai-s65` | not tested. The unit is in the lab: 1 GiB RAM and 8 GiB eMMC. Other RAM sizes exist. The same profile. This unit has no radio. No Janus image has been booted (*10* §3.9, D-0082). |
+| Bestv R3300-L | `bestv-r3300-l` | not tested. The unit is in the lab: 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. The profile names `eth0` and installs the p212 FIP and `meson-gxl-s905x-p212.dtb` (D-0088). The booted tree drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR (T-0134). It does not choose a RAM size. No Janus image has been booted (*10* §3.9, D-0082). |
+| Jiesai S65 | `jiesai-s65` | not tested. The unit is in the lab: 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. The same image, including the T-0134 tree edit. This unit has no radio. No Janus image has been booted (*10* §3.9, D-0082). |
 | Toybrick TB-RK3399ProD | `toybrick-tb-rk3399prod` | not tested. The unit is in the lab, marked `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. The profile names `eth0` and does not choose a RAM size, an eMMC size, a bootloader, or a device tree. No Janus image has been booted (*10* §3.11, D-0087). |
 | Raspberry Pi 4 / CM4 | `rpi4` | not tested |
 | Raspberry Pi 3 / 3+ | `rpi3` | not tested |
@@ -72,7 +72,7 @@ offer that role.
 
 | Feature | Lab |
 |---------|-----|
-| Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Bestv R3300-L, the Jiesai S65, and the Toybrick TB-RK3399ProD are in the lab. Their profiles do not choose a bootloader or a device tree, and no Janus image has been booted on them. |
+| Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Bestv R3300-L and the Jiesai S65 have the D-0088 boot recipe and no Janus boot yet. The Toybrick TB-RK3399ProD is in the lab. That profile does not choose a bootloader or a device tree, and no Janus image has been booted on it. |
 | Play on the board connector | not tested. The boards that may play are *10* §3.10. The image can start Kodi on a generated local file. This bench has not seen the picture. |
 | Soloist (music play) | not tested. Play on the board connector. |
 | Set-top and Kodi (video play) | not tested. The image can start Kodi on a generated local file, bars and a tone. This bench has not seen it. A carrier stream is not configured. |

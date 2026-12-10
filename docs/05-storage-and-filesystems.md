@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-10-25 |
+| Last updated | 2026-12-11 |
 
 ## 1. Objectives
 
@@ -31,16 +31,17 @@ etc.).
 Notes:
 
 * `janus.storage.firmwareOffsetMiB` reserves space before partition 1,
-  after the leading 1 MiB. Firmware in raw sectors (NanoPi R4S, Le Potato)
-  leaves that gap unpartitioned. A bootloader that keeps a boot stage of
-  its own uses the gap as an extra unformatted partition.
+  after the leading 1 MiB. Firmware in raw sectors (NanoPi R4S, Le Potato,
+  Bestv R3300-L, and Jiesai S65) leaves that gap unpartitioned. A
+  bootloader that keeps a boot stage of its own uses the gap as an extra
+  unformatted partition.
 * The Yanyu image keeps GPT partitions 1–4 and their PARTUUIDs. Partition 5,
   `JANUS_BIOS`, is unformatted (type `EF02`) in the 1 MiB before
   `JANUS_BOOT`. Limine stage 2 is written there. It is not mounted.
 * Partition table is GPT by default. The Raspberry Pi 2, Pi 3, Zero 2 W,
   and Pi 4 profiles write a hybrid MBR so the boot ROM or EEPROM finds
   the GPT boot partition.
-* The Le Potato image is not a plain GPT disk (D-0055, *10* §3.6).
+* The Le Potato image and the Bestv R3300-L / Jiesai S65 image are not a plain GPT disk (D-0055, D-0088, *10* §3.6, *10* §3.9).
   Sector 1 is the U-Boot FIP. Sector 0 is a DOS table, so a larger card
   is readable before the first boot. The backup GPT keeps the
   PARTUUIDs. The kernel command line includes `gpt`. The first boot
@@ -70,8 +71,9 @@ Notes:
   the 512 MiB written into the image and is not the cap (D-0049).
   Every boot moves the backup GPT and then publishes the partition table
   again, and waits until the state partuuid exists, including when the
-  partition is already at the cap. On Le Potato that move leaves sector
-  1 unchanged (D-0055).
+  partition is already at the cap. On the Le Potato image and the Bestv
+  R3300-L / Jiesai S65 image that move leaves sector 1 unchanged
+  (D-0055, D-0088).
 
 ## 3. Why f2fs
 

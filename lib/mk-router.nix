@@ -20,9 +20,9 @@
   lib = nixpkgs.lib;
   boards = import ./boards.nix;
   # docs/13. A name stays out of this list until its boot path exists.
-  # The two television boards and the Toybrick TB-RK3399ProD are the
-  # exception: the profile is accepted and does not choose a bootloader
-  # or a device tree (FR-STB-007, FR-STB-008).
+  # The television boards install the p212 FIP (FR-STB-007, D-0088).
+  # The Toybrick TB-RK3399ProD is the exception: the profile is accepted
+  # and does not choose a bootloader or a device tree (FR-STB-008).
   implemented = [
     "x86_64-test"
     "yanyu-stx-r19f"

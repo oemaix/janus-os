@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-11 |
 
 ## 1. Terminology
 
@@ -38,8 +38,8 @@ this bench has tried is *24*.
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
-| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). One `eth0`. The profile does not choose a WAN, a RAM size, a bootloader, a device tree, or a flash procedure. The lab unit has 1 GiB RAM and 8 GiB eMMC, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. |
-| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046). The same Ethernet profile. The lab unit has 1 GiB RAM and 8 GiB eMMC. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. |
+| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. |
+| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. |
 | **Toybrick TB-RK3399ProD** (`toybrick-tb-rk3399prod`) | RK3399Pro · aarch64 | 1× 1 GbE (RTL8211E). HDMI 2.0. | — | After 1.0 (§3.11, D-0046, D-0087). Lab marking `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. One `eth0`. The profile does not choose a WAN, a RAM size, an eMMC size, a bootloader, a device tree, or a flash procedure. The onboard USB Wi-Fi stays undeclared. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
@@ -55,10 +55,11 @@ Each board profile (`modules/boards/<board>.nix`) provides:
 * thermal/fan hooks if any; onboard status LEDs when the board has them
   (§3.2 for the NanoPi R4S).
 
-`bestv-r3300-l`, `jiesai-s65`, and `toybrick-tb-rk3399prod` are the
-exception in this revision (FR-STB-007, FR-STB-008, §3.9, §3.11). Each
-profile names `eth0` and does not provide a device tree, a boot method,
-or a firmware offset.
+`bestv-r3300-l` and `jiesai-s65` install one GXL FIP and one device
+tree (FR-STB-007, D-0088, §3.9). `toybrick-tb-rk3399prod` is the
+exception in this revision (FR-STB-008, §3.11). That profile names
+`eth0` and does not provide a device tree, a boot method, or a
+firmware offset.
 
 The image sets `boot.initrd.includeDefaultModules` to false
 (`modules/janus/storage/default.nix`). The initrd contains the modules
@@ -306,26 +307,59 @@ that jack has. An untagged WAN is `janus.network.wans` with `mode =
 "dhcp"` on `eth0`. SSH is the existing key login. The profile does
 not add a second port. A USB NIC belongs in a setup that tests
 routing or proxy, not in this profile. The profile adds no option.
-It does not set a RAM size, a CMA size, a bootloader, a device tree
-file, or a flash procedure. The image is the ordinary GPT image with
-no firmware gap. `matched` keeps in-tree `DWMAC_MESON` and keeps
-`MMC_MESON_GX` built in. The initrd lists `mmc_block` only (T-0005).
-That host is the Meson GXL eMMC controller. It is not the Le Potato
-FIP. The slot layout, with `ROOT` and `NIX` duplicated, has to fit
-8 GiB. Evaluation checks the configured sizes. The image build
-measures the Nix partition and refuses a layout over 8192 MiB.
+It does not set a RAM size or a CMA size.
+
+The image is the D-0055 disk (D-0088). U-Boot is `p212_defconfig`.
+The FIP inputs are the `p212` directory of `LibreELEC/amlogic-boot-fip`
+commit `4369a138ca24c5ab932b8cbd1af4504570b709df`: `acs.bin`, `bl2.bin`,
+`bl21.bin`, `bl30.bin`, `bl301.bin`, and `bl31.img`, packed by that
+directory's `aml_encrypt_gxl`. The image writes `u-boot.gxl.sd.bin` at
+sector 1 with the two `dd` lines in §3.6. `firmwareOffsetMiB` is 3, so
+`JANUS_BOOT` starts at 4 MiB. Sector 0 is the DOS table. The kernel
+command line includes `console=ttyAML0,115200n8` and `gpt`.
+`janus-grow-state` leaves sector 1 unchanged. The Le Potato package
+and its `lepotato` FIP inputs are not this file. No byte from the
+eMMC dumps is an input.
+
+The device tree is the kernel's `meson-gxl-s905x-p212.dtb`. UART
+`serial@4c0` is `0xc81004c0` size `0x18`. The eMMC host `mmc@74000` is
+`0xd0074000` size `0x800`. Ethernet is `phy-mode` `rmii` with the
+internal PHY `ethernet-phy-id0181.4400` at address 8. Both lab units
+enumerate that card at DDR 50 MHz. The stored index-0 tree sets
+`MMC_CAP_1_8V_DDR`, `ocr_avail` `0x200080`, and `f_max` 50 MHz, and the
+running `caps2` is 0. The image deletes `mmc-hs200-1_8v`, sets
+`max-frequency` to 50 MHz, leaves `mmc-ddr-1_8v` and `VDDIO_BOOT` at
+1.8 V, and deletes the p212 `linux,cma` node of 256 MiB (T-0134). U-Boot's copy of the tree gets the same edit. The file's
+`/memory` node is 2 GiB. `dram_init` does not read it. `dram_init` reads
+`GX_AO_SEC_GP_CFG0`, the size the firmware trained, through
+`get_effective_memsize` (T-0132). U-Boot's boot targets are `mmc2`
+then `mmc1`. `sd_emmc_a` is mmc 0, `sd_emmc_b` is mmc 1, and
+`sd_emmc_c` is the eMMC at mmc 2. The Janus FAT is on that eMMC.
+U-Boot waits 2 seconds. Any key opens the prompt before `bootcmd`.
+`bootcmd` is `run distro_bootcmd`. A scan that finds nothing returns
+to that prompt. The environment is not stored (T-0135).
+
+`matched` keeps in-tree `DWMAC_MESON` and keeps `MMC_MESON_GX` built
+in. The initrd lists `mmc_block` only (T-0005). That host is the Meson
+GXL eMMC controller. The slot layout, with `ROOT` and `NIX` duplicated,
+has to fit the measured user area, 7456 MiB. Evaluation checks the
+configured sizes. The image build measures the Nix partition and
+refuses a layout over 7456 MiB. The image is written to the eMMC user
+area. It does not write `boot0`, `boot1`, or RPMB, and it does not
+keep the stock unify-key area. *24* stays "not tested" until one of
+these units has booted it. A `p212` BL2 that does not train DDR on
+one unit is that boot, not a second profile.
 
 | Board | SoC | What this request names | Attachment |
 |-------|-----|-------------------------|------------|
-| Bestv R3300-L (`bestv-r3300-l`) | Amlogic S905L | Lab unit: 1 GiB RAM, 8 GiB eMMC; HDMI; infrared receiver; RTL8189FTV SDIO | One 100 MbE port. The radio stays undeclared. |
-| Jiesai S65 (`jiesai-s65`) | Amlogic S905L-B | Lab unit: 1 GiB RAM, 8 GiB eMMC; HDMI; infrared receiver; no radio on this unit | The same Ethernet client. The image must not depend on Wi-Fi. |
+| Bestv R3300-L (`bestv-r3300-l`) | Amlogic S905L | Lab unit: 1 GiB RAM, 7456 MiB eMMC user area; HDMI; infrared receiver; RTL8189FTV SDIO | One 100 MbE port. The radio stays undeclared. |
+| Jiesai S65 (`jiesai-s65`) | Amlogic S905L-B | Lab unit: 1 GiB RAM, 7456 MiB eMMC user area; HDMI; infrared receiver; no radio on this unit | The same Ethernet client. The image must not depend on Wi-Fi. |
 
 The printed model is not one bill of materials. Both lab units are 1 GiB
-RAM and 8 GiB eMMC. Other RAM sizes of the same names exist, so the
-profile does not pick a RAM size or a CMA size. The slot layout still
-has to fit the 8 GiB eMMC on these units. A Meson GXL device tree that boots the board elsewhere is
-evidence of the family. It is not a boot recipe. This revision does not
-choose a bootloader, a device tree file, or a flash procedure.
+RAM and a 7456 MiB eMMC user area. Other RAM sizes of the same names
+exist, so the profile does not pick a RAM size or a CMA size. The slot
+layout still has to fit that user area. `meson-gxl-s905x-libretech-cc.dtb`
+is the Le Potato tree and is not this recipe.
 
 The S905L has no VP9 decode block. A later profile must not treat a VP9
 capability from `meson-vdec` as this chip. Redistributable firmware a
