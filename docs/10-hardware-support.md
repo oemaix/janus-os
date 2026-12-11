@@ -401,7 +401,8 @@ because it has 512 MiB. `x86_64-test` is the same CI guest. It may
 enable the player so evaluation and a boot check run. That check does
 not open a connector and does not decode on a SoC. There is no second
 CI board. The module is in the tree. The player is `kodi-gbm` from
-`oh-my-nix-channel` commit `513b74c28f5960d46a29df0ed1e7b98deedb66df`:
+`oh-my-nix-channel` branch `main`. `flake.lock` records the commit.
+`nix flake update` moves it (D-0082, T-0136):
 Kodi 22.0rc2, GBM, GLES, no X11, linked to FFmpeg 9.0.2. This tree does
 not carry the LibreELEC v4l2-request patch or the Amlogic FFmpeg fork.
 The channel package applies them. The StarFive OMX plugins are not

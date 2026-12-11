@@ -243,7 +243,7 @@ in {
       }
       {
         assertion = !cfg.player.enable || janusKodiChannel != null;
-        message = "janus.setTop.player.enable needs the oh-my-nix-channel pin (D-0082).";
+        message = "janus.setTop.player.enable needs the oh-my-nix-channel input (D-0082).";
       }
       {
         assertion = !cfg.player.enable || cfg.player.program == "kodi";

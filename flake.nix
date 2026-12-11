@@ -50,9 +50,10 @@
   inputs.piper-zh-cn-huayan-medium-json.url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json";
   inputs.piper-zh-cn-huayan-medium-json.flake = false;
   # Kodi 22 GBM players. This tree does not carry the FFmpeg patches.
-  # A later channel commit is a URL change, then `nix flake update`.
-  # docs/13, D-0082.
-  inputs.oh-my-nix-channel.url = "github:oemaix/oh-my-nix-channel/513b74c28f5960d46a29df0ed1e7b98deedb66df";
+  # `main` is the ref `nix flake update` follows. flake.lock records
+  # the commit and the narHash. A commit hash in the URL does not move.
+  # docs/13, D-0082, T-0136.
+  inputs.oh-my-nix-channel.url = "github:oemaix/oh-my-nix-channel/main";
   inputs.oh-my-nix-channel.flake = false;
 
   outputs = {

@@ -36,17 +36,17 @@
     "oh-my-nix-channel": {
       "flake": false,
       "locked": {
-        "lastModified": 1796655359,
-        "narHash": "sha256-5Wb94eqHOs5dOehiDOymVuprkPEUOGwxpdpmVAiqyro=",
+        "lastModified": 1796970992,
+        "narHash": "sha256-lcuojFIj1E4t+THGTtI49WWI47MGUz83+CSTszMPoJM=",
         "owner": "oemaix",
         "repo": "oh-my-nix-channel",
-        "rev": "513b74c28f5960d46a29df0ed1e7b98deedb66df",
+        "rev": "ddd8499fd1dd236e27f47439ce0128d351247ac4",
         "type": "github"
       },
       "original": {
         "owner": "oemaix",
+        "ref": "main",
         "repo": "oh-my-nix-channel",
-        "rev": "513b74c28f5960d46a29df0ed1e7b98deedb66df",
         "type": "github"
       }
     },
