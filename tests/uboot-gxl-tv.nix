@@ -89,6 +89,18 @@ in
       die "u-boot.bin has bootdelay=0\n" if index($b, "bootdelay=0") >= 0;
       die "u-boot.bin has bootdelay=-2\n" if index($b, "bootdelay=-2") >= 0;
     '
+    perl -e '
+      use strict;
+      open my $f, "<:raw", "${uboot}/u-boot.gxl.sd.bin" or die $!;
+      local $/;
+      my $b = <$f>;
+      die "sd.bin missing gc3c9a84\n" if index($b, "gc3c9a84") < 0;
+      die "sd.bin still has the Bestv stock BL2\n" if index($b, "g64082aa") >= 0;
+      die "sd.bin still has the stock 2-layer BL2\n" if index($b, "2layers board") >= 0;
+      die "sd.bin missing the 1070 mV rail immediate\n" if index($b, "\xc0\x85\x80\xd2") < 0;
+      die "sd.bin still has a 1120 mV x0 immediate\n" if index($b, "\x00\x8c\x80\xd2") >= 0;
+      die "sd.bin still has a 1120 mV w1 immediate\n" if index($b, "\x01\x8c\x80\x52") >= 0;
+    '
     mkdir kernel
     cp ${kernelDtb} kernel/${image.dtbName}
     ( cd kernel && ${bootScript} )

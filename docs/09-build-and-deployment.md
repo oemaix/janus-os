@@ -87,8 +87,9 @@ host's directory, or under `common/` when every host imports them.
 The player is `janus.setTop` on `lib.mkRouter` (D-0082). It is not a
 second constructor. The options are in the tree (*08* §1i). The player
 is embedded and stays off unless `player.enable` is true. `bestv-r3300-l`
-and `jiesai-s65` are board ids. They share one image: the p212 FIP at
-sector 1, `meson-gxl-s905x-p212.dtb`, and the D-0055 disk layout
+and `jiesai-s65` are board ids. They share one image: U-Boot
+`p212_defconfig` with the p212 BL2 at an ACS DDR clock of 792 MHz (T-0137, T-0138) at sector 1,
+`meson-gxl-s905x-p212.dtb`, and the D-0055 disk layout
 (*10* §3.9, D-0088). U-Boot waits 2 seconds for any key and then runs
 `distro_bootcmd` (T-0135). The profile does not choose a RAM size or a CMA
 size. The image rules are the same: the workstation builds it, the

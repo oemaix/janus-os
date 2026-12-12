@@ -1,6 +1,21 @@
+--- a/arch/arm/cpu/armv8/start.S
++++ b/arch/arm/cpu/armv8/start.S
+@@ -136,7 +136,11 @@
+ 	mov	x0, #3 << 20
+ 	msr	cpacr_el1, x0			/* Enable FP/SIMD */
+ 0:
+-	msr	daifclr, #0x4			/* Unmask SError interrupts */
++	/*
++	 * T-0152. Unmasking SError here takes the handler before the
++	 * console exists. Leave SError, IRQ, and FIQ masked.
++	 */
++	msr	daifset, #0xf
+ 
+ #if CONFIG_COUNTER_FREQUENCY
+ 	branch_if_not_highest_el x0, 4f
 --- a/arch/arm/mach-meson/board-common.c
 +++ b/arch/arm/mach-meson/board-common.c
-@@ -33,21 +33,16 @@
+@@ -33,20 +33,16 @@
  #ifndef CONFIG_SPL_BUILD
  int dram_init(void)
  {
@@ -24,27 +39,10 @@
 -
 -	/* Use unaligned access since cache is still disabled */
 -	gd->ram_size = get_unaligned_be64(&val[1]);
--
 +	gd->ram_size = size;
- 	return 0;
- }
- #endif
---- a/board/amlogic/p212/p212.c
-+++ b/board/amlogic/p212/p212.c
-@@ -45,3 +45,13 @@
  
  	return 0;
  }
-+
-+int meson_board_late_init(void)
-+{
-+	/*
-+	 * sd_emmc_a is mmc 0, sd_emmc_b is mmc 1, sd_emmc_c is mmc 2.
-+	 * The Janus FAT is on the eMMC. Scan that disk before the SD slot.
-+	 */
-+	env_set("boot_targets", "mmc2 mmc1");
-+	return 0;
-+}
 --- a/arch/arm/dts/meson-gxl-s905x-p212-u-boot.dtsi
 +++ b/arch/arm/dts/meson-gxl-s905x-p212-u-boot.dtsi
 @@ -5,3 +5,15 @@
@@ -63,15 +61,387 @@
 +		/delete-node/ linux,cma;
 +	};
 +};
+--- a/board/amlogic/p212/p212.c
++++ b/board/amlogic/p212/p212.c
+@@ -45,3 +45,13 @@
+ 
+ 	return 0;
+ }
++
++int meson_board_late_init(void)
++{
++	/*
++	 * sd_emmc_a is mmc 0, sd_emmc_b is mmc 1, sd_emmc_c is mmc 2.
++	 * The Janus FAT is on the eMMC. Scan that disk before the SD slot.
++	 */
++	env_set("boot_targets", "mmc2 mmc1");
++	return 0;
++}
 --- a/configs/p212_defconfig
 +++ b/configs/p212_defconfig
-@@ -53,3 +53,9 @@
+@@ -3,7 +3,8 @@
+ CONFIG_TEXT_BASE=0x01000000
+ CONFIG_NR_DRAM_BANKS=1
+ CONFIG_HAS_CUSTOM_SYS_INIT_SP_ADDR=y
+-CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0x20000000
++# T-0153. 0x20000000 is the middle of this board's DRAM.
++CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0x04000000
+ CONFIG_ENV_SIZE=0x2000
+ CONFIG_DM_GPIO=y
+ CONFIG_DEFAULT_DEVICE_TREE="amlogic/meson-gxl-s905x-p212"
+@@ -53,3 +54,11 @@
  CONFIG_USB_XHCI_DWC3=y
  CONFIG_USB_DWC3=y
  CONFIG_USB_DWC3_MESON_GXL=y
++CONFIG_DEBUG_UART_MESON=y
++CONFIG_SYS_MALLOC_F_LEN=0x8000
 +CONFIG_DISTRO_DEFAULTS=y
 +CONFIG_AUTOBOOT=y
 +CONFIG_BOOTDELAY=2
 +# CONFIG_AUTOBOOT_KEYED is not set
 +CONFIG_USE_BOOTCOMMAND=y
 +CONFIG_BOOTCOMMAND="run distro_bootcmd"
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -23,6 +23,7 @@
+ #include <env_internal.h>
+ #include <event.h>
+ #include <fdtdec.h>
++#include <debug_uart.h>
+ #include <fs.h>
+ #include <hang.h>
+ #include <i2c.h>
+@@ -914,86 +915,136 @@
+ 	return 0;
+ }
+ 
++/* T-0166. The clean card stopped after N with no later print. */
++static void init_mark(unsigned int n)
++{
++	static const char hex[] = "0123456789abcdef";
++
++	printch(' ');
++	printch(hex[(n >> 4) & 0xf]);
++	printch(hex[n & 0xf]);
++}
++
+ static void initcall_run_f(void)
+ {
++	unsigned int mark = 0;
++
+ 	/*
+ 	 * Please do not add logic to this function (variables, if (), etc.).
+ 	 * For simplicity it should remain an ordered list of function calls.
+ 	 */
++	printascii("R");
+ 	INITCALL(setup_mon_len);
++	init_mark(++mark);
+ 	INITCALL(initf_malloc);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(OF_CONTROL)
+ 	INITCALL(fdtdec_setup);
++	init_mark(++mark);
+ #endif
+ #if CONFIG_IS_ENABLED(TRACE_EARLY)
+ 	INITCALL(trace_early_init);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(initf_upl);
++	init_mark(++mark);
+ 	INITCALL(log_init);
++	init_mark(++mark);
+ 	INITCALL(initf_bootstage); /* uses its own timer, so does not need DM */
++	init_mark(++mark);
+ 	INITCALL(event_init);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(BLOBLIST)
+ 	INITCALL(bloblist_init);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(setup_spl_handoff);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(CONSOLE_RECORD_INIT_F)
+ 	INITCALL(console_record_init);
++	init_mark(++mark);
+ #endif
+ 	INITCALL_EVT(EVT_FSP_INIT_F);
++	init_mark(++mark);
+ 	INITCALL(arch_cpu_init);	/* basic arch cpu dependent setup */
++	init_mark(++mark);
+ 	INITCALL(mach_cpu_init);	/* SoC/machine dependent CPU setup */
++	init_mark(++mark);
+ 	INITCALL(initf_dm);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(BOARD_EARLY_INIT_F)
+ 	INITCALL(board_early_init_f);
++	init_mark(++mark);
+ #endif
+ #if defined(CONFIG_PPC) || defined(CONFIG_SYS_FSL_CLK) || defined(CONFIG_M68K)
+ 	/* get CPU and bus clocks according to the environment variable */
+ 	INITCALL(get_clocks);		/* get CPU and bus clocks (etc.) */
++	init_mark(++mark);
+ #endif
+ #if !defined(CONFIG_M68K) || (defined(CONFIG_M68K) && !defined(CONFIG_MCFTMR))
+ 	INITCALL(timer_init);		/* initialize timer */
++	init_mark(++mark);
+ #endif
+ #if CONFIG_IS_ENABLED(BOARD_POSTCLK_INIT)
+ 	INITCALL(board_postclk_init);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(env_init);		/* initialize environment */
++	init_mark(++mark);
+ 	INITCALL(init_baud_rate);	/* initialze baudrate settings */
++	init_mark(++mark);
+ 	INITCALL(serial_init);		/* serial communications setup */
++	init_mark(++mark);
+ 	INITCALL(console_init_f);	/* stage 1 init of console */
++	init_mark(++mark);
+ 	INITCALL(display_options);	/* say that we are here */
++	init_mark(++mark);
+ 	INITCALL(display_text_info);	/* show debugging info if required */
++	init_mark(++mark);
+ 	INITCALL(checkcpu);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(SYSRESET)
+ 	INITCALL(print_resetinfo);
++	init_mark(++mark);
+ #endif
+ 	/* display cpu info (and speed) */
+ #if CONFIG_IS_ENABLED(DISPLAY_CPUINFO)
+ 	INITCALL(print_cpuinfo);
++	init_mark(++mark);
+ #endif
+ #if CONFIG_IS_ENABLED(DTB_RESELECT)
+ 	INITCALL(embedded_dtb_select);
++	init_mark(++mark);
+ #endif
+ #if CONFIG_IS_ENABLED(DISPLAY_BOARDINFO)
+ 	INITCALL(show_board_info);
++	init_mark(++mark);
+ #endif
+ 	WATCHDOG_INIT();
+ 	INITCALL_EVT(EVT_MISC_INIT_F);
++	init_mark(++mark);
+ 	WATCHDOG_RESET();
+ #if CONFIG_IS_ENABLED(SYS_I2C_LEGACY)
+ 	INITCALL(init_func_i2c);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(announce_dram_init);
++	init_mark(++mark);
+ 	INITCALL(dram_init);		/* configure available RAM banks */
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(POST)
+ 	INITCALL(post_init_f);
++	init_mark(++mark);
+ #endif
+ 	WATCHDOG_RESET();
+ #if defined(CFG_SYS_DRAM_TEST)
+ 	INITCALL(testdram);
++	init_mark(++mark);
+ #endif /* CFG_SYS_DRAM_TEST */
+ 	WATCHDOG_RESET();
+ #if CONFIG_IS_ENABLED(POST)
+ 	INITCALL(init_post);
++	init_mark(++mark);
+ #endif
+ 	WATCHDOG_RESET();
+ 	/*
+@@ -1009,52 +1060,84 @@
+ 	 *  - board info struct
+ 	 */
+ 	INITCALL(setup_ram_base);
++	init_mark(++mark);
+ 	INITCALL(dram_init_banksize);
++	init_mark(++mark);
+ 	INITCALL(setup_ram_config);
++	init_mark(++mark);
+ 	INITCALL(setup_dest_addr);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(OF_BOARD_FIXUP) && \
+     !CONFIG_IS_ENABLED(OF_INITIAL_DTB_READONLY)
+ 	INITCALL(fix_fdt);
++	init_mark(++mark);
+ #endif
+ #ifdef CFG_PRAM
+ 	INITCALL(reserve_pram);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(reserve_round_4k);
++	init_mark(++mark);
+ 	INITCALL(setup_relocaddr_from_bloblist);
++	init_mark(++mark);
+ 	INITCALL(arch_reserve_mmu);
++	init_mark(++mark);
+ 	INITCALL(reserve_video);
++	init_mark(++mark);
+ 	INITCALL(reserve_trace);
++	init_mark(++mark);
+ 	INITCALL(reserve_uboot);
++	init_mark(++mark);
+ 	INITCALL(reserve_malloc);
++	init_mark(++mark);
+ 	INITCALL(reserve_board);
++	init_mark(++mark);
+ 	INITCALL(reserve_global_data);
++	init_mark(++mark);
+ 	INITCALL(reserve_fdt);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(OF_BOARD_FIXUP) && \
+     CONFIG_IS_ENABLED(OF_INITIAL_DTB_READONLY)
+ 	INITCALL(reloc_fdt);
++	init_mark(++mark);
+ 	INITCALL(fix_fdt);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(reserve_bootstage);
++	init_mark(++mark);
+ 	INITCALL(reserve_bloblist);
++	init_mark(++mark);
+ 	INITCALL(reserve_arch);
++	init_mark(++mark);
+ 	INITCALL(reserve_stacks);
++	init_mark(++mark);
+ 	INITCALL(show_dram_config);
++	init_mark(++mark);
+ 	WATCHDOG_RESET();
+ 	INITCALL(setup_bdinfo);
++	init_mark(++mark);
+ 	INITCALL(display_new_sp);
++	init_mark(++mark);
+ 	WATCHDOG_RESET();
+ #if !CONFIG_IS_ENABLED(OF_BOARD_FIXUP) || \
+     !CONFIG_IS_ENABLED(INITIAL_DTB_READONLY)
+ 	INITCALL(reloc_fdt);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(reloc_bootstage);
++	init_mark(++mark);
+ 	INITCALL(reloc_bloblist);
++	init_mark(++mark);
+ 	INITCALL(setup_reloc);
++	init_mark(++mark);
+ #if CONFIG_IS_ENABLED(X86) || CONFIG_IS_ENABLED(ARC)
+ 	INITCALL(copy_uboot_to_ram);
++	init_mark(++mark);
+ 	INITCALL(do_elf_reloc_fixups);
++	init_mark(++mark);
+ #endif
+ 	INITCALL(clear_bss);
++	init_mark(++mark);
+ 	/*
+ 	 * Deregister all cyclic functions before relocation, so that
+ 	 * gd->cyclic_list does not contain any references to pre-relocation
+@@ -1065,6 +1148,7 @@
+ 	 * watchdog device is not serviced is as small as possible.
+ 	 */
+ 	INITCALL(cyclic_unregister_all);
++	init_mark(++mark);
+ #if !CONFIG_IS_ENABLED(ARM) && !CONFIG_IS_ENABLED(SANDBOX)
+ 	INITCALL(jump_to_copy);
+ #endif
+@@ -1074,6 +1158,17 @@
+ {
+ 	struct board_f boardf;
+ 
++	/* T-0165. A read-modify-write left bit 18 set. Write 0 and continue. */
++	{
++		volatile unsigned int *ctrl = (volatile unsigned int *)0xc11098d0;
++		volatile unsigned int *pet = (volatile unsigned int *)0xc11098dc;
++
++		*ctrl = 0;
++		*pet = 0;
++		printascii("N ");
++		printhex8(*ctrl);
++		printascii("\n");
++	}
+ 	gd->flags = boot_flags;
+ 	gd->flags &= ~GD_FLG_HAVE_CONSOLE;
+ 	gd->boardf = &boardf;
+--- a/drivers/serial/serial_meson.c
++++ b/drivers/serial/serial_meson.c
+@@ -63,7 +63,7 @@
+ #define AML_UART_REG5_BAUD_MASK		0x7fffff
+ 
+ #if CONFIG_IS_ENABLED(DM_SERIAL)
+-static u32 meson_calc_baud_divisor(ulong src_rate, u32 baud)
++static __maybe_unused u32 meson_calc_baud_divisor(ulong src_rate, u32 baud)
+ {
+ 	/*
+ 	 * Usually src_rate is 24 MHz (from crystal) as clock source for serial
+@@ -73,7 +73,7 @@
+ 	return DIV_ROUND_CLOSEST(src_rate / 3, baud) - 1;
+ }
+ 
+-static void meson_serial_set_baud(struct meson_uart *uart, ulong src_rate, u32 baud)
++static __maybe_unused void meson_serial_set_baud(struct meson_uart *uart, ulong src_rate, u32 baud)
+ {
+ 	/*
+ 	 * Set crystal divided by 3 (regardless of device tree clock property)
+@@ -85,7 +85,7 @@
+ 	writel(val, &uart->reg5);
+ }
+ 
+-static void meson_serial_init(struct meson_uart *uart)
++static __maybe_unused void meson_serial_init(struct meson_uart *uart)
+ {
+ 	u32 val;
+ 
+@@ -100,18 +100,11 @@
+ 
+ static int meson_serial_probe(struct udevice *dev)
+ {
+-	struct meson_serial_plat *plat = dev_get_plat(dev);
+-	struct meson_uart *const uart = plat->reg;
+-	struct clk per_clk;
+-	int ret = clk_get_by_name(dev, "baud", &per_clk);
+-
+-	if (ret)
+-		return ret;
+-	ulong rate = clk_get_rate(&per_clk);
+-
+-	meson_serial_set_baud(uart, rate, CONFIG_BAUDRATE);
+-	meson_serial_init(uart);
+-
++	/*
++	 * BL2 already programmed this UART. set_baud switches it to the
++	 * crystal divisor and meson_serial_init resets TX. On the Bestv
++	 * S905L the banner then never follows <debug_uart> (T-0139).
++	 */
+ 	return 0;
+ }
+ 
+@@ -163,31 +156,7 @@
+ 
+ static int meson_serial_setbrg(struct udevice *dev, const int baud)
+ {
+-	/*
+-	 * Change device baud rate if baud is reasonable (considering a 23 bit
+-	 * counter with an 8 MHz clock input) and the actual baud
+-	 * rate is within 2% of the requested value (2% is arbitrary).
+-	 */
+-	if (baud < 1 || baud > 8000000)
+-		return -EINVAL;
+-
+-	struct meson_serial_plat *const plat = dev_get_plat(dev);
+-	struct meson_uart *const uart = plat->reg;
+-	struct clk per_clk;
+-	int ret = clk_get_by_name(dev, "baud", &per_clk);
+-
+-	if (ret)
+-		return ret;
+-	ulong rate = clk_get_rate(&per_clk);
+-	u32 divisor = meson_calc_baud_divisor(rate, baud);
+-	u32 calc_baud = (rate / 3) / (divisor + 1);
+-	u32 calc_err = baud > calc_baud ? baud - calc_baud : calc_baud - baud;
+-
+-	if (((calc_err * 100) / baud) > 2)
+-		return -EINVAL;
+-
+-	meson_serial_set_baud(uart, rate, baud);
+-
++	/* Keep the BL2 divisor. T-0139. */
+ 	return 0;
+ }
+ 

@@ -11247,6 +11247,21 @@ EOF
       test "$(slot_layout_mib 3 256 64 2560 512)" = 6021
       over=$(slot_layout_mib 3 256 64 4096 512)
       test "$over" -gt 7456
+      grep -F -q -- 'T-0139' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'T-0152' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'T-0153' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'T-0165' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'T-0166' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'init_mark' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- '0xc11098d0' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- '0xc11098dc' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'daifset, #0xf' ${../pkgs/janus-gxl-tv-uboot.patch}
+      grep -F -q -- 'CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0x04000000' ${../pkgs/janus-gxl-tv-uboot.patch}
+      if grep -F -q -- 'dm_gd_keep' ${../pkgs/janus-gxl-tv-uboot.patch}; then
+        echo "gxl tv U-Boot still compiles the scan marks" >&2
+        exit 1
+      fi
+      grep -F -q -- 'CONFIG_SYS_MALLOC_F_LEN=0x8000' ${../pkgs/janus-gxl-tv-uboot.patch}
       grep -F -q -- 'get_effective_memsize' ${../pkgs/janus-gxl-tv-uboot.patch}
       grep -F -q -- 'boot_targets' ${../pkgs/janus-gxl-tv-uboot.patch}
       grep -F -q -- 'mmc2 mmc1' ${../pkgs/janus-gxl-tv-uboot.patch}
@@ -11277,6 +11292,14 @@ EOF
       fi
       if grep -F -q -- 'lepotato' ${../pkgs/uboot-gxl-tv.nix}; then
         echo "gxl tv U-Boot copies the lepotato FIP" >&2
+        exit 1
+      fi
+      grep -F -q -- 'acs_tool.py' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- '--bl2sig' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- '792' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- 'c02a02d0' ${../pkgs/uboot-gxl-tv.nix}
+      if grep -F -q -- 'gxl-tv-bl2-bestv.bin' ${../pkgs/uboot-gxl-tv.nix}; then
+        echo "gxl tv U-Boot packs the Bestv stock BL2" >&2
         exit 1
       fi
       grep -F -q -- 'p212/' ${../pkgs/uboot-gxl-tv.nix}

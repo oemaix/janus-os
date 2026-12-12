@@ -285,7 +285,7 @@ do not read `janus.video`.
 that switch is on and `output` is set. With video off, `matched` keeps
 the current `DRM` cut unless playback is `hdmi` (Q-0084, D-0052). `bestv-r3300-l` and
 `jiesai-s65` are board ids. The profile names `eth0` and installs the
-p212 FIP and `meson-gxl-s905x-p212.dtb` (*10* §3.9, D-0088, T-0134).
+p212 U-Boot, the p212 BL2 at an ACS DDR clock of 792 MHz (T-0137, T-0138), and `meson-gxl-s905x-p212.dtb` (*10* §3.9, D-0088, T-0134, T-0139).
 U-Boot waits 2 seconds for any key (T-0135). Both lab
 units are 1 GiB RAM and a 7456 MiB eMMC user area (*24*). Other RAM
 sizes exist, so the profile does not choose a RAM size. The image has

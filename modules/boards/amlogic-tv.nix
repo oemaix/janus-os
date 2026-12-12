@@ -107,8 +107,11 @@ in {
           exit 1
         fi
       '';
-      # Same two writes as Le Potato. The file is the p212 FIP, not
-      # ubootLibreTechCC. count=444 leaves the MBR slots and 55 AA.
+      # Same two writes as Le Potato. The signed BL2 is the p212 BL2
+      # at an ACS DDR clock of 792 MHz (T-0137, T-0138), not
+      # ubootLibreTechCC. The serial probe leaves the BL2 UART
+      # programming (T-0139). count=444 leaves the MBR slots
+      # and 55 AA.
       firmwareInstall = ''
         fw=${uboot}/u-boot.gxl.sd.bin
         size=$(stat -c %s "$fw")
