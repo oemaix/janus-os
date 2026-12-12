@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Plan. The prompt is stopped in `load mmc 2:1 08200000 /vmlinuz` |
+| Status | Plan. The hung load was power-cycled. A later SD boot reached `=>` after one `sha fail.` boot |
 | Date | 2026-12-13 |
 | Board | `bestv-r3300-l` |
 | Card | `tmp/p212-792-v1070.sd.bin` |
@@ -42,9 +42,11 @@ destination `0x08200000` and a file of this size. That is unmeasured.
 Do not type into the hung `load` line. Power-cycle with pin 9 held to
 ground, wait for `=>`, and start at step 1.
 
-Do not write the eMMC. Do not run `mmc dev 1`. Do not run `booti`,
-`sysboot`, `update`, `usb_burn`, or `usb_update`. Do not copy the stock
-`ddr_set` body into this BL2 (T-0170).
+This RAM check does not write the eMMC. The SD and eMMC compare is a
+separate step in `misc/tv-boxes/gxl-tv-flash.md` (T-0174). Do not run
+`mmc dev 1` on an empty slot. Do not run `booti`, `sysboot`, `update`,
+`usb_burn`, or `usb_update`. Do not copy the stock `ddr_set` body into
+this BL2 (T-0170).
 
 Run one batch at a time. If a command prints no result line and no
 `=>`, stop. Record the last command. Power-cycle with pin 9 held before

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Bestv unit written. 792 MHz passed AddrBus, then BL30 reset. Recovery is §9 |
+| Status | Bestv eMMC now holds the v1070 FIP. The eMMC boot of that write is not logged. Recovery is §9 |
 | Date | 2026-12-13 |
 | Boards | `bestv-r3300-l`, `jiesai-s65` |
 | Measured hardware | `misc/tv-boxes/gxl-tv-board-spec.md` |
@@ -1365,14 +1365,172 @@ until that write.
    `0ab030f0` each printed the same eight words.    See T-0172.
    Do not `booti` or `sysboot` that buffer. The next command,
    `load mmc 2:1 08200000 /vmlinuz`, printed no byte count. The
-   log ends on that line. See T-0173 and
-   `misc/tv-boxes/gxl-tv-ram-check.md`. Do not type into that
-   line.
+   operator power-cycled that hang. See T-0173 and
+   `misc/tv-boxes/gxl-tv-ram-check.md`.
 
-   Paste from the first new line. Do not write the eMMC from
-   this prompt. The board id on this unit has printed 6, 7, and 8.
+   The next SD boot printed `EMMC:800`, `CHK:0`, `1070` mV,
+   board id 8, `AddrBus test pass!`, and loaded the FIP from SD.
+   After `[BL31]: GXL CPU setup!` it printed `sha fail.` twice.
+   `mpu_config_enable` was absent. The next line is a new ROM
+   banner. The following SD boot printed `mpu_config_enable:ok`
+   and reached `=>`. See T-0174. That SHA failure happened on
+   the SD boot. It is not a measured eMMC mismatch.
+
+   The host files `tmp/p212-792-mk.sd.bin` and
+   `tmp/p212-792-v1070.sd.bin` differ in 565 bytes. The suffix
+   from `0xc200` is the same. Sector 1 differs in 48 bytes.
+   Sector `0x5c` differs in the four 1070 mV immediates. Sector 0
+   differs across the signed header. The live eMMC is not that
+   host file until a compare says so. Compare first. Do not write
+   from this prompt until that compare returns.
+
+   Release pin 9 at `=>` so the eMMC can answer. The card stays
+   in the slot. Numbers are hex. If a command prints no result
+   line and no `=>`, stop.
+
+```text
+mmc dev 1
+mmc read 02000000 0 1
+mmc dev 2
+mmc read 03000000 0 1
+cmp.b 02000000 03000000 1bc
+mmc dev 1
+mmc read 02000000 1 7a0
+mmc dev 2
+mmc read 03000000 1 7a0
+cmp.b 02000000 03000000 f4000
+```
+
+   `cmp.b` stops at the first difference. Paste that log before
+   any write. Do not write sector 0 past byte `0x1BB`. Do not
+   write a count above `0x10`.
+
+   That compare has returned. Sector 0 stopped at byte 0: SD
+   `0x14`, eMMC `0x54`. Sectors `1` through `0x7A0` stopped at
+   byte 0: SD `0xd3`, eMMC `0x78`. The SD bytes match
+   `tmp/p212-792-v1070.sd.bin`. The eMMC bytes match
+   `tmp/p212-792-mk.sd.bin`. The later bytes are still
+   unmeasured. The body buffers at `0x02000000` and `0x03000000`
+   still hold that read if the prompt has run nothing since.
+   Continue from sector 2. If that compare stops, paste the
+   address before the next write.
+
+   That continuation has returned. The 16-byte dumps match the
+   two host files. The compare from sector `2` matched 46096
+   bytes and stopped at `0x0200b610`: SD `0xc0`, eMMC `0x00`.
+   That is sector `0x5c`, byte `0x10`. The sector 0 dumps match
+   the same two files. eMMC sector 0 ends `55 aa`. SD sector 0
+   ends `ff b2`. The sector 0 re-read overwrote the body
+   buffers. The tail compare then re-read the body.
+
+   That tail compare has returned. Sector 0 CRCs of the first
+   `0x1BC` bytes were SD `1a41c466` and eMMC `7090978f`. Sector 1
+   CRCs were SD `5144f574` and eMMC `3632eb49`. Sector `0x5c`
+   CRCs were SD `d11e21ba` and eMMC `c05e6373`. The sector `0x5c`
+   dumps show `c08580d2`, `c1858052`, `c08580d2`, and
+   `c1858052` on SD, and `008c80d2`, `018c8052`, `007d80d2`, and
+   `017d8052` on eMMC. The compare of sectors `0x5D` through
+   `0x7A0` printed `Total of 952320 byte(s) were the same`.
+   Those CRCs match the two host files. The live FIP body
+   differs in sector 1 and sector `0x5c`. Sector 0 differs in
+   the signed header. The DOS table is still on the eMMC.
+
+   Release pin 9 at `=>` so the eMMC can answer. The card stays
+   in the slot. Write one block at a time. `cp.b` returns to
+   `=>` with no other line. The following `crc32` is the check
+   that the copy happened. If a write prints no
+   `blocks written: OK`, stop. If a compare is short of the
+   full equal count, stop and do not run the rest of the paste.
+   Do not write sector 0 past byte `0x1BB`. Do not reboot in
+   this batch.
+
+```text
+mmc dev 1
+mmc read 02000000 1 1
+mmc dev 2
+mmc write 02000000 1 1
+mmc read 03000000 1 1
+mmc dev 1
+mmc read 01080000 1 1
+cmp.b 03000000 01080000 200
+crc32 03000000 200
+mmc dev 1
+mmc read 02000000 5c 1
+mmc dev 2
+mmc write 02000000 5c 1
+mmc read 03000000 5c 1
+mmc dev 1
+mmc read 01080000 5c 1
+cmp.b 03000000 01080000 200
+crc32 03000000 200
+mmc dev 1
+mmc read 02000000 1 7a0
+mmc dev 2
+mmc read 03000000 1 7a0
+cmp.b 02000000 03000000 f4000
+mmc dev 2
+mmc read 03000000 0 1
+md.b 030001bc 44
+crc32 030001bc 44
+mmc dev 1
+mmc read 02000000 0 1
+crc32 02000000 1bc
+cp.b 02000000 03000000 1bc
+crc32 03000000 1bc
+crc32 030001bc 44
+md.b 030001f0 10
+mmc dev 2
+mmc write 03000000 0 1
+mmc read 01080000 0 1
+cmp.b 03000000 01080000 200
+crc32 01080000 1bc
+crc32 010801bc 44
+md.b 010801f0 10
+mmc dev 1
+mmc read 02000000 0 1
+cmp.b 02000000 01080000 1bc
+```
+
+   Each one-block write should print `1 blocks written: OK`.
+   Sector 1 read-back CRC should be `5144f574`. Sector `0x5c`
+   read-back CRC should be `d11e21ba`. The body compare should
+   print `Total of 999424 byte(s) were the same`. The SD sector 0
+   CRC of `0x1BC` bytes should be `1a41c466`. After `cp.b`, that
+   same CRC should be on the splice buffer, and the tail CRC
+   should match the pre-copy tail CRC. The mark-file tail CRC is
+   `b02fa4cd`. Keep the live tail if that CRC differs and the
+   tail still ends `55 aa`. If the tail does not end `55 aa`,
+   stop before the sector 0 write. After the sector 0 write, the
+   read-back should match all 512 splice-buffer bytes, the first
+   444 bytes should match the card, and the tail should still
+   end `55 aa`. Paste that log. The board id on this unit has
+   printed 6, 7, and 8.
    `Wrong chip c0` means step 3 wrote the older card.
    `AddrBus test failed!!!` means step 3 did not replace the BL2.
+
+   That write log has returned. Sector 1 and sector `0x5c` each
+   printed `1 blocks written: OK`. Both read-backs matched 512
+   bytes. The CRCs were `5144f574` and `d11e21ba`. Sectors `1`
+   through `0x7A0` then matched all 999424 bytes. The live tail
+   dump is the DOS table: partition 1 type `0c` at sector `8192`,
+   size `524288`, and partition 2 type `0f` at sector `532480`.
+   The tail CRC was `d68c688b`, and the tail ended `55 aa`.
+   `cp.b` returned to `=>`. The splice-buffer CRC became
+   `1a41c466`, and the tail CRC stayed `d68c688b`. The sector 0
+   write printed `1 blocks written: OK`. One pasted line was cut
+   to `cmp.b 03000000 0108`. U-Boot printed the `cmp` usage and
+   returned to `=>`. The next compare matched 512 bytes. The
+   read-back CRC of the first 444 bytes was `1a41c466`. Those
+   444 bytes matched the card. The tail CRC stayed `d68c688b`,
+   and the tail still ended `55 aa`.
+
+   The next boot is from the eMMC. Power off. Leave pin 9 off
+   the pad. The card may stay in the slot. Power on and press a
+   key before autoboot. Paste the log from the ROM banner
+   through `=>`, or through the last line if the prompt is
+   absent. Do not run `sysboot`, `booti`, or
+   `load mmc 2:1 08200000 /vmlinuz`. If the boot loops, power
+   off, hold pin 9 to ground, and boot the SD card.
 
 `stock-user.img` is the way back to the vendor disk. Restoring it is
 a different write from the four commands above, and this section has
