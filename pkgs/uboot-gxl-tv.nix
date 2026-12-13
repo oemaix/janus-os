@@ -45,8 +45,10 @@ in
 
       # T-0137. acs.bin ddr_clk is 912, the 1 us count is 456, the 100 ns
       # count is 45. This board passes AddrBus at 792, 396, and 39.
-      # T-0170. Keep the p212 ddr_set. The stock body resets this BL2
-      # after DataBus. The acs_tool pointer sits at 0x64. Leave it.
+      # T-0170, T-0175. Keep the p212 v2 ddr_set control fields (0f0f auto
+      # header, acbdlr0/aclcdlr 0, ddr_func 0x80000000, zeroed rank-1 tail).
+      # Set t_pub_zq0pr..2pr and rd_adj_per to the 2-layer DDR3 values.
+      # The acs_tool pointer sits at 0x64. Leave it.
       # T-0169. The four bl21 rail moves are 1070 mV.
       # The pll_set voltage words are not the rails board id 6 prints.
       python3 - << 'PY'
@@ -59,15 +61,23 @@ in
           raise SystemExit("acs 1us count is not 456")
       if struct.unpack_from("<H", b, 0x176) != (45,):
           raise SystemExit("acs 100ns count is not 45")
+      if b[0x160:0x16c] != bytes.fromhex("5dd905005dd905005dd90500"):
+          raise SystemExit("acs zq0pr..zq2pr are not the p212 4-layer words")
+      if b[0x1ca:0x1d0] != bytes.fromhex("6464585f5f64"):
+          raise SystemExit("acs rd_adj_per is not the p212 4-layer table")
       struct.pack_into("<H", b, 0x72, 792)
       struct.pack_into("<H", b, 0x174, 396)
       struct.pack_into("<H", b, 0x176, 39)
+      struct.pack_into("<III", b, 0x160, 0x00007717, 0x0006fc3d, 0x0006fc3d)
+      b[0x1ca:0x1d0] = bytes.fromhex("64645f5f5f5f")
       if b[0x64] != 0x72:
           raise SystemExit("acs ddr set pointer moved")
       if b[0x68:0x6a] != bytes.fromhex("0f0f"):
           raise SystemExit("acs ddr set header is not 0f0f")
-      if b[0x160:0x16c] != bytes.fromhex("5dd905005dd905005dd90500"):
-          raise SystemExit("acs ddr timing words are not the 912-set residue")
+      if struct.unpack_from("<III", b, 0x1b8) != (0, 0, 0x80000000):
+          raise SystemExit("acs acbdlr0, aclcdlr, or ddr_func changed")
+      if b[0x1dc:0x1e8] != bytes(12):
+          raise SystemExit("acs rank-1 dqs tail is not zero")
       if b[0x1e8:0x1f0] != bytes.fromhex("070607070714061b"):
           raise SystemExit("acs ddrt head moved")
       acs.write_bytes(b)
@@ -98,8 +108,14 @@ in
           raise SystemExit("bl2_acs 100ns count is not 39")
       if b[0x9000:0x9002] != bytes.fromhex("0f0f"):
           raise SystemExit("bl2_acs ddr set header is not 0f0f")
-      if b[0x90f8:0x9104] != bytes.fromhex("5dd905005dd905005dd90500"):
-          raise SystemExit("bl2_acs ddr timing words are not the p212 set")
+      if b[0x90f8:0x9104] != bytes.fromhex("177700003dfc06003dfc0600"):
+          raise SystemExit("bl2_acs zq0pr..zq2pr are not the 2-layer words")
+      if struct.unpack_from("<III", b, 0x9150) != (0, 0, 0x80000000):
+          raise SystemExit("bl2_acs acbdlr0, aclcdlr, or ddr_func changed")
+      if b[0x915c:0x9168] != bytes.fromhex("64645f5f5f5f64645f5f5f5f"):
+          raise SystemExit("bl2_acs wr_adj_per or rd_adj_per is not the 2-layer table")
+      if b[0x9174:0x9180] != bytes(12):
+          raise SystemExit("bl2_acs rank-1 dqs tail is not zero")
       if b[0x9180:0x9188] != bytes.fromhex("070607070714061b"):
           raise SystemExit("bl2_acs ddrt head overwritten")
       PY
@@ -158,6 +174,16 @@ in
       python3 - "$out/u-boot.gxl.sd.bin" << 'PY'
       import pathlib, sys
       b = pathlib.Path(sys.argv[1]).read_bytes()
+      if b[0xa200:0xa202] != bytes.fromhex("0f0f"):
+          raise SystemExit("sd.bin ddr set header is not 0f0f")
+      if b[0xa2f8:0xa304] != bytes.fromhex("177700003dfc06003dfc0600"):
+          raise SystemExit("sd.bin zq0pr..zq2pr are not the 2-layer words")
+      if b[0xa35c:0xa368] != bytes.fromhex("64645f5f5f5f64645f5f5f5f"):
+          raise SystemExit("sd.bin wr_adj_per or rd_adj_per is not the 2-layer table")
+      if b[0xa374:0xa380] != bytes(12):
+          raise SystemExit("sd.bin rank-1 dqs tail is not zero")
+      if b.find(bytes.fromhex("5dd905005dd905005dd90500")) >= 0:
+          raise SystemExit("sd.bin still has the p212 4-layer ZQ words")
       if b[0xb810:0xb814] != bytes.fromhex("c08580d2"):
           raise SystemExit("sd.bin vcck x0 immediate is not 1070")
       if b[0xb828:0xb82c] != bytes.fromhex("c1858052"):

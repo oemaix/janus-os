@@ -11297,6 +11297,10 @@ EOF
       grep -F -q -- 'acs_tool.py' ${../pkgs/uboot-gxl-tv.nix}
       grep -F -q -- '--bl2sig' ${../pkgs/uboot-gxl-tv.nix}
       grep -F -q -- '792' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- '0x00007717' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- '0x0006fc3d' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- '64645f5f5f5f' ${../pkgs/uboot-gxl-tv.nix}
+      grep -F -q -- 'T-0175' ${../pkgs/uboot-gxl-tv.nix}
       grep -F -q -- 'c02a02d0' ${../pkgs/uboot-gxl-tv.nix}
       if grep -F -q -- 'gxl-tv-bl2-bestv.bin' ${../pkgs/uboot-gxl-tv.nix}; then
         echo "gxl tv U-Boot packs the Bestv stock BL2" >&2
