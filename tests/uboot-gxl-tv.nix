@@ -100,6 +100,10 @@ in
       die "sd.bin missing the 1070 mV rail immediate\n" if index($b, "\xc0\x85\x80\xd2") < 0;
       die "sd.bin still has a 1120 mV x0 immediate\n" if index($b, "\x00\x8c\x80\xd2") >= 0;
       die "sd.bin still has a 1120 mV w1 immediate\n" if index($b, "\x01\x8c\x80\x52") >= 0;
+      die "sd.bin missing the 2-layer ZQ words\n" if index($b, "\x17\x77\x00\x00\x3d\xfc\x06\x00\x3d\xfc\x06\x00") < 0;
+      die "sd.bin still has the p212 4-layer ZQ words\n" if index($b, "\x5d\xd9\x05\x00\x5d\xd9\x05\x00\x5d\xd9\x05\x00") >= 0;
+      die "sd.bin missing the 2-layer DQS scaling bytes\n" if index($b, "\x64\x64\x5f\x5f\x5f\x5f\x64\x64\x5f\x5f\x5f\x5f") < 0;
+      die "sd.bin still has the p212 read DQS scaling bytes\n" if index($b, "\x64\x64\x58\x5f\x5f\x64") >= 0;
     '
     mkdir kernel
     cp ${kernelDtb} kernel/${image.dtbName}
