@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-11 |
+| Last updated | 2026-12-14 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -289,7 +289,8 @@ p212 FIP and `meson-gxl-s905x-p212.dtb` (*10* §3.9, D-0088, T-0134).
 U-Boot waits 2 seconds for any key (T-0135). Both lab
 units are 1 GiB RAM and a 7456 MiB eMMC user area (*24*). Other RAM
 sizes exist, so the profile does not choose a RAM size. The image has
-not been booted on them.
+not been booted on them. Writing the image this tree builds to the
+soldered eMMC bricks the unit (D-0089, T-0175).
 `toybrick-tb-rk3399prod` is the same kind of board id (*10* §3.11,
 D-0087). It names `eth0` and does not choose a RAM size, a bootloader, a device
 tree, or an eMMC size. The lab unit is marked `T331040232D`: 6 GiB RAM,

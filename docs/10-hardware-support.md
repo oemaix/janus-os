@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-11 |
+| Last updated | 2026-12-14 |
 
 ## 1. Terminology
 
@@ -38,8 +38,8 @@ this bench has tried is *24*.
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
-| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. |
-| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. |
+| **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
+| **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
 | **Toybrick TB-RK3399ProD** (`toybrick-tb-rk3399prod`) | RK3399Pro · aarch64 | 1× 1 GbE (RTL8211E). HDMI 2.0. | — | After 1.0 (§3.11, D-0046, D-0087). Lab marking `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. One `eth0`. The profile does not choose a WAN, a RAM size, an eMMC size, a bootloader, a device tree, or a flash procedure. The onboard USB Wi-Fi stays undeclared. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
@@ -302,6 +302,16 @@ image may route and play (§3.10). One Ethernet may carry an untagged
 LAN and a tagged uplink. That tagged case is the network row, not
 this profile.
 
+Writing the image this tree builds to the soldered eMMC bricks the unit
+(D-0089, T-0175). The published p212 BL2 trains DDR3 at 912 MHz. On the
+Bestv R3300-L that clock fails AddrBus. The ROM checksum of that BL2 is
+0, so the next pass loads the same BL2 from the eMMC and the board
+loops. The Jiesai S65 uses the same image. This tree keeps the D-0088
+recipe and leaves the DRAM clock unchanged. The measured bootloader
+stays on branch `hw/s65-r3300l-boot` and in
+<https://github.com/oemaix/gxl-tv-boot>. Janus takes that repository
+once the faults still open there are closed.
+
 The profile names one port, `eth0`, and does not choose which role
 that jack has. An untagged WAN is `janus.network.wans` with `mode =
 "dhcp"` on `eth0`. SSH is the existing key login. The profile does
@@ -347,8 +357,10 @@ configured sizes. The image build measures the Nix partition and
 refuses a layout over 7456 MiB. The image is written to the eMMC user
 area. It does not write `boot0`, `boot1`, or RPMB, and it does not
 keep the stock unify-key area. *24* stays "not tested" until one of
-these units has booted it. A `p212` BL2 that does not train DDR on
-one unit is that boot, not a second profile.
+these units has booted a Janus userspace. A `p212` BL2 that does not
+train DDR on one unit is that boot, not a second profile. The image
+this tree builds is that BL2, and writing it bricks the unit (D-0089,
+T-0175).
 
 | Board | SoC | What this request names | Attachment |
 |-------|-----|-------------------------|------------|

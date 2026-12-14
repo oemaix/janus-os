@@ -226,7 +226,12 @@ Read this file before answering a question about using Janus OS.
   drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR.
   U-Boot waits 2 seconds and stops for any key, then runs `distro_bootcmd`. The Le Potato
   FIP and device tree are not this image. The measured user area is
-  7456 MiB. No Janus image has been booted on either unit.
+  7456 MiB. No Janus userspace has been booted on either unit. Writing
+  the image this tree builds to the soldered eMMC bricks the unit: the
+  DRAM frequency is still the published p212 clock (D-0089, T-0175).
+  The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once
+  the faults still open there are closed. The measured work stays on
+  branch `hw/s65-r3300l-boot`.
 - StarFive VisionFive 2 (D-0047) uses one GPT image for SD, eMMC, and
   NVMe. The prerequisite is U-Boot 2026.04 already in QSPI, both boot
   pins low. Older firmware is not a boot path. Janus does not write the

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-11 |
+| Last updated | 2026-12-14 |
 
 ## 1. Principles
 
@@ -95,7 +95,7 @@ size. The image rules are the same: the workstation builds it, the
 board only runs it, and the root and the store are read-only. The
 measured user area is 7456 MiB, so the slot layout has to fit that
 part. The image build measures the Nix partition and refuses a layout
-over 7456 MiB. The image has not been booted on either unit.
+over 7456 MiB. The image has not been booted on either unit. Writing the image this tree builds to the soldered eMMC bricks the unit, because the DRAM frequency is still the published p212 clock (D-0089, T-0175). The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults still open there are closed.
 `toybrick-tb-rk3399prod` is a board id of the same kind (*10* §3.11,
 D-0087). It does not choose a bootloader, a device tree, or an eMMC
 size. The lab unit is 32 GiB eMMC and 6 GiB RAM, with 4 GiB usable and

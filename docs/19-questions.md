@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-15 |
+| Last updated | 2026-12-16 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -108,3 +108,4 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0092 | Why is EC600NCNAC-N05-UNNSA not an allowlist row? | No USB ID was read from that order code. `2c7c:6001` and `2c7c:6002` are published under the EC600N name and are not this label until a unit is read. Declaring either ID fails evaluation. See *10* §4.14. |
 | Q-0093 | Why does `wwan.auth` fail evaluation? | The option is one string. PAP or CHAP needs a username, a password, and a protocol. No format is defined, so a set value would be ignored. Evaluation fails while it is set. `wwan.pin` is separate: 4 to 8 digits, sent when the SIM asks, on the Ericsson row and on `qmi`. See *10* §4.14 and *06* §4. |
 | Q-0094 | Why is the tproxy route limited to the LAN bridge? | Table 2023 is a local route for mark `0x4a02`. With `src_valid_mark`, the reverse lookup carries that mark and `iif` lo. An unscoped rule classifies the LAN source as local, and the kernel drops the packet before xray or the DNS catcher. `iif br-<lan>` matches the arrival. The reverse lookup misses it. `accept_local` would accept every local source on the host. Tailscale sets `src_valid_mark` again on start. See T-0137 and D-0030. |
+| Q-0095 | Why does this tree still build a Bestv and Jiesai image that bricks the eMMC? | The board modules stay on the D-0088 recipe (D-0089). The DRAM clock that trains these units is measured on branch `hw/s65-r3300l-boot` and in <https://github.com/oemaix/gxl-tv-boot>. That repository still has open boot faults, so this tree leaves it out until those faults are closed. See T-0175 and *10* §3.9. |

@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | Status | Recipe is in the profile. Boot is not tested |
-| Date | 2026-12-11 |
+| Date | 2026-12-14 |
 | Boards | `bestv-r3300-l`, `jiesai-s65` |
 | Measured hardware | `misc/tv-boxes/gxl-tv-board-spec.md` |
 | Profile in the tree | `modules/boards/amlogic-tv.nix` |
@@ -13,8 +13,12 @@ take. The profile now installs the boot recipe in D-0088: one p212 FIP
 at sector 1, `meson-gxl-s905x-p212.dtb`, the D-0055 disk layout, and a
 7456 MiB slot check. It still chooses no RAM size and no CMA size. It
 is not part of the definition suite. It adds no requirement. *24* stays
-"not tested" until a Janus image has booted. The open boot is whether
-the published `p212` BL2 trains DDR on these units.
+"not tested" until a Janus userspace has booted. The published `p212`
+BL2 does not train DDR on these units. Writing the image this tree
+builds to the soldered eMMC bricks the unit (D-0089, T-0175). The later
+bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults
+still open there are closed. The measured work stays on branch
+`hw/s65-r3300l-boot`.
 
 ## 1. Decision
 

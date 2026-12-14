@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | Status | Lab specification |
-| Date | 2026-12-11 |
+| Date | 2026-12-14 |
 | Boards | `bestv-r3300-l`, `jiesai-s65` |
 | SoC family | Amlogic Meson GXL |
 
@@ -13,7 +13,11 @@ images those measurements justify is
 suite. It adds no requirement. The profile installs the boot recipe in
 *10* §3.9 and D-0088, and it edits the p212 tree before boot (T-0134).
 It still chooses no RAM size and no CMA size.
-*24* stays "not tested" until a Janus image has booted.
+*24* stays "not tested" until a Janus userspace has booted. Writing the
+image this tree builds to the soldered eMMC bricks the unit (D-0089,
+T-0175). The later bootloader is
+<https://github.com/oemaix/gxl-tv-boot>, once the faults still open
+there are closed.
 
 Sources:
 
