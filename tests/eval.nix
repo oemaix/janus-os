@@ -10735,7 +10735,9 @@ EOF
   ];
   # T-0053. networkd can drop the 0x4a01 lookup before tun-up. closed
   # must put that rule back, then point table 2022 at tun0. open still
-  # removes it on the way down. xray never installs it.
+  # removes it on the way down. xray never installs it. T-0137. Mark
+  # 0x4a02 is one rule per bridge, and the unscoped add stays absent.
+  # xray restores that rule on tun-up when plaintext DNS is off.
   eval-tun-fwmark =
     pkgs.runCommand "eval-tun-fwmark" {
       nativeBuildInputs = [pkgs.bash pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.gnugrep];
@@ -10780,9 +10782,18 @@ EOF
       }
       export JANUS_SCRIPT=unused JANUS_CLOSED_LOG=0 JANUS_EGRESS_TABLE=
       export JANUS_ENGINE=sing-box JANUS_FAIL_MODE=closed JANUS_INTERCEPT=1 JANUS_DNS_TPROXY=1
+      export JANUS_TPROXY_IIF=br-lan
       run tun-up
-      present 'rule add fwmark 0x4a02 lookup 2023 priority 109'
-      present '-6 rule add fwmark 0x4a02 lookup 2023 priority 109'
+      present 'rule del fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      present '-6 rule del fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      present 'rule del fwmark 0x4a02 lookup 2023 priority 109'
+      present '-6 rule del fwmark 0x4a02 lookup 2023 priority 109'
+      line_before 'rule del fwmark 0x4a02 iif br-lan lookup 2023 priority 109' 'rule del fwmark 0x4a02 lookup 2023 priority 109'
+      line_before 'rule del fwmark 0x4a02 lookup 2023 priority 109' 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      present 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      present '-6 rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
+      absent '-6 rule add fwmark 0x4a02 lookup 2023 priority 109'
       present 'rule add fwmark 0x4a01 lookup 2022 priority 110'
       present '-6 rule add fwmark 0x4a01 lookup 2022 priority 110'
       present 'route replace default dev tun0 table 2022'
@@ -10834,7 +10845,8 @@ EOF
       export JANUS_INTERCEPT=0 JANUS_FAIL_MODE=closed
       run tun-up
       absent '0x4a01'
-      present 'rule add fwmark 0x4a02 lookup 2023 priority 109'
+      present 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
       run tun-down
       if [ -s "$IP_LOG" ]; then
         echo "tun-down changed routes with intercept off" >&2
@@ -10845,13 +10857,99 @@ EOF
       run tun-up
       absent '0x4a01'
       absent 'table 2022'
-      present 'rule add fwmark 0x4a02 lookup 2023 priority 109'
+      present 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
       export JANUS_FAIL_MODE=open
       run tun-up
       absent '0x4a01'
       run tun-down
       absent '0x4a01'
       absent blackhole
+      export JANUS_ENGINE=sing-box JANUS_DNS_TPROXY=1 JANUS_INTERCEPT=1 JANUS_FAIL_MODE=closed
+      export JANUS_TPROXY_IIF='br-guest br-home'
+      run tun-up
+      present 'rule add fwmark 0x4a02 iif br-guest lookup 2023 priority 109'
+      present 'rule add fwmark 0x4a02 iif br-home lookup 2023 priority 109'
+      present '-6 rule add fwmark 0x4a02 iif br-guest lookup 2023 priority 109'
+      present '-6 rule add fwmark 0x4a02 iif br-home lookup 2023 priority 109'
+      line_before 'rule del fwmark 0x4a02 iif br-home lookup 2023 priority 109' 'rule del fwmark 0x4a02 lookup 2023 priority 109'
+      line_before 'rule del fwmark 0x4a02 lookup 2023 priority 109' 'rule add fwmark 0x4a02 iif br-guest lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      export JANUS_ENGINE=xray JANUS_DNS_TPROXY=0 JANUS_INTERCEPT=1 JANUS_FAIL_MODE=closed
+      export JANUS_TPROXY_IIF=br-lan
+      run tun-up
+      present 'rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      present '-6 rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
+      absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
+      absent '0x4a01'
+      echo ok > "$out"
+    '';
+  # T-0137. Plaintext DNS names every LAN bridge for both engines,
+  # including a bypass LAN while the engine is xray. Xray without that
+  # path names the proxied bridges. sing-box without plaintext DNS names none.
+  eval-tproxy-iif = let
+    lans = {
+      janus.network.vlans.guest-vlan = {
+        port = "lan";
+        id = 20;
+      };
+      janus.network.lans.home = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+      };
+      janus.network.lans.guest = {
+        members = ["lan.20"];
+        address = "192.168.20.1";
+        prefixLength = 24;
+        proxy.mode = "bypass";
+      };
+      janus.proxy.enable = true;
+    };
+    script = os: os.config.environment.etc."janus/bin/janus-proxy".source;
+    dns = mk [base lans];
+    xray = mk [
+      base
+      lans
+      {
+        janus.proxy.engine = "xray";
+        janus.dns.interceptPlaintext = false;
+      }
+    ];
+    # Issue 60: xray, plaintext DNS on, one proxied LAN and one bypass LAN.
+    xrayDns = mk [
+      base
+      lans
+      {janus.proxy.engine = "xray";}
+    ];
+    nodns = mk [
+      base
+      lans
+      {janus.dns.interceptPlaintext = false;}
+    ];
+    line = s: lib.escapeShellArg s;
+    iif = names: "JANUS_TPROXY_IIF=${lib.escapeShellArg names}";
+  in
+    pkgs.runCommand "eval-tproxy-iif" {} ''
+      grep -qx -F -e ${line (iif "br-guest br-home")} ${script dns}
+      grep -qx -F -e ${line "JANUS_DNS_TPROXY=1"} ${script dns}
+      if ! grep -qx -F -e ${line (iif "br-guest br-home")} ${script xrayDns}; then
+        echo "xray with plaintext DNS dropped the bypass bridge" >&2
+        exit 1
+      fi
+      grep -qx -F -e ${line "JANUS_DNS_TPROXY=1"} ${script xrayDns}
+      grep -qx -F -e ${line (iif "br-home")} ${script xray}
+      if grep -qx -F -e ${line (iif "br-guest br-home")} ${script xray}; then
+        echo "xray without plaintext DNS names the bypass bridge" >&2
+        exit 1
+      fi
+      grep -qx -F -e ${line (iif "")} ${script nodns}
+      grep -qx -F -e ${line "JANUS_DNS_TPROXY=0"} ${script nodns}
+      if grep -q 'ip rule add fwmark 0x4a02 lookup 2023 priority 109' ${../pkgs/janus-engine.sh}; then
+        echo "tproxy_route still adds the unscoped rule" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
 

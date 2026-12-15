@@ -74,11 +74,26 @@ publish_cfg() {
   fi
 }
 
+# Table 2023 is a local route. With src_valid_mark, the reverse lookup
+# uses iif lo and this mark, so an unscoped rule drops the LAN source
+# before the input hook (T-0137). Delete the scoped rules first: a
+# delete that omits iif matches one of them and leaves the unscoped rule.
 tproxy_route() {
+  # JANUS_TPROXY_IIF is the bridge list, separated by spaces.
+  # shellcheck disable=SC2086
+  for iface in ${JANUS_TPROXY_IIF:-}; do
+    [ -n "$iface" ] || continue
+    ip rule del fwmark 0x4a02 iif "$iface" lookup 2023 priority 109 2>/dev/null || true
+    ip -6 rule del fwmark 0x4a02 iif "$iface" lookup 2023 priority 109 2>/dev/null || true
+  done
   ip rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
   ip -6 rule del fwmark 0x4a02 lookup 2023 priority 109 2>/dev/null || true
-  ip rule add fwmark 0x4a02 lookup 2023 priority 109
-  ip -6 rule add fwmark 0x4a02 lookup 2023 priority 109
+  # shellcheck disable=SC2086
+  for iface in ${JANUS_TPROXY_IIF:-}; do
+    [ -n "$iface" ] || continue
+    ip rule add fwmark 0x4a02 iif "$iface" lookup 2023 priority 109
+    ip -6 rule add fwmark 0x4a02 iif "$iface" lookup 2023 priority 109
+  done
   ip route replace local 0.0.0.0/0 dev lo table 2023
   ip -6 route replace local ::/0 dev lo table 2023
 }
@@ -144,10 +159,13 @@ xray_pin_balancers() {
 
 tun_up() {
   # networkd can flush fwmark rules between intercept-up and here, and
-  # again while tun0 is down for an engine restart. DNS tproxy needs
-  # 0x4a02 for sing-box and for xray, including a LAN that is not
-  # intercepted. xray returns below, so that restore has to run first.
+  # again while tun0 is down for an engine restart. Mark 0x4a02 is DNS
+  # tproxy for both engines and the xray LAN path, including a LAN that
+  # is not intercepted. xray returns below, so this restore runs first
+  # (T-0053, T-0137).
   if [ "${JANUS_DNS_TPROXY}" = 1 ]; then
+    tproxy_route
+  elif [ "${JANUS_ENGINE}" = xray ]; then
     tproxy_route
   fi
   if [ "${JANUS_ENGINE}" = xray ]; then

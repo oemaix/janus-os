@@ -138,6 +138,13 @@
   bridges = map (n: "br-${n}") proxiedLans;
   dnsBridges = map (n: "br-${n}") (lib.attrNames net.lans);
   dnsTproxy = dns.interceptPlaintext && dnsBridges != [];
+  # Bridges whose packets can carry mark 0x4a02. DNS tproxy covers every
+  # LAN. Xray tproxy covers the proxied LANs. The route rule names the
+  # same set, one iif each (T-0137).
+  tproxyIfs = lib.sort (a: b: a < b) (lib.unique (
+    lib.optionals dnsTproxy dnsBridges
+    ++ lib.optionals (cfg.engine == "xray") bridges
+  ));
   q = s: ''"${s}"'';
 
   expandRule = rule:
@@ -503,6 +510,7 @@
           then "1"
           else "0"
         }
+        JANUS_TPROXY_IIF=${lib.escapeShellArg (lib.concatStringsSep " " tproxyIfs)}
         JANUS_EGRESS_TABLE=${
           if cfg.egressWan == null
           then ""

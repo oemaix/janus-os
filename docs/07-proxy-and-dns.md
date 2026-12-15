@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-07 |
+| Last updated | 2026-12-15 |
 
 ## 1. Scope
 
@@ -307,6 +307,10 @@ themselves when `via = "direct"`).
   (ADR-0025), and Janus-managed `ip rule`/`ip route` to the TUN for
   marked traffic; or TPROXY on Xray).
   With Xray, that TPROXY target is port 12345 and mark `0x4a02` (D-0031).
+  The mark is looked up in table 2023 when the packet arrived on that
+  LAN bridge. The rule is `fwmark 0x4a02 iif br-<lan>` at priority 109,
+  once per bridge, for IPv4 and IPv6. UDP/53 uses the same mark and the
+  same rules, including a bypass LAN (D-0030, T-0137).
   Replies written to `tun0` are forwarded to the LAN bridge.
   `established,related` covers a reply conntrack associated. A UDP
   datagram can still be `ct state new`. The forward chain accepts that
