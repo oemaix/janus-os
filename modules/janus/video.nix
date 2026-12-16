@@ -16,6 +16,8 @@
     "bestv-r3300-l" = ["hdmi"];
     "jiesai-s65" = ["hdmi"];
     "toybrick-tb-rk3399prod" = ["hdmi"];
+    "intel-nuc-d54250wyk" = ["hdmi" "dp"];
+    "khadas-vim1" = ["hdmi"];
     # The CI guest. QEMU's virtio display uses the DRM name Virtual-1.
     # There is no modedb video= line for it. D-0082.
     "x86_64-test" = ["virtio"];
@@ -36,6 +38,7 @@
     hdmi0 = "HDMI-A-1";
     hdmi1 = "HDMI-A-2";
     vga = "VGA-1";
+    dp = "DP-1";
   };
   # virtio has no kernel modedb name. Kodi receives Virtual-1 itself.
   kernelConnector =

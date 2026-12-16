@@ -14,7 +14,10 @@ The router image boots in a VM. Image profiles exist for the NanoPi R4S,
 the ROCK Pi 4C, the Le Potato, the Raspberry Pi Zero 2 W, the Raspberry Pi 3 / 3+, the
 Raspberry Pi 4 and Compute Module 4, the Raspberry Pi 2 v1.1, the
 StarFive VisionFive 2, and the Yanyu STX-R19F
-(Limine on legacy BIOS). `janus` and `janus-build`
+(Limine on legacy BIOS). Profiles also exist for the Intel NUC
+D54250WYK and the Khadas VIM1. The NUC image installs Limine for
+legacy BIOS and for UEFI. The VIM1 image installs the Khadas VIM1
+firmware. This bench has not booted either board. `janus` and `janus-build`
 implement the phase 1 commands, plus proxy, DNS, fleet, status, backup,
 deploy, and the connection audit. `janus --help` and `janus-build --help`
 print that command list. `--usage` prints the same text.
@@ -162,8 +165,9 @@ or SSD1306 panel is SPI or I²C, not a DRM panel. The test VM keeps virtio. `com
 sound out. `matched` includes a board or USB audio driver only when
 `janus.audio.enable` is true. `janus.video.enable` defaults to false.
 Setting `output` or `mode` while it is false fails the check. `output`
-is `hdmi` on one HDMI port, `hdmi0` or `hdmi1` on the Pi 4, and `vga`
-on the Yanyu. `compact` fails while the switch is on. With the switch
+is `hdmi` on one HDMI port, `hdmi0` or `hdmi1` on the Pi 4, `vga`
+on the Yanyu, and `hdmi` or `dp` on the Intel NUC D54250WYK. The
+Khadas VIM1 accepts `hdmi`. `compact` fails while the switch is on. With the switch
 on and `output` set, `matched` keeps that connector's driver and the
 picture comes up without Kodi and without sound. Sound is
 `janus.audio.enable`. The Yanyu VGA port has no audio jack. `mode` unset follows the
@@ -198,10 +202,11 @@ Recognition is
 whisper.cpp with the multilingual base weights. Synthesis is Piper.
 A board that cannot run the program that is switched on fails the
 check. The Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive
-2, the Bestv R3300-L, and the Jiesai S65 cannot run recognition. The
-Zero 2 W and the VisionFive 2 cannot run synthesis. The Pi 2, the Pi 3,
-Le Potato, the Bestv R3300-L, and the Jiesai S65 can run synthesis
-alone.
+2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and
+the Khadas VIM1 cannot run recognition. The Zero 2 W, the VisionFive
+2, and the Intel NUC D54250WYK cannot run synthesis.
+The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65,
+and the Khadas VIM1 can run synthesis alone.
 
 `janus.system.region` is `cn` (the default), `ru`, or `ir`. It chooses the
 domestic resolver. For `ru`, `janus.proxy.blockQuic` defaults to true
@@ -435,8 +440,10 @@ The LED is off unless the host file sets
 The default pin is 7 on the 40-pin header. Pin 1 on that header is
 3.3 V. The other pins are 11, 12, 13, 15, and 16, and only when that
 board wires the pin as a GPIO. Le Potato pin 11 is rejected when
-the switch is on. The NanoPi R4S, the Yanyu, and the test VM have
-no such header, and turning the switch on there is rejected.
+the switch is on. The NanoPi R4S, the Yanyu, the Intel NUC D54250WYK,
+and the test VM have no such header, and turning the switch on there
+is rejected. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so
+the default pin 7 is rejected. Pins 13, 15, and 16 are accepted.
 
 ```
 janus.hardware.heartbeat.enable = true;
@@ -444,7 +451,8 @@ janus.hardware.heartbeat.pin = 7;
 ```
 
 The boards are the ROCK Pi 4C, the Raspberry Pi 2, 3, and 4, the
-Raspberry Pi Zero 2 W, Le Potato, and the VisionFive 2.
+Raspberry Pi Zero 2 W, Le Potato, the Khadas VIM1, and the
+VisionFive 2.
 
 ## Battery
 
@@ -499,6 +507,47 @@ the region (`cn`, `ru`, or `ir`) unless `janus.network.wifiCountry` is
 set. Bluetooth on the board stays unused until
 `janus.audio.enable` is true and `janus.audio.playback.output` is `bluetooth`. A USB Bluetooth dongle still uses `btusb`. The ROCK 4C+ is a
 different board and does not use this profile.
+
+## Intel NUC D54250WYK
+
+The Intel NUC Kit D54250WYK (`intel-nuc-d54250wyk`) profile is a GPT
+image. Limine is installed for legacy BIOS and for UEFI, because
+Visual BIOS can present either. Leave Secure Boot off: the UEFI file
+is unsigned. A later closure install replaces that file from the new
+system. A rolled-back install puts the previous file back. The console
+is the local display. There is one Ethernet
+jack, `eth0`. The profile does not choose a WAN. The kernel takes the
+RAM size from the firmware, the same way a normal NixOS image does.
+The picture names are `hdmi` for Mini HDMI and `dp` for Mini
+DisplayPort. This bench has not booted the image.
+
+## Khadas VIM1
+
+The Khadas VIM1 (`khadas-vim1`) profile boots from the SD card or the
+eMMC user area. Original VIM1 is PCB V1.2. VIM1 V14 is a different
+PCB. Both use this one image. The mask ROM reads the firmware at
+sector 1 from `u-boot.gxl.sd.bin`. The bytes `@AML` sit at offset 16
+of that sector. The first 444 bytes of the file replace the start of
+sector 0. The console is `ttyAML0` at 115200. There is one Ethernet
+jack, `eth0`. The profile does not choose a WAN. The published memory
+is 2 GB. The published eMMC is 8 GB or 16 GB. The profile does not
+write those sizes into the image.
+
+Sector 1 stays the firmware, so the image has no primary GPT. Another
+computer reads a DOS partition table on a card of any size, including
+one larger than the image, before the first boot. The board mounts by
+the backup GPT. The kernel command line includes `gpt`. The first boot
+moves that backup to the last sector of the card and leaves sector 1
+unchanged.
+
+The onboard Wi-Fi is AP6212 or AP6255. Mainline Linux has the driver.
+This image does not declare that radio, because one board name covers
+both chips and the firmware package has no Basic board file. The device
+tree the board boots drops the mainline 256 MiB CMA pool and disables
+the onboard Bluetooth node. The eMMC high-speed mode stays the one that
+tree names. A USB Wi-Fi stick is a peripheral. The heartbeat LED accepts header pins 13,
+15, and 16. Pins 7, 11, and 12 are not GPIOs. The picture name is
+`hdmi`. This bench has not booted the image.
 
 ## Tier 3 boards
 

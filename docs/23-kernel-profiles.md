@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-14 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -54,13 +54,13 @@ one of them is a change of those decisions, not a local cleanup.
 3. **Drop foreign SoC platforms first.** Each board keeps one vendor
    platform. The Raspberry Pi boards keep `ARCH_BCM` and
    `ARCH_BCM2835`. The NanoPi R4S and the ROCK Pi 4C keep
-   `ARCH_ROCKCHIP`. Le Potato, the Bestv R3300-L, and the Jiesai S65 keep `ARCH_MESON`. The VisionFive 2
-   keeps `SOC_STARFIVE`. The Yanyu and `x86_64-test` receive no ARM
+   `ARCH_ROCKCHIP`. Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 keep `ARCH_MESON`. The VisionFive 2
+   keeps `SOC_STARFIVE`. The Yanyu, the Intel NUC D54250WYK, and `x86_64-test` receive no ARM
    or RISC-V platform symbol. A hidden symbol that follows a prompt
    is not named. One kept vendor still builds that vendor's other
    SoCs: an RK3399 board still builds the RK3562 clock. Clocks inside
    a vendor are not listed. A menu the kept platform does not select
-   is forced on when the board needs it. Le Potato, the Bestv R3300-L, and the Jiesai S65 force `PINCTRL`
+   is forced on when the board needs it. Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 force `PINCTRL`
    and `RESET_CONTROLLER`.
 
 4. **Drop subsystems no router board uses.** This is the `compact`
@@ -96,7 +96,9 @@ one of them is a change of those decisions, not a local cleanup.
    `hdmi` also builds the HDMI controller while `janus.video.enable` is
    false (Q-0084).    `janus.video` does not turn playback on. Meson and Rockchip picture
    leave `SOUND` off unless playback is `hdmi` or the player is on
-   (T-0116). Yanyu VGA leaves `SOUND` off.
+   (T-0116). Yanyu VGA leaves `SOUND` off. The NUC `hdmi` and `dp`
+   picture keeps `DRM_I915` and leaves `SOUND` off. The player on
+   either NUC connector turns the HDA HDMI codec on.
    The Pi HDMI driver depends on the kernel sound tree, so that
    connector turns `SOUND` on and still starts no player when playback
    is not `hdmi`. Bluetooth playback does not turn sound on. One USB Wi-Fi stick
@@ -219,9 +221,9 @@ name `CLK_RK*`.
 |--------|------|
 | Raspberry Pi Zero 2 W, Pi 2, Pi 3, Pi 4 | `ARCH_BCM`, `ARCH_BCM2835` |
 | NanoPi R4S, ROCK Pi 4C | `ARCH_ROCKCHIP` |
-| Le Potato, Bestv R3300-L, Jiesai S65 | `ARCH_MESON` |
+| Le Potato, Bestv R3300-L, Jiesai S65, Khadas VIM1 | `ARCH_MESON` |
 | VisionFive 2 | `SOC_STARFIVE` |
-| Yanyu, `x86_64-test` | no ARM or RISC-V platform symbol |
+| Yanyu, Intel NUC D54250WYK, `x86_64-test` | no ARM or RISC-V platform symbol |
 
 Hidden symbols are not named. `ARCH_STARFIVE` follows
 `SOC_STARFIVE`. On arm64, `ARCH_MICROCHIP` has no prompt. On armv7,
@@ -230,8 +232,8 @@ platforms under a kept menu are named and set `n`. Under `ARCH_BCM`
 that is every Broadcom SoC other than `ARCH_BCM2835`.
 
 `ARCH_MESON` selects neither `PINCTRL` nor
-`ARCH_HAS_RESET_CONTROLLER`. Le Potato, the Bestv R3300-L, and the
-Jiesai S65 force both `y`, or the GXL pinctrl and reset drivers are
+`ARCH_HAS_RESET_CONTROLLER`. Le Potato, the Bestv R3300-L, the
+Jiesai S65, and the Khadas VIM1 force both `y`, or the GXL pinctrl and reset drivers are
 not asked (T-0041).
 
 ### 6.2 The Nixpkgs platform string
@@ -273,18 +275,18 @@ keepers are:
 
 | Input | What stays |
 |-------|------------|
-| Onboard Ethernet | `E1000E` on the Yanyu, `R8169` on the NanoPi R4S, `BCMGENET` on the Pi 4, `DWMAC_ROCKCHIP` on the RK3399 boards, `DWMAC_MESON` on Le Potato, the Bestv R3300-L, and the Jiesai S65, `DWMAC_STARFIVE` on the VisionFive 2, and that MAC's PHY |
-| Storage | MMC on the boards that boot from it. NVMe on the ROCK Pi 4C and the VisionFive 2. AHCI and USB storage on the Yanyu |
+| Onboard Ethernet | `E1000E` on the Yanyu and the Intel NUC D54250WYK, `R8169` on the NanoPi R4S, `BCMGENET` on the Pi 4, `DWMAC_ROCKCHIP` on the RK3399 boards, `DWMAC_MESON` on Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1, `DWMAC_STARFIVE` on the VisionFive 2, and that MAC's PHY |
+| Storage | MMC on the boards that boot from it. NVMe on the ROCK Pi 4C and the VisionFive 2. AHCI and USB storage on the Yanyu and the Intel NUC D54250WYK |
 | USB NIC, USB Wi-Fi, WWAN mode | The driver for that id or mode. Huawei `12d1:1506` in `ncm` also keeps `huawei_cdc_ncm`. `413c:818d` and `19d1:0001` keep `USB_ACM`. `05c6:9215` keeps `USB_SERIAL_QUALCOMM` |
 | Onboard radio | `BRCMFMAC` when `match.onboard` is set. `0bda:8176` keeps `rtl8xxxu` and leaves `rtl8192cu` off |
 | Bluetooth dongle | `BT_HCIBTUSB` when a `bluetooth` peripheral is declared |
 | Onboard Bluetooth | `BT_HCIUART` when `janus.audio.enable` is true and playback is `bluetooth`, on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C |
 | `x86_64-test` | virtio net, virtio block, virtio SCSI, and the virtio and bochs display |
-| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off unless playback is `hdmi` or the player is on (T-0116). Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off unless playback is `hdmi` or the player is on (T-0116). The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
-| `janus.audio.playback.output = hdmi` | The HDMI controller and its codec, even when `janus.video.enable` is false. Meson and Rockchip keep `DRM_DW_HDMI_I2S_AUDIO`. The Pi keeps `DRM_VC4` and the codec it selects. The analog card stays off. `DRM_FBDEV_EMULATION` stays `y` so the link has a mode (Q-0084, T-0108) |
+| `janus.video.output` | That connector's scanout driver, only while `enable` is true and `output` is set. Meson HDMI keeps `DRM_MESON` and `DRM_MESON_DW_HDMI` and leaves `DRM_DW_HDMI_I2S_AUDIO` off unless playback is `hdmi` or the player is on (T-0116). Rockchip HDMI keeps `DRM_ROCKCHIP`, `ROCKCHIP_VOP`, `ROCKCHIP_DW_HDMI`, and `ROCKCHIP_IOMMU`, and leaves the I2S codec off unless playback is `hdmi` or the player is on (T-0116). The Pi keeps `DRM_VC4`, which depends on `SND`. The Yanyu VGA keeps `DRM_I915` and leaves `SOUND` off. The NUC `hdmi` and `dp` picture keeps `DRM_I915` and leaves `SOUND` off. `DRM_FBDEV_EMULATION` stays `y`. CEC stays off. The picture starts no player (D-0085, T-0107) |
+| `janus.audio.playback.output = hdmi` | The HDMI controller and its codec, even when `janus.video.enable` is false. Meson and Rockchip keep `DRM_DW_HDMI_I2S_AUDIO`. The Pi keeps `DRM_VC4` and the codec it selects. The NUC keeps `DRM_I915` and `SND_HDA_CODEC_HDMI`. The analog card stays off. `DRM_FBDEV_EMULATION` stays `y` so the link has a mode (Q-0084, T-0108) |
 
 An MMC host the initrd does not list stays built in: `MMC_MESON_GX`
-on Le Potato, the Bestv R3300-L, and the Jiesai S65, `MMC_BCM2835` on the Zero 2 W and the Pi 3, and
+on Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1, `MMC_BCM2835` on the Zero 2 W and the Pi 3, and
 `MMC_SDHCI_IPROC` on the Pi 4. The Arasan host on the Zero 2 W and
 the Pi 3 is the radio SDIO and is `m` only when that radio is
 declared. The Pi 2 lists both hosts in the initrd, so both are

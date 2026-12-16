@@ -25,7 +25,7 @@
   pi = lib.elem board ["rpi-zero-2w" "rpi2" "rpi3" "rpi4"];
   # S905X, S905L, and S905L-B. The television boards do not take the
   # Le Potato boot recipe. docs/10 §3.9.
-  meson = lib.elem board ["le-potato" "bestv-r3300-l" "jiesai-s65"];
+  meson = lib.elem board ["le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
   hmiPi = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4"];
 
   modeOf = p:
@@ -114,6 +114,8 @@
     "rpi2"
     "rpi3"
     "rpi4"
+    "khadas-vim1"
+    "intel-nuc-d54250wyk"
   ];
   # Only a name *10* §3.10 lists for this board. A rejected name adds nothing.
   wantMesonHdmi = (videoOutput == "hdmi" && meson) || (hdmiSink && meson);
@@ -122,7 +124,16 @@
     (videoOutput == "hdmi" && lib.elem board ["rpi2" "rpi3"])
     || (lib.elem videoOutput ["hdmi0" "hdmi1"] && board == "rpi4")
     || (hdmiSink && lib.elem board ["rpi2" "rpi3" "rpi4"]);
-  wantI915 = videoOutput == "vga" && board == "yanyu-stx-r19f";
+  # Haswell i915. The NUC picture is hdmi or dp. HDMI playback builds
+  # the same controller even when janus.video is off. Q-0084.
+  wantNucDisplay =
+    board == "intel-nuc-d54250wyk"
+    && (
+      lib.elem videoOutput ["hdmi" "dp"]
+      || hdmiSink
+      || (wantPlayer && lib.elem videoOutput ["hdmi" "dp"])
+    );
+  wantI915 = (videoOutput == "vga" && board == "yanyu-stx-r19f") || wantNucDisplay;
   # The player plays the clip on the HDMI PCM. Pi HDMI selects its own
   # codec. Meson and Rockchip need the I2S codec, which the picture
   # option alone still leaves off. T-0107, T-0116.
@@ -138,14 +149,20 @@
       "rpi2"
       "rpi3"
       "rpi4"
+      "khadas-vim1"
     ];
   wantI2s = (hdmiSink || playerHdmi) && (meson || lib.elem board ["rockpi-4c" "toybrick-tb-rk3399prod"]);
+  # Intel HDMI and DisplayPort audio is the HDA codec, not the Meson I2S codec.
+  # The player on dp uses that same codec. T-0116.
+  wantHdaHdmi =
+    board == "intel-nuc-d54250wyk"
+    && (hdmiSink || (wantPlayer && lib.elem videoOutput ["hdmi" "dp"]));
   wantMesonDecode = wantPlayer && meson && videoOutput == "hdmi";
   wantScanout = wantMesonHdmi || wantRockchipHdmi || wantVc4 || wantI915;
   # DRM_VC4 depends on SND. HDMI I2S needs it too. T-0108.
-  wantKernelSound = wantSound || wantVc4 || wantI2s;
+  wantKernelSound = wantSound || wantVc4 || wantI2s || wantHdaHdmi;
   wantNvme = board == "rockpi-4c" || board == "visionfive2";
-  wantAhci = board == "yanyu-stx-r19f";
+  wantAhci = lib.elem board ["yanyu-stx-r19f" "intel-nuc-d54250wyk"];
   wantVirtio = board == "x86_64-test";
 
   # Tristate drivers. defconfig turns many of these on for every board.
@@ -269,11 +286,11 @@
   ];
 
   keepMod =
-    (lib.optional (board == "yanyu-stx-r19f") "E1000E")
+    (lib.optional (lib.elem board ["yanyu-stx-r19f" "intel-nuc-d54250wyk"]) "E1000E")
     ++ (lib.optional (board == "nanopi-r4s") "R8169")
     ++ (lib.optional (board == "rpi4") "BCMGENET")
     ++ (lib.optional (board == "rpi4") "PCIE_BRCMSTB")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["STMMAC_ETH"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1" "visionfive2"]) ["STMMAC_ETH"])
     ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod"]) ["DWMAC_ROCKCHIP" "REALTEK_PHY"])
     ++ (lib.optionals meson ["DWMAC_MESON" "MESON_GXL_PHY"])
     ++ (lib.optionals (board == "visionfive2") ["DWMAC_STARFIVE" "MOTORCOMM_PHY"])
@@ -311,10 +328,10 @@
     ++ (lib.optionals wantSpi ["SPI_BCM2835" "SPI_SPIDEV"]);
 
   keepYes =
-    (lib.optional (board == "yanyu-stx-r19f") "NET_VENDOR_INTEL")
+    (lib.optional (lib.elem board ["yanyu-stx-r19f" "intel-nuc-d54250wyk"]) "NET_VENDOR_INTEL")
     ++ (lib.optional (board == "nanopi-r4s") "NET_VENDOR_REALTEK")
     ++ (lib.optional (board == "rpi4") "NET_VENDOR_BROADCOM")
-    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "visionfive2"]) ["NET_VENDOR_STMICRO"])
+    ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1" "visionfive2"]) ["NET_VENDOR_STMICRO"])
     ++ (lib.optional wantUsbNet "USB_NET_DRIVERS")
     ++ (lib.optional wantWifi "WLAN")
     ++ (lib.optionals onboardWifi ["WLAN_VENDOR_BROADCOM" "BRCMFMAC_SDIO"])
@@ -572,17 +589,19 @@
     ])
     ++ (lib.optional (wantEmbeddedAudio && board == "x86_64-test") "SND_VIRTIO")
     ++ (lib.optionals (wantVc4 || wantI2s) ["SND_SOC" "SND_SOC_HDMI_CODEC"])
+    ++ (lib.optionals wantHdaHdmi ["SND_HDA_INTEL" "SND_HDA_CODEC_HDMI"])
   );
   # SND_HDA_HWDEP is a bool. m is not an answer. T-0001.
-  keepSoundYes = lib.optionals (wantEmbeddedAudio && board == "yanyu-stx-r19f") [
-    "SND_HDA_HWDEP"
-  ];
+  keepSoundYes =
+    lib.optionals ((wantEmbeddedAudio && board == "yanyu-stx-r19f") || wantHdaHdmi) [
+      "SND_HDA_HWDEP"
+    ];
   # One vendor platform per board. A kept platform still builds that
   # vendor's other SoCs: CLK_RK3562 stays on an RK3399 board. Hidden
   # symbols are not named. ARCH_STARFIVE follows SOC_STARFIVE.
   # ARCH_MICROCHIP on arm64, and ARCH_BCM_IPROC and ARCH_BCM_MOBILE on
   # armv7, have no prompt. D-0052, T-0041, T-0042.
-  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65"];
+  aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
   armv7 = board == "rpi2";
   riscv = board == "visionfive2";
   keepPlatform =

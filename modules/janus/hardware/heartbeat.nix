@@ -73,6 +73,24 @@
       line = 93;
     }; # GPIOX_14
   };
+  # Khadas VIM1. Pin 7 is HUB_DM2, pin 11 is GND, pin 12 is ADC_CH2.
+  # Those three are not GPIOs. Pin 13 is GPIOH_4. Pins 15 and 16 are
+  # GPIOAO_5 and GPIOAO_4, and uart_AO_B owns them until the overlay
+  # disables that UART (T-0178).
+  vimPins = {
+    "13" = {
+      controller = "gpio";
+      line = 20;
+    }; # GPIOH_4
+    "15" = {
+      controller = "gpio_ao";
+      line = 5;
+    }; # GPIOAO_5
+    "16" = {
+      controller = "gpio_ao";
+      line = 4;
+    }; # GPIOAO_4
+  };
   vfPins = {
     "7" = {
       controller = "sysgpio";
@@ -107,6 +125,7 @@
     rpi4 = piPins;
     rockpi-4c = rockPins;
     le-potato = potatoPins;
+    khadas-vim1 = vimPins;
     visionfive2 = vfPins;
   };
 
@@ -192,6 +211,41 @@
     };
   '';
 
+  # Pins 15 and 16 are the UART_AO_B pads. Disable that UART before
+  # gpio-leds requests the line. T-0178.
+  vimDts = ''
+    /dts-v1/;
+    /plugin/;
+    / {
+        compatible = "khadas,vim", "amlogic,s905x", "amlogic,meson-gxl";
+        ${lib.optionalString (cfg.pin == 15 || cfg.pin == 16) ''
+      fragment@0 {
+          target = <&uart_AO_B>;
+          __overlay__ {
+              status = "disabled";
+          };
+      };
+    ''}
+        fragment@${
+      if cfg.pin == 15 || cfg.pin == 16
+      then "1"
+      else "0"
+    } {
+            target-path = "/";
+            __overlay__ {
+                janus-heartbeat {
+                    compatible = "gpio-leds";
+                    led-heartbeat {
+                        label = "janus:heartbeat";
+                        gpios = <&${spec.controller} ${toString spec.line} 0>;
+                        linux,default-trigger = "heartbeat";
+                    };
+                };
+            };
+        };
+    };
+  '';
+
   dts =
     if spec == null
     then null
@@ -201,6 +255,8 @@
     then socDts ''"radxa,rockpi4c", "radxa,rockpi4", "rockchip,rk3399"''
     else if board == "le-potato"
     then socDts ''"libretech,aml-s905x-cc", "amlogic,s905x", "amlogic,meson-gxl"''
+    else if board == "khadas-vim1"
+    then vimDts
     else socDts ''"starfive,visionfive-2-v1.2a", "starfive,visionfive-2-v1.3b", "starfive,jh7110"'';
 
   dtbo =
@@ -232,7 +288,7 @@ in {
         assertion = onHeader;
         message = ''
           janus.hardware.heartbeat is not available on ${board}.
-          The header LED is defined for rpi-zero-2w, rpi2, rpi3, rpi4, rockpi-4c, le-potato, and visionfive2.
+          The header LED is defined for rpi-zero-2w, rpi2, rpi3, rpi4, rockpi-4c, le-potato, khadas-vim1, and visionfive2.
           See docs/10-hardware-support.md §3.8.
         '';
       }

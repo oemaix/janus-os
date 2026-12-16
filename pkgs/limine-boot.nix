@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# Limine BIOS files for the Yanyu image. pkgs/image.nix and tests/limine-bios.nix
-# both use these scripts. docs/10 §3.1, D-0029.
+# Limine files for the Yanyu BIOS image and the NUC hybrid image.
+# pkgs/image.nix and tests/limine-bios.nix both use these scripts.
+# docs/10 §3.1, §3.12, D-0029, D-0092.
 {limine}: {
   # $params is the kernel command line, including init=.
   configScript = ''
@@ -15,6 +16,25 @@
         cmdline: $params
         module_path: boot():/initrd
     EOF
+  '';
+
+  # UEFI removable-media path. limine.conf is the same file the BIOS
+  # stage reads. A hybrid image writes both. docs/10 §3.12, D-0092.
+  uefiScript = ''
+    mkdir -p bootfiles/EFI/BOOT
+    cp ${limine}/share/limine/BOOTX64.EFI bootfiles/EFI/BOOT/BOOTX64.EFI
+    if [ ! -f bootfiles/limine.conf ]; then
+    cat > bootfiles/limine.conf << EOF
+    timeout: 0
+    serial: yes
+    editor_enabled: no
+    /janus
+        protocol: linux
+        kernel_path: boot():/vmlinuz
+        cmdline: $params
+        module_path: boot():/initrd
+    EOF
+    fi
   '';
 
   # $boot_start is the boot partition offset in MiB. Partition 5 is the

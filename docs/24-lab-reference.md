@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-16 |
 
 This file is a quick reference for the lab bench. Read it before
 treating a board profile, or a finished item in *13*, as something the
@@ -37,6 +37,8 @@ until then.
 | Bestv R3300-L | `bestv-r3300-l` | not tested. The unit is in the lab: 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. The profile names `eth0` and installs the p212 FIP and `meson-gxl-s905x-p212.dtb` (D-0088). The booted tree drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR (T-0134). It does not choose a RAM size. No Janus userspace has been booted. Writing the image this tree builds to the soldered eMMC bricks the unit: the DRAM frequency is still the published p212 clock (D-0089, T-0175). The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults still open there are closed (*10* §3.9, D-0082). |
 | Jiesai S65 | `jiesai-s65` | not tested. The unit is in the lab: 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. The same image, including the T-0134 tree edit. This unit has no radio. No Janus userspace has been booted. Writing the image this tree builds to the soldered eMMC bricks the unit (D-0089, T-0175, *10* §3.9, D-0082). |
 | Toybrick TB-RK3399ProD | `toybrick-tb-rk3399prod` | not tested. The unit is in the lab, marked `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. The profile names `eth0` and does not choose a RAM size, an eMMC size, a bootloader, or a device tree. No Janus image has been booted (*10* §3.11, D-0087). |
+| Intel NUC Kit D54250WYK | `intel-nuc-d54250wyk` | not tested. The unit is in the lab. RAM, disk, PCI path, and firmware mode are unread. The profile names `eth0`, takes RAM from the firmware memory map, and installs Limine for legacy BIOS and for UEFI (D-0090, D-0092, T-0177, *10* §3.12). A closure deploy replaces `EFI/BOOT/BOOTX64.EFI` from that closure (T-0183). The Yanyu BIOS-only Limine path is not this recipe. No Janus image has been booted. |
+| Khadas VIM1 | `khadas-vim1` | not tested. The unit is in the lab. The revision is unread. Original VIM1 is PCB V1.2. VIM1 V14 is a different PCB and is rated for DDR3 at 912 MHz. The profile names `eth0` and installs the `khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb`. That ACS trains DDR3 at 768 MHz. The profile does not choose a DRAM frequency (D-0091, T-0176, *10* §3.13). The FAT copy drops the 256 MiB CMA node and disables the mainline Bluetooth node. eMMC HS200 stays (T-0181). No Janus image has been booted. |
 | Raspberry Pi 4 / CM4 | `rpi4` | not tested |
 | Raspberry Pi 3 / 3+ | `rpi3` | not tested |
 | Raspberry Pi 2 v1.1 | `rpi2` | not tested |
@@ -72,7 +74,7 @@ offer that role.
 
 | Feature | Lab |
 |---------|-----|
-| Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Bestv R3300-L and the Jiesai S65 have the D-0088 boot recipe. Writing the image this tree builds to the eMMC bricks the unit (D-0089). No Janus userspace has booted. The Toybrick TB-RK3399ProD is in the lab. That profile does not choose a bootloader or a device tree, and no Janus image has been booted on it. |
+| Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Bestv R3300-L and the Jiesai S65 have the D-0088 boot recipe. Writing the image this tree builds to the eMMC bricks the unit (D-0089). No Janus userspace has booted. The Toybrick TB-RK3399ProD is in the lab. That profile does not choose a bootloader or a device tree, and no Janus image has been booted on it. The Intel NUC D54250WYK and the Khadas VIM1 are in the lab. The NUC image installs Limine for legacy BIOS and for UEFI. The VIM1 image installs the `khadas-vim` FIP. No Janus image has been booted on either. The VIM1 revision is unread. |
 | Play on the board connector | not tested. The boards that may play are *10* §3.10. The image can start Kodi on a generated local file. This bench has not seen the picture. |
 | Soloist (music play) | not tested. Play on the board connector. |
 | Set-top and Kodi (video play) | not tested. The image can start Kodi on a generated local file, bars and a tone. This bench has not seen it. A carrier stream is not configured. |
@@ -92,5 +94,6 @@ offer that role.
 | WireGuard | not tested |
 | A/B slot update | partial. Writing the inactive slot and booting it works. The next boot without `janus-build deploy --confirm` has not been tried, so the return to the previous slot is not tested. |
 
-Figures in *10* §5 are targets for a later bench. ROCK Pi 4C and the
-Yanyu are marked untested there.
+Figures in *10* §5 are targets for a later bench. ROCK Pi 4C, the
+Yanyu, the Intel NUC D54250WYK, and the Khadas VIM1 are marked
+untested there.

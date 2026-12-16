@@ -5,6 +5,8 @@
     ./firmware.nix
     ./x86_64-test.nix
     ./yanyu-stx-r19f.nix
+    ./intel-nuc-d54250wyk.nix
+    ./khadas-vim1.nix
     ./nanopi-r4s.nix
     ./rockpi-4c.nix
     ./le-potato.nix

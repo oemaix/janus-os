@@ -5847,15 +5847,21 @@ in {
       printf 'old cmdline\n' > "$TMPDIR/boot/cmdline.txt"
       printf '%s\n' 'DEFAULT janus' 'LABEL janus' '  LINUX /vmlinuz' '  INITRD /initrd' '  APPEND old' '  FDT /board.dtb' '  FDTDIR /' > "$TMPDIR/boot/extlinux.conf"
       printf '%s\n' 'timeout: 0' '    cmdline: old' > "$TMPDIR/boot/limine.conf"
+      mkdir -p "$TMPDIR/boot/EFI/BOOT" "$closure/etc/janus"
+      printf 'old-efi\n' > "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
+      printf 'new-efi\n' > "$closure/etc/janus/BOOTX64.EFI"
       JANUS_BOOT_DIR=$TMPDIR/boot JANUS_STATE_DIR=$TMPDIR/state bash ${self.packages.${pkgs.stdenv.hostPlatform.system}.bootInstall} install "$closure"
       grep -q "init=$closure/init" "$TMPDIR/boot/cmdline.txt"
       grep -q new-kernel "$TMPDIR/boot/vmlinuz"
       grep -q 'FDT /board.dtb' "$TMPDIR/boot/extlinux.conf"
       grep -q 'FDTDIR /' "$TMPDIR/boot/extlinux.conf"
       grep -q "cmdline: console=ttyS0 init=$closure/init" "$TMPDIR/boot/limine.conf"
+      grep -q new-efi "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
+      grep -q old-efi "$TMPDIR/state/boot-previous/EFI/BOOT/BOOTX64.EFI"
       grep -q old-kernel "$TMPDIR/state/boot-previous/vmlinuz"
       JANUS_BOOT_DIR=$TMPDIR/boot JANUS_STATE_DIR=$TMPDIR/state bash ${self.packages.${pkgs.stdenv.hostPlatform.system}.bootInstall} restore
       grep -q old-kernel "$TMPDIR/boot/vmlinuz"
+      grep -q old-efi "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
       grep -q 'old cmdline' "$TMPDIR/boot/cmdline.txt"
       echo ok > "$out"
     '';
@@ -6375,6 +6381,9 @@ EOF
       refuse "a kernel-params symlink"
       rm -f "$src/kernel-params"
       printf 'console=ttyS0\n' > "$src/kernel-params"
+      mkdir -p "$TMPDIR/boot/EFI/BOOT" "$src/etc/janus"
+      printf 'old-efi\n' > "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
+      printf 'new-efi\n' > "$src/etc/janus/BOOTX64.EFI"
       run_install b
       test ! -h "$TMPDIR/boot/vmlinuz-b"
       test ! -h "$TMPDIR/boot/initrd-b"
@@ -6386,6 +6395,7 @@ EOF
       grep -q '^DEFAULT slot-b$' "$TMPDIR/boot/extlinux.conf"
       grep -q 'janus.slot=b' "$TMPDIR/boot/cmdline.txt"
       test "$(grep -m1 '^/slot-' "$TMPDIR/boot/limine.conf")" = /slot-b
+      grep -q new-efi "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
       grep -q '^kernel=vmlinuz-b$' "$TMPDIR/boot/config.txt"
       grep -q '^initramfs initrd-b followkernel$' "$TMPDIR/boot/config.txt"
       test "$(tr -d '[:space:]' < "$TMPDIR/boot/slot")" = b
@@ -6393,6 +6403,7 @@ EOF
       test "$(tr -d '[:space:]' < "$TMPDIR/boot/slot")" = a
       grep -q '^DEFAULT slot-a$' "$TMPDIR/boot/extlinux.conf"
       test "$(grep -m1 '^/slot-' "$TMPDIR/boot/limine.conf")" = /slot-a
+      grep -q old-efi "$TMPDIR/boot/EFI/BOOT/BOOTX64.EFI"
       grep -q '^kernel=vmlinuz$' "$TMPDIR/boot/config.txt"
       grep -q '^initramfs initrd followkernel$' "$TMPDIR/boot/config.txt"
       run_install a
@@ -9041,6 +9052,8 @@ EOF
     bare = board: one board {};
     vm = bare "x86_64-test";
     yanyu = bare "yanyu-stx-r19f";
+    nuc = bare "intel-nuc-d54250wyk";
+    vim1 = bare "khadas-vim1";
     r4s = bare "nanopi-r4s";
     r4sPlus = one "nanopi-r4s" {
       nic = {
@@ -9192,6 +9205,20 @@ EOF
       ${eq yanyu "USB_STORAGE" "m"}
       ${eq yanyu "BLK_DEV_NVME" "n"}
       ${eq yanyu "DRM" "n"}
+      ${eq nuc "E1000E" "m"}
+      ${eq nuc "SATA_AHCI" "m"}
+      ${eq nuc "USB_STORAGE" "m"}
+      ${eq nuc "BLK_DEV_NVME" "n"}
+      ${eq nuc "VIRTIO_NET" "n"}
+      ${eq nuc "DRM" "n"}
+      ${eq vim1 "DWMAC_MESON" "m"}
+      ${eq vim1 "MESON_GXL_PHY" "m"}
+      ${eq vim1 "MMC_MESON_GX" "y"}
+      ${eq vim1 "ARCH_MESON" "y"}
+      ${eq vim1 "PINCTRL" "y"}
+      ${eq vim1 "RESET_CONTROLLER" "y"}
+      ${eq vim1 "E1000E" "n"}
+      ${eq vim1 "DRM" "n"}
       ${eq r4s "R8169" "m"}
       ${eq r4s "DWMAC_ROCKCHIP" "m"}
       ${eq r4s "REALTEK_PHY" "m"}
@@ -11066,6 +11093,22 @@ EOF
         janus.access.ssh.authorizedKeys = [key];
       }
     ];
+    vim13 = mk [
+      {
+        janus.hardware.board = "khadas-vim1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.hardware.heartbeat.enable = true;
+        janus.hardware.heartbeat.pin = 13;
+      }
+    ];
+    vim15 = mk [
+      {
+        janus.hardware.board = "khadas-vim1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.hardware.heartbeat.enable = true;
+        janus.hardware.heartbeat.pin = 15;
+      }
+    ];
     plain = value: builtins.unsafeDiscardStringContext value;
     ledPatch = os:
       lib.findFirst (p: p.name == "janus-heartbeat-led") (throw "missing heartbeat patch") os.config.boot.kernelPatches;
@@ -11121,6 +11164,8 @@ EOF
       printf '%s\n' ${lib.escapeShellArg (plain rock.config.system.build.janusHeartbeatDts)} > rock.dts
       printf '%s\n' ${lib.escapeShellArg (plain potato.config.system.build.janusHeartbeatDts)} > potato.dts
       printf '%s\n' ${lib.escapeShellArg (plain vf2.config.system.build.janusHeartbeatDts)} > vf2.dts
+      printf '%s\n' ${lib.escapeShellArg (plain vim13.config.system.build.janusHeartbeatDts)} > vim13.dts
+      printf '%s\n' ${lib.escapeShellArg (plain vim15.config.system.build.janusHeartbeatDts)} > vim15.dts
 
       grep -q 'gpios = <&gpio 4 0>;' rpi4.dts
       if grep -q 'pinctrl-0' rpi4.dts; then
@@ -11136,6 +11181,14 @@ EOF
       grep -q 'gpios = <&gpio2 11 0>;' rock.dts
       grep -q 'gpios = <&gpio 93 0>;' potato.dts
       grep -q 'gpios = <&sysgpio 38 0>;' vf2.dts
+      grep -q 'gpios = <&gpio 20 0>;' vim13.dts
+      if grep -q 'uart_AO_B' vim13.dts; then
+        echo "VIM1 pin 13 disables the UART" >&2
+        exit 1
+      fi
+      grep -q 'target = <&uart_AO_B>;' vim15.dts
+      grep -q 'status = "disabled";' vim15.dts
+      grep -q 'gpios = <&gpio_ao 5 0>;' vim15.dts
       grep -q 'linux,default-trigger = "heartbeat"' rock.dts
 
       dtc -@ -I dts -O dtb -o zero.dtbo zero.dts
@@ -11312,7 +11365,7 @@ EOF
       printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
       printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=ttyAML0,115200n8
       printf '%s\n' ${lib.escapeShellArg params} | grep -qw gpt
-      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq 'cma=|mem='; then
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
         echo ${lib.escapeShellArg "${board} sets a RAM or CMA size"} >&2
         exit 1
       fi
@@ -11485,7 +11538,7 @@ EOF
         else "no"
       } = no
       printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
-      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq 'cma=|mem='; then
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
         echo "toybrick sets a RAM size or a CMA size" >&2
         exit 1
       fi
@@ -11537,6 +11590,338 @@ EOF
         class = "wifi";
         match.onboard = true;
       };
+    }
+  ];
+  # Intel NUC D54250WYK. One eth0. Limine for legacy BIOS and UEFI.
+  # FR-HW-013, D-0092, T-0177.
+  eval-nuc = let
+    os = mk [
+      {
+        janus.hardware.board = "intel-nuc-d54250wyk";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.network.wans.uplink = {
+          uplink = "eth0";
+          mode = "dhcp";
+          role = "default";
+        };
+      }
+    ];
+    kern = mk [
+      {
+        janus.hardware.board = "intel-nuc-d54250wyk";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.system.kernelProfile = "matched";
+      }
+    ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = name: tri (patchOf kern).structuredExtraConfig.${name};
+    wan = os.config.systemd.network.networks."40-wan-uplink";
+    listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
+    params = lib.concatStringsSep " " os.config.boot.kernelParams;
+    image = os.config.system.build.janusBoardImage;
+  in
+    pkgs.runCommand "eval-nuc" {} ''
+      set -eu
+      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+      test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
+      test ${lib.escapeShellArg (image.dtbName or "")} = ""
+      test ${lib.escapeShellArg (image.firmwareInstall or "")} = ""
+      test ${
+        if image.limineBios or false
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if image.limineUefi or false
+        then "yes"
+        else "no"
+      } = yes
+      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 1
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=tty0
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
+        echo "nuc sets a RAM size or a CMA size" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw ahci
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw e1000e
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw usb_storage
+      test ${lib.escapeShellArg (sym "E1000E")} = m
+      test ${lib.escapeShellArg (sym "SATA_AHCI")} = m
+      test ${lib.escapeShellArg (sym "USB_STORAGE")} = m
+      test ${lib.escapeShellArg (sym "BLK_DEV_NVME")} = n
+      test ${lib.escapeShellArg (sym "DRM")} = n
+      test -e ${lib.escapeShellArg os.config.environment.etc."janus/BOOTX64.EFI".source}
+      echo ok > "$out"
+    '';
+  eval-nuc-limine = fail "eval-nuc-limine" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      system.build.janusBoardImage.limineUefi = false;
+    }
+  ];
+  eval-nuc-offset = fail "eval-nuc-offset" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.storage.firmwareOffsetMiB = 0;
+    }
+  ];
+  eval-nuc-radio = fail "eval-nuc-radio" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.peripherals.radio = {
+        class = "wifi";
+        match.onboard = true;
+      };
+    }
+  ];
+  eval-nuc-heartbeat = fail "eval-nuc-heartbeat" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.heartbeat.enable = true;
+    }
+  ];
+  # Khadas VIM1. One eth0. khadas-vim FIP, no DRAM clock. FR-HW-014, T-0176.
+  eval-vim1 = let
+    os = mk [
+      {
+        janus.hardware.board = "khadas-vim1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.network.wans.uplink = {
+          uplink = "eth0";
+          mode = "dhcp";
+          role = "default";
+        };
+      }
+    ];
+    kern = mk [
+      {
+        janus.hardware.board = "khadas-vim1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.system.kernelProfile = "matched";
+      }
+    ];
+    patchOf = os:
+      lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
+    tri = v:
+      if v ? content
+      then v.content.tristate or ""
+      else v.tristate or "";
+    sym = name: tri (patchOf kern).structuredExtraConfig.${name};
+    wan = os.config.systemd.network.networks."40-wan-uplink";
+    listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
+    params = lib.concatStringsSep " " os.config.boot.kernelParams;
+    image = os.config.system.build.janusBoardImage;
+  in
+    pkgs.runCommand "eval-vim1" {} ''
+      set -eu
+      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+      test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
+      test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-khadas-vim.dtb
+      test -n ${lib.escapeShellArg (image.firmwareInstall or "")}
+      test ${
+        if image.amlogicSd or false
+        then "yes"
+        else "no"
+      } = yes
+      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 3
+      test ${
+        if image ? emmcLimitMiB
+        then "yes"
+        else "no"
+      } = no
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=ttyAML0,115200n8
+      printf '%s\n' ${lib.escapeShellArg params} | grep -qw gpt
+      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
+        echo "vim1 sets a RAM size or a CMA size" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (image.firmwareInstall or "")} | grep -q u-boot.gxl.sd.bin
+      printf '%s\n' ${lib.escapeShellArg (image.bootExtra or "")} | grep -q /reserved-memory/linux,cma
+      printf '%s\n' ${lib.escapeShellArg (image.bootExtra or "")} | grep -q serial@84c0/bluetooth
+      printf '%s\n' ${lib.escapeShellArg (image.bootExtra or "")} | grep -q mmc-hs200-1_8v
+      if printf '%s\n' ${lib.escapeShellArg (image.bootExtra or "")} | grep -q 50000000; then
+        echo "vim1 caps eMMC at the p212 50 MHz edit" >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg (image.firmwareInstall or "")} | grep -Eq 'lepotato|p212|libretech'; then
+        echo "vim1 firmware install names another board" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw mmc_block
+      if printf '%s\n' ${lib.escapeShellArg listed} | grep -qw meson-gx-mmc; then
+        echo "vim1 initrd lists meson-gx-mmc" >&2
+        exit 1
+      fi
+      test ${lib.escapeShellArg (sym "ARCH_MESON")} = y
+      test ${lib.escapeShellArg (sym "DWMAC_MESON")} = m
+      test ${lib.escapeShellArg (sym "MESON_GXL_PHY")} = m
+      test ${lib.escapeShellArg (sym "MMC_MESON_GX")} = y
+      test ${lib.escapeShellArg (sym "DRM")} = n
+      echo ok > "$out"
+    '';
+  eval-vim1-dtb = fail "eval-vim1-dtb" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      system.build.janusBoardImage = {
+        dtbName = "meson-gxl-s905x-libretech-cc.dtb";
+      };
+    }
+  ];
+  eval-vim1-offset = fail "eval-vim1-offset" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.storage.firmwareOffsetMiB = 0;
+    }
+  ];
+  eval-vim1-radio = fail "eval-vim1-radio" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.peripherals.radio = {
+        class = "wifi";
+        match.onboard = true;
+      };
+    }
+  ];
+  eval-vim1-heartbeat = fail "eval-vim1-heartbeat" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.heartbeat.enable = true;
+    }
+  ];
+  eval-vim1-heartbeat-pin11 = fail "eval-vim1-heartbeat-pin11" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.heartbeat.enable = true;
+      janus.hardware.heartbeat.pin = 11;
+    }
+  ];
+  eval-vim1-heartbeat-pin12 = fail "eval-vim1-heartbeat-pin12" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.heartbeat.enable = true;
+      janus.hardware.heartbeat.pin = 12;
+    }
+  ];
+  # FR-HW-013 and FR-HW-014. Recognition stays off both boards.
+  # NUC synthesis stays off. VIM1 synthesis is allowed.
+  eval-speech-asr-nuc = fail "eval-speech-asr-nuc" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.asr.enable = true;
+    }
+  ];
+  eval-speech-tts-nuc = fail "eval-speech-tts-nuc" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.tts.enable = true;
+      janus.edge.speech.tts.voice = "en_US-lessac-medium";
+    }
+  ];
+  eval-speech-asr-vim1 = fail "eval-speech-asr-vim1" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.asr.enable = true;
+    }
+  ];
+  eval-speech-tts-vim1 = let
+    os = mk [
+      {
+        janus.hardware.board = "khadas-vim1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.edge.api.enable = true;
+        janus.edge.api.tokenSecret = "edge-api-router";
+        janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+        janus.edge.speech.tts.enable = true;
+        janus.edge.speech.tts.voice = "en_US-lessac-medium";
+      }
+    ];
+  in
+    pkgs.runCommand "eval-speech-tts-vim1" {} ''
+      test ${
+        if os.config.environment.etc ? "janus/speech.json"
+        then "yes"
+        else "no"
+      } = yes
+      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+      echo ok > "$out"
+    '';
+  eval-video-nuc = pass "eval-video-nuc" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-video-nuc-dp = pass "eval-video-nuc-dp" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "dp";
+    }
+  ];
+  eval-video-nuc-vga = fail "eval-video-nuc-vga" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "vga";
+    }
+  ];
+  eval-video-vim1 = pass "eval-video-vim1" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    }
+  ];
+  eval-player-nuc = pass "eval-player-nuc" [
+    {
+      janus.hardware.board = "intel-nuc-d54250wyk";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
+    }
+  ];
+  eval-player-vim1 = pass "eval-player-vim1" [
+    {
+      janus.hardware.board = "khadas-vim1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
     }
   ];
   # janus.video lights the named connector without Kodi. D-0085.
@@ -11611,6 +11996,8 @@ EOF
       ${dark "le-potato"}
       ${dark "rpi4"}
       ${dark "yanyu-stx-r19f"}
+      ${dark "intel-nuc-d54250wyk"}
+      ${dark "khadas-vim1"}
       echo unset
       test ${lib.escapeShellArg (sym unset "DRM")} = n
       if printf '%s\n' ${lib.escapeShellArg (params unset)} | grep -q '^video='; then
@@ -11666,6 +12053,20 @@ EOF
       '')}
       ${lit "yanyu-stx-r19f" "vga" "1920x1080@60" "VGA-1" (os: ''
         test ${lib.escapeShellArg (sym os "DRM_I915")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "intel-nuc-d54250wyk" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_I915")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "intel-nuc-d54250wyk" "dp" "1920x1080@60" "DP-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_I915")} = m
+        test ${lib.escapeShellArg (sym os "SOUND")} = n
+      '')}
+      ${lit "khadas-vim1" "hdmi" "1920x1080@60" "HDMI-A-1" (os: ''
+        test ${lib.escapeShellArg (sym os "DRM_MESON")} = m
+        test ${lib.escapeShellArg (sym os "DRM_MESON_DW_HDMI")} = m
+        test ${lib.escapeShellArg (sym os "DRM_DW_HDMI_I2S_AUDIO")} = n
         test ${lib.escapeShellArg (sym os "SOUND")} = n
       '')}
       echo standard
@@ -12296,6 +12697,9 @@ EOF
     yanyu = play "yanyu-stx-r19f" "vga" "1920x1080@60";
     rock = play "rockpi-4c" "hdmi" "1920x1080@60";
     guest = play "x86_64-test" "virtio" null;
+    nuc = play "intel-nuc-d54250wyk" "hdmi" "1920x1080@60";
+    nucDp = play "intel-nuc-d54250wyk" "dp" "1920x1080@60";
+    vim1 = play "khadas-vim1" "hdmi" "1920x1080@60";
     off = one "le-potato" {};
     patchOf = os:
       lib.findFirst (p: p.name == "janus-kernel-matched") (throw "missing matched kernel patch") os.config.boot.kernelPatches;
@@ -12361,6 +12765,20 @@ EOF
       test ${lib.escapeShellArg (unit guest).environment.JANUS_PLAYER_CONNECTOR} = Virtual-1
       test -z ${lib.escapeShellArg (unit guest).environment.JANUS_PLAYER_HDMI}
       test ${lib.escapeShellArg (pkgOf guest "kodi-gbm-vaapi").pname} = kodi-gbm-vaapi
+      test ${lib.escapeShellArg (unit nuc).environment.JANUS_PLAYER_CONNECTOR} = hdmi
+      test ${lib.escapeShellArg (unit nuc).environment.JANUS_PLAYER_HDMI} = 0
+      test ${lib.escapeShellArg (pkgOf nuc "kodi-gbm-vaapi").pname} = kodi-gbm-vaapi
+      test ${lib.escapeShellArg (sym nuc "DRM_I915")} = m
+      test ${lib.escapeShellArg (sym nuc "SND_HDA_CODEC_HDMI")} = m
+      test ${lib.escapeShellArg (unit nucDp).environment.JANUS_PLAYER_CONNECTOR} = dp
+      test ${lib.escapeShellArg (unit nucDp).environment.JANUS_PLAYER_HDMI} = 0
+      test ${lib.escapeShellArg (pkgOf nucDp "kodi-gbm-vaapi").pname} = kodi-gbm-vaapi
+      test ${lib.escapeShellArg (sym nucDp "DRM_I915")} = m
+      test ${lib.escapeShellArg (sym nucDp "SND_HDA_CODEC_HDMI")} = m
+      test ${lib.escapeShellArg (unit vim1).environment.JANUS_PLAYER_CONNECTOR} = hdmi
+      test ${lib.escapeShellArg (pkgOf vim1 "kodi-gbm-amlogic").pname} = kodi-gbm-amlogic
+      test ${lib.escapeShellArg (sym vim1 "VIDEO_MESON_VDEC")} = m
+      test ${lib.escapeShellArg (sym vim1 "DRM_DW_HDMI_I2S_AUDIO")} = m
       if printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " guest.config.boot.kernelParams)} | grep -q '^video='; then
         echo "virtio sets a kernel video mode" >&2
         exit 1

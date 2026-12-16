@@ -73,6 +73,8 @@ in
       };
     };
     matchedYanyu = matched "yanyu-stx-r19f" {};
+    matchedNuc = matched "intel-nuc-d54250wyk" {};
+    matchedVim1 = matched "khadas-vim1" {};
     matchedRock = matched "rockpi-4c" {};
     matchedPotato = matched "le-potato" {
       janus.hardware.peripherals.cell = {
@@ -118,6 +120,19 @@ in
     matchedYanyuVideo = matched "yanyu-stx-r19f" {
       janus.video.enable = true;
       janus.video.output = "vga";
+    };
+    matchedNucVideo = matched "intel-nuc-d54250wyk" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+    };
+    matchedNucPlayerDp = matched "intel-nuc-d54250wyk" {
+      janus.video.enable = true;
+      janus.video.output = "dp";
+      janus.setTop.player.enable = true;
+    };
+    matchedVim1Video = matched "khadas-vim1" {
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
     };
     # Player on. The attrset does not run generate-config.pl. T-0118.
     matchedPotatoPlayer = matched "le-potato" {
@@ -238,6 +253,15 @@ in
     off aarch64 USB_NET_CDC_NCM "$matchedR4sNic"
     exact x86_64 E1000E m "$matchedYanyu"
     exact x86_64 SATA_AHCI m "$matchedYanyu"
+    exact x86_64 E1000E m "$matchedNuc"
+    exact x86_64 SATA_AHCI m "$matchedNuc"
+    exact x86_64 USB_STORAGE m "$matchedNuc"
+    exact x86_64 BLK_DEV_NVME n "$matchedNuc"
+    exact x86_64 SATA_MOBILE_LPM_POLICY 3 "$matchedNuc"
+    each aarch64 "$matchedVim1" on ARCH_MESON PINCTRL RESET_CONTROLLER
+    exact aarch64 MMC_MESON_GX y "$matchedVim1"
+    exact aarch64 DWMAC_MESON m "$matchedVim1"
+    exact aarch64 MESON_GXL_PHY m "$matchedVim1"
     exact x86_64 USB_STORAGE m "$matchedYanyu"
     exact x86_64 SATA_MOBILE_LPM_POLICY 3 "$matchedYanyu"
     exact aarch64 MMC_DW_ROCKCHIP m "$matchedRock"
@@ -355,6 +379,18 @@ in
     exact x86_64 DRM_I915 m "$matchedYanyuVideo"
     exact x86_64 DRM_FBDEV_EMULATION y "$matchedYanyuVideo"
     exact x86_64 SOUND n "$matchedYanyuVideo"
+    exact x86_64 DRM_I915 m "$matchedNucVideo"
+    exact x86_64 DRM_FBDEV_EMULATION y "$matchedNucVideo"
+    exact x86_64 SOUND n "$matchedNucVideo"
+    exact x86_64 DRM_I915 m "$matchedNucPlayerDp"
+    exact x86_64 SND_HDA_INTEL m "$matchedNucPlayerDp"
+    exact x86_64 SND_HDA_CODEC_HDMI m "$matchedNucPlayerDp"
+    exact x86_64 SND_HDA_HWDEP y "$matchedNucPlayerDp"
+    exact x86_64 SOUND m "$matchedNucPlayerDp"
+    exact aarch64 DRM_MESON m "$matchedVim1Video"
+    exact aarch64 DRM_MESON_DW_HDMI m "$matchedVim1Video"
+    off aarch64 DRM_DW_HDMI_I2S_AUDIO "$matchedVim1Video"
+    exact aarch64 SOUND n "$matchedVim1Video"
     # Player on Le Potato. generate-config.pl, not the attrset. T-0118.
     exact aarch64 MEDIA_SUPPORT y "$matchedPotatoPlayer"
     exact aarch64 STAGING_MEDIA y "$matchedPotatoPlayer"

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-16 |
 
 ## 1. Principles
 
@@ -101,6 +101,13 @@ D-0087). It does not choose a bootloader, a device tree, or an eMMC
 size. The lab unit is 32 GiB eMMC and 6 GiB RAM, with 4 GiB usable and
 2 GiB reserved for the NPU. Other variants exist, so the profile sets
 no eMMC limit. The 7456 MiB check is the television boards' user area.
+`intel-nuc-d54250wyk` and `khadas-vim1` are board ids of that
+kind (*10* §3.12, §3.13, D-0090, D-0091). The NUC image installs
+Limine for legacy BIOS and for UEFI (D-0092). Secure Boot must be
+off. The kernel takes RAM from the firmware memory map. The VIM1
+image installs the `khadas-vim` FIP and
+`meson-gxl-s905x-khadas-vim.dtb`. That ACS trains DDR3 at 768 MHz.
+The VIM1 lab revision is unread, so the profile sets no eMMC size.
 
 This template is a **separate git repository** from Janus OS. The user
 clones nothing of the OS for day-to-day use. The first command is
@@ -136,10 +143,11 @@ router go through hot overrides instead.
 
 | Board | System | Binary cache | Default build strategy |
 |-------|--------|--------------|------------------------|
-| RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato, Bestv R3300-L, Jiesai S65 | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
+| RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato, Bestv R3300-L, Jiesai S65, Khadas VIM1 | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
 | RPi 2 (BCM2836) | `armv7l-linux` | none (community only) | cross-compilation required; expect long builds; Tier 3 |
 | VisionFive 2 | `riscv64-linux` | none | cross-compilation; Tier 3 |
 | Yanyu STX-R19F and the test target | `x86_64-linux` | yes | native on the build host. The STX-R19F image boots with Limine on legacy BIOS, not UEFI. |
+| Intel NUC D54250WYK | `x86_64-linux` | yes | native on the build host. The image installs Limine for legacy BIOS and for UEFI (D-0092). Secure Boot must be off. |
 
 `mkRouter` selects `crossSystem` when `janus.build.strategy = "cross"`,
 defaulting to `"emulated"` for aarch64 and `"cross"` for the others. Users
@@ -204,8 +212,11 @@ The image builder is a Nix derivation (no root, no loop mounts) that:
 3. Writes the partition table with labels and PARTUUIDs, installs raw
    U-Boot/SPL at the profile offsets, concatenates partitions. Le Potato
    keeps the FIP at sector 1 and a DOS table plus a backup GPT (D-0055,
-   *10* §3.6). On the Yanyu image, `limine bios-install` writes stage 1
-   into the image file and stage 2 into `JANUS_BIOS`.
+   *10* §3.6). The Khadas VIM1 image uses that same GXL layout with the
+   `khadas-vim` FIP (*10* §3.13). On the Yanyu image, `limine
+   bios-install` writes stage 1 into the image file and stage 2 into
+   `JANUS_BIOS`. The NUC image does that and also writes
+   `EFI/BOOT/BOOTX64.EFI` (D-0092).
 4. Emits `janus-<host>.img` plus `.img.zst`, `SHA256SUMS`,
    `build.json` (provenance, including `configRevision`), and
    `layout.env`. `layout.env` records `boot_start_mib`. Other boards
@@ -263,8 +274,9 @@ starts from an empty state partition.
 2. `ssh` to router; remount `/nix` and `/boot` read-write for the session.
 3. `nix copy --to ssh://router` the closure (`nix-store --import` fallback
    as there is no daemon).
-4. Update boot entry and `/nix/var/nix/profiles/system`; remount read-only;
-   `reboot`.
+4. Update boot entry and `/nix/var/nix/profiles/system`. A closure that
+   ships `etc/janus/BOOTX64.EFI` also replaces `EFI/BOOT/BOOTX64.EFI`.
+   Remount read-only; `reboot`.
 5. Rollback: previous generation is kept in the boot menu for one boot
    (`janus-build deploy --confirm` after successful boot marks it good; otherwise
    the boot script falls back).
@@ -297,7 +309,9 @@ Partition 5 stays the Limine BIOS gap. Slot B is GPT partitions 6 and 7.
 
 `janus-build deploy` on a host with the option set writes the new root
 and store images onto the inactive slot, updates that slot's kernel and
-command line, and then changes the boot entry. `kernel` and `initrd` in
+command line, and then changes the boot entry. A closure that ships
+`etc/janus/BOOTX64.EFI` also replaces `EFI/BOOT/BOOTX64.EFI`, and a slot
+rollback puts the previous EFI file back (T-0183). `kernel` and `initrd` in
 that closure are absolute symlinks into `/nix/store`. The installer reads
 those targets from the inactive Nix partition. The command line still
 carries `init=<closure>/init`. On a Raspberry Pi image

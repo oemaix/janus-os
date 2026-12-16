@@ -71,8 +71,9 @@ Read this file before answering a question about using Janus OS.
   `janus.video.enable` defaults to false. There is no input and no CEC
   switch. Setting `output` or `mode` while it is false fails evaluation.
   `output` must be a name docs/10 §3.10 lists for that board: `hdmi` on
-  one HDMI port, `hdmi0` or `hdmi1` on the Pi 4, `vga` on the Yanyu.
-  `edp`, `dsi`, and CVBS fail. `compact` fails while `enable` is true.
+  one HDMI port, `hdmi0` or `hdmi1` on the Pi 4, `vga` on the Yanyu,
+  `hdmi` or `dp` on the Intel NUC D54250WYK. The Khadas VIM1 accepts
+  `hdmi`. `edp`, `dsi`, and CVBS fail. `compact` fails while `enable` is true.
   `enable` may be true with `output` unset, and then no scanout driver
   is added. `matched` keeps that connector's driver only when both are
   set. While `janus.audio.enable` is false, the picture plays with no
@@ -202,7 +203,10 @@ Read this file before answering a question about using Janus OS.
   True blinks one LED with the kernel `heartbeat` trigger. `pin` defaults
   to header pin 7 and is one of 7, 11, 12, 13, 15, 16. Le Potato pin 11
   fails evaluation when the switch is on. A board without this 40-pin
-  header fails evaluation when the switch is on. True rebuilds the kernel.
+  header fails evaluation when the switch is on: the NanoPi R4S, the
+  Yanyu, the Intel NUC D54250WYK, and the test VM. On the Khadas VIM1
+  the default pin 7 fails. Pins 13, 15, and 16 are GPIOs. Pins 7, 11,
+  and 12 are not. True rebuilds the kernel.
 - `janus.monitoring.flows.export.collector` exports IPFIX (default, port
   4739) or NetFlow v9. Null leaves export off. The ring is 8192 flows
   in memory.
@@ -232,6 +236,23 @@ Read this file before answering a question about using Janus OS.
   The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once
   the faults still open there are closed. The measured work stays on
   branch `hw/s65-r3300l-boot`.
+- Intel NUC D54250WYK (`intel-nuc-d54250wyk`, D-0090, D-0092,
+  docs/10 §3.12) names `eth0` and installs Limine for legacy BIOS and
+  for UEFI. Secure Boot must be off. A closure deploy replaces
+  `EFI/BOOT/BOOTX64.EFI` from that closure, and a rollback puts the
+  previous file back (T-0183). The kernel takes RAM from the
+  firmware memory map. The Yanyu BIOS-only Limine path is not this
+  image (D-0029, T-0177). The lab firmware mode is unread. The image
+  has not been booted.
+- Khadas VIM1 (`khadas-vim1`, D-0091, docs/10 §3.13) names `eth0` and
+  installs the `khadas-vim` FIP and
+  `meson-gxl-s905x-khadas-vim.dtb`. That ACS trains DDR3 at 768 MHz.
+  Original VIM1 and VIM1 V14 share that image. The profile does not
+  choose a DRAM frequency. The lab revision is unread (T-0176). The
+  onboard radio stays undeclared (T-0179). The FAT copy drops the
+  256 MiB `linux,cma` node and disables the mainline Bluetooth node.
+  eMMC HS200 stays (T-0181). The image has not been
+  booted.
 - StarFive VisionFive 2 (D-0047) uses one GPT image for SD, eMMC, and
   NVMe. The prerequisite is U-Boot 2026.04 already in QSPI, both boot
   pins low. Older firmware is not a boot path. Janus does not write the
@@ -362,10 +383,12 @@ Read this file before answering a question about using Janus OS.
   `tts.voice` is a locked id `ll_CC-name-quality`. `asr.language` is
   unset or a language id of that `base` model. Recognition fails on
   `rpi-zero-2w`, `rpi2`, `rpi3`, `le-potato`, `visionfive2`,
-  `bestv-r3300-l`, and `jiesai-s65`.
-  Synthesis fails on `rpi-zero-2w` and `visionfive2`. The Pi 2, the Pi 3,
-  Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis
-  only. `toybrick-tb-rk3399prod` may enable either. The lab unit leaves
+  `bestv-r3300-l`, `jiesai-s65`, `intel-nuc-d54250wyk`, and
+  `khadas-vim1`.
+  Synthesis fails on `rpi-zero-2w`, `visionfive2`, and
+  `intel-nuc-d54250wyk`. The Pi 2, the Pi 3,
+  Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1
+  may enable synthesis only. `toybrick-tb-rk3399prod` may enable either. The lab unit leaves
   4 GiB usable, and the profile does not name that SKU. The accelerator
   does not run speech. `janus.edge` is a namespace and has no switch.
   `janus.edge.llm` is not an option yet. Do not invent an option outside

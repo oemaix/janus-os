@@ -163,7 +163,10 @@ in {
         '';
       }
       {
-        assertion = lib.all (p: builtins.match ".*(cma|mem)=.*" p == null) config.boot.kernelParams;
+        # iomem= contains the letters mem=. Require a non-letter before mem= or cma=. T-0182.
+        assertion = lib.all (
+          p: builtins.match "(^|.*[^A-Za-z])(cma|mem)=.*" p == null
+        ) config.boot.kernelParams;
         message = ''
           ${board} does not set a RAM size or a CMA size (FR-STB-007).
         '';

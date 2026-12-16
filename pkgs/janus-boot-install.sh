@@ -17,6 +17,17 @@ remount_boot() {
   fi
 }
 
+# The NUC closure ships this file. A closure without it leaves the
+# flashed EFI file in place. T-0183.
+install_limine_efi() {
+  src=$1
+  if [ ! -f "${boot}/limine.conf" ] || [ ! -e "$src" ]; then
+    return 0
+  fi
+  mkdir -p "${boot}/EFI/BOOT"
+  cp -L "$src" "${boot}/EFI/BOOT/BOOTX64.EFI"
+}
+
 save_previous() {
   rm -rf "$prev"
   mkdir -p "$prev"
@@ -28,6 +39,10 @@ save_previous() {
   if [ -f "${boot}/extlinux/extlinux.conf" ]; then
     mkdir -p "${prev}/extlinux"
     cp -a "${boot}/extlinux/extlinux.conf" "${prev}/extlinux/extlinux.conf"
+  fi
+  if [ -f "${boot}/EFI/BOOT/BOOTX64.EFI" ]; then
+    mkdir -p "${prev}/EFI/BOOT"
+    cp -a "${boot}/EFI/BOOT/BOOTX64.EFI" "${prev}/EFI/BOOT/BOOTX64.EFI"
   fi
 }
 
@@ -92,6 +107,7 @@ install_closure() {
       esac
     done < "${prev}/limine.conf" > "${boot}/limine.conf"
   fi
+  install_limine_efi "${closure}/etc/janus/BOOTX64.EFI"
 }
 
 restore_boot() {
@@ -107,6 +123,10 @@ restore_boot() {
   if [ -f "${prev}/extlinux/extlinux.conf" ]; then
     mkdir -p "${boot}/extlinux"
     cp -a "${prev}/extlinux/extlinux.conf" "${boot}/extlinux/extlinux.conf"
+  fi
+  if [ -f "${prev}/EFI/BOOT/BOOTX64.EFI" ]; then
+    mkdir -p "${boot}/EFI/BOOT"
+    cp -a "${prev}/EFI/BOOT/BOOTX64.EFI" "${boot}/EFI/BOOT/BOOTX64.EFI"
   fi
 }
 
@@ -250,6 +270,8 @@ install_slot() {
   fi
   rel=${closure#/nix}
   src="${store}${rel}"
+  # rewrite_extlinux and limine_prefer assign src. Keep the closure path.
+  closure_src=$src
   missing=0
   kern_file=$(slot_store_file "${src}/kernel") || missing=1
   initrd_file=$(slot_store_file "${src}/initrd") || missing=1
@@ -293,6 +315,14 @@ install_slot() {
     limine_prefer "$slot" "$params" "${boot}/limine.conf" "${boot}/limine.conf.new"
     mv "${boot}/limine.conf.new" "${boot}/limine.conf"
   fi
+  efi_file=$(slot_store_file "${closure_src}/etc/janus/BOOTX64.EFI" || true)
+  if [ -n "$efi_file" ]; then
+    if [ -f "${boot}/EFI/BOOT/BOOTX64.EFI" ]; then
+      mkdir -p "${state}/efi-previous/EFI/BOOT"
+      cp -a "${boot}/EFI/BOOT/BOOTX64.EFI" "${state}/efi-previous/EFI/BOOT/BOOTX64.EFI"
+    fi
+    install_limine_efi "$efi_file"
+  fi
   write_pi_boot "$kern" "$initrd_name"
   printf '%s\n' "$slot" > "${boot}/slot"
   sync || true
@@ -308,6 +338,10 @@ restore_slot() {
     *) return 0 ;;
   esac
   remount_boot
+  if [ -f "${state}/efi-previous/EFI/BOOT/BOOTX64.EFI" ]; then
+    mkdir -p "${boot}/EFI/BOOT"
+    cp -a "${state}/efi-previous/EFI/BOOT/BOOTX64.EFI" "${boot}/EFI/BOOT/BOOTX64.EFI"
+  fi
   if [ -f "${boot}/cmdline-${slot}.txt" ]; then
     cp -a "${boot}/cmdline-${slot}.txt" "${boot}/cmdline.txt"
   fi

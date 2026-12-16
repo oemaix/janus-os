@@ -66,6 +66,8 @@ let
     "rpi2"
     "rpi3"
     "rpi4"
+    "khadas-vim1"
+    "intel-nuc-d54250wyk"
   ];
   playback = cfg.playback.output;
   recording = cfg.recording.input;

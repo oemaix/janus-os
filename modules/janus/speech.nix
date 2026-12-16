@@ -27,7 +27,8 @@
   # Synthesis is the smaller program. Le Potato and the two television
   # boards are the S905 class. The Bestv and Jiesai lab units are 1 GiB
   # (docs/10 §3.9).
-  ttsBoards = asrBoards ++ ["rpi2" "rpi3" "le-potato" "bestv-r3300-l" "jiesai-s65"];
+  # VIM1 is the published 2 GiB S905X board. Recognition stays the 4 GiB fit.
+  ttsBoards = asrBoards ++ ["rpi2" "rpi3" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
   voiceForm = id: builtins.match "[a-z][a-z]_[A-Z][A-Z]-[A-Za-z0-9_]+-(x_low|low|medium|high)" id != null;
   on = cfg.asr.enable || cfg.tts.enable;
   local = (cfg.asr.enable && audio.recording.input != null) || (cfg.tts.enable && audio.playback.output != null);
@@ -154,14 +155,14 @@ in {
         assertion = !cfg.asr.enable || lib.elem board asrBoards;
         message = ''
           janus.edge.speech.asr.enable cannot run on ${board}.
-          Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65.
+          Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1.
         '';
       }
       {
         assertion = !cfg.tts.enable || lib.elem board ttsBoards;
         message = ''
           janus.edge.speech.tts.enable cannot run on ${board}.
-          Synthesis fails on the Zero 2 W and the VisionFive 2.
+          Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel NUC D54250WYK.
         '';
       }
       {

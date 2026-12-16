@@ -24,6 +24,8 @@
     "bestv-r3300-l"
     "jiesai-s65"
     "toybrick-tb-rk3399prod"
+    "intel-nuc-d54250wyk"
+    "khadas-vim1"
     "x86_64-test"
   ];
   vlanNetdev = vlan: "${vlan.port}.${toString vlan.id}";
@@ -108,7 +110,7 @@
   # amlogic: GXL stateful H.264. request: Pi 4 HEVC and the other ARM
   # boards. vaapi: the Yanyu and the CI guest. D-0082.
   playerVariant =
-    if lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65"]
+    if lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"]
     then "amlogic"
     else if pkgs.stdenv.hostPlatform.isx86_64
     then "vaapi"
@@ -139,17 +141,18 @@
     then "Virtual-1"
     else video.output;
   # Playback PCMs whose card or name contains hdmi, in /proc/asound order.
-  # hdmi and hdmi0 are the first. hdmi1 is the second. vga and virtio
-  # have no HDMI PCM (T-0117).
+  # hdmi and hdmi0 are the first. hdmi1 is the second. The NUC DisplayPort
+  # PCM is named by that same HDA HDMI codec, so dp uses the first.
+  # vga and virtio have no HDMI PCM (T-0117).
   hdmiPcm =
-    if video.output == "hdmi" || video.output == "hdmi0"
+    if video.output == "hdmi" || video.output == "hdmi0" || video.output == "dp"
     then "0"
     else if video.output == "hdmi1"
     then "1"
     else "";
   mesonPlayer =
     playerOn
-    && lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65"];
+    && lib.elem config.janus.hardware.board ["le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
   firmwareSlice = import ./hardware/firmware-slice.nix {
     inherit lib pkgs;
     builderPkgs = janusBuildPkgs;

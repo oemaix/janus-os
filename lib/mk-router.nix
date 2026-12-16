@@ -23,15 +23,20 @@
   # The television boards install the p212 FIP (FR-STB-007, D-0088).
   # The Toybrick TB-RK3399ProD is the exception: the profile is accepted
   # and does not choose a bootloader or a device tree (FR-STB-008).
+  # intel-nuc-d54250wyk installs Limine for legacy BIOS and UEFI
+  # (FR-HW-013, D-0092). khadas-vim1 installs the khadas-vim FIP
+  # (FR-HW-014, D-0091).
   implemented = [
     "x86_64-test"
     "yanyu-stx-r19f"
+    "intel-nuc-d54250wyk"
     "nanopi-r4s"
     "rockpi-4c"
     "le-potato"
     "bestv-r3300-l"
     "jiesai-s65"
     "toybrick-tb-rk3399prod"
+    "khadas-vim1"
     "rpi-zero-2w"
     "rpi3"
     "rpi4"
@@ -155,7 +160,7 @@ in
   then
     throw ''
       The board profile '${boardName}' is not implemented.
-      Implemented boards are x86_64-test, yanyu-stx-r19f, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, toybrick-tb-rk3399prod, rpi-zero-2w, rpi3, rpi4, rpi2, and visionfive2
+      Implemented boards are x86_64-test, yanyu-stx-r19f, intel-nuc-d54250wyk, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, toybrick-tb-rk3399prod, khadas-vim1, rpi-zero-2w, rpi3, rpi4, rpi2, and visionfive2
       (docs/13-roadmap.md, docs/10-hardware-support.md).
     ''
   else nixos

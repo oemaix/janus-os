@@ -1049,6 +1049,7 @@ in {
         dtbOverlay = config.system.build.janusHeartbeatDtbo or null;
         dtc = pkgs.buildPackages.dtc;
         limineBios = boardImage.limineBios or false;
+        limineUefi = boardImage.limineUefi or false;
         hybridFatMbr = boardImage.hybridFatMbr or false;
         amlogicSd = boardImage.amlogicSd or false;
         emmcLimitMiB = boardImage.emmcLimitMiB or null;

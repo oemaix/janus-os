@@ -13,7 +13,9 @@ Janus OS не поставляет готовую систему маршрут�
 Образ маршрутизатора загружается в виртуальной машине. Образы есть для
 NanoPi R4S, ROCK Pi 4C, Le Potato, Raspberry Pi Zero 2 W, Raspberry Pi 3 / 3+,
 Raspberry Pi 4 и Compute Module 4, Raspberry Pi 2 v1.1, StarFive VisionFive 2 и Yanyu STX-R19F (Limine на
-legacy BIOS). `janus` и `janus-build`
+legacy BIOS). Профили также есть для Intel NUC D54250WYK и Khadas VIM1.
+Образ NUC ставит Limine для legacy BIOS и для UEFI. Образ VIM1 ставит
+прошивку Khadas VIM1. Стенд ни одну из этих плат не загружал. `janus` и `janus-build`
 реализуют команды фазы 1, а также proxy, DNS, fleet, status, backup,
 deploy и журнал соединений. `janus --help` и `janus-build --help`
 печатают этот список команд. `--usage` печатает тот же текст.
@@ -162,7 +164,8 @@ nix develop
 `janus.audio.enable` равен true. `janus.video.enable` по умолчанию
 выключен. `output` или `mode` при выключенном переключателе не проходят
 проверку. `output` — это `hdmi` на одном HDMI, `hdmi0` или `hdmi1` на
-Pi 4 и `vga` на Yanyu. `compact` не проходит, пока переключатель
+Pi 4, `vga` на Yanyu и `hdmi` или `dp` на Intel NUC D54250WYK.
+Khadas VIM1 принимает `hdmi`. `compact` не проходит, пока переключатель
 включён. Когда он включён и `output` задан, `matched` оставляет драйвер
 этого разъёма, и картинка появляется без Kodi и без звука. Звук
 включает `janus.audio.enable`. У VGA на Yanyu нет звукового разъёма. Пустой
@@ -196,9 +199,10 @@ USB-интерфейс — это `"usb"`. HDMI-выход — это `"hdmi"`. 
 `secrets/edge-api/<host>.yaml`. Распознавание — whisper.cpp с
 многоязычными весами base. Синтез — Piper. Плата, которая не тянет
 включённую программу, не проходит проверку. Zero 2 W, Pi 2, Pi 3,
-Le Potato, VisionFive 2, Bestv R3300-L и Jiesai S65 не тянут
-распознавание. Zero 2 W и VisionFive 2 не тянут синтез. Pi 2, Pi 3,
-Le Potato, Bestv R3300-L и Jiesai S65 могут включить только синтез.
+Le Potato, VisionFive 2, Bestv R3300-L, Jiesai S65, Intel NUC D54250WYK
+и Khadas VIM1 не тянут распознавание. Zero 2 W, VisionFive 2 и
+Intel NUC D54250WYK не тянут синтез. Pi 2, Pi 3,
+Le Potato, Bestv R3300-L, Jiesai S65 и Khadas VIM1 могут включить только синтез.
 
 `janus.system.region` — это `cn` (по умолчанию), `ru` или `ir`. От него зависит
 внутренний резолвер. Для `ru` значение `janus.proxy.blockQuic` по
@@ -436,16 +440,18 @@ janus.hardware.peripherals.panel = {
 По умолчанию это пин 7 на 40-контактном разъёме. Пин 1 на этом разъёме —
 3,3 В. Остальные пины — 11, 12, 13, 15 и 16, и только если плата выводит
 этот пин как GPIO. Пин 11 на Le Potato отвергается, когда включение
-задано. У NanoPi R4S, Yanyu
+задано. У NanoPi R4S, Yanyu, Intel NUC D54250WYK
 и тестовой ВМ такого разъёма нет, и включение там отвергается.
+У Khadas VIM1 пины 7, 11 и 12 не GPIO, поэтому пин 7 по умолчанию
+отвергается. Пины 13, 15 и 16 принимаются.
 
 ```
 janus.hardware.heartbeat.enable = true;
 janus.hardware.heartbeat.pin = 7;
 ```
 
-Платы: ROCK Pi 4C, Raspberry Pi 2, 3 и 4, Raspberry Pi Zero 2 W, Le Potato
-и VisionFive 2.
+Платы: ROCK Pi 4C, Raspberry Pi 2, 3 и 4, Raspberry Pi Zero 2 W, Le Potato,
+Khadas VIM1 и VisionFive 2.
 
 ## Батарея
 
@@ -500,6 +506,44 @@ maskrom при подаче питания. Дальше U-Boot стартует
 `janus.audio.enable` не равен true и `janus.audio.playback.output` не
 равен `bluetooth`. USB-адаптер Bluetooth по-прежнему идёт через
 `btusb`. ROCK 4C+ — другая плата, и этот профиль её не покрывает.
+
+## Intel NUC D54250WYK
+
+Профиль Intel NUC Kit D54250WYK (`intel-nuc-d54250wyk`) — образ GPT.
+Limine ставится для legacy BIOS и для UEFI, потому что Visual BIOS
+может показать любой из режимов. Secure Boot нужно выключить: файл UEFI
+не подписан. Поздняя установка замыкания заменяет этот файл файлом из
+новой системы. Откат возвращает прежний файл. Консоль — локальный дисплей. Один разъём Ethernet, `eth0`.
+Профиль не назначает WAN. Ядро берёт размер ОЗУ из прошивки, как обычный
+образ NixOS. Имена картинки: `hdmi` для Mini HDMI и `dp` для Mini
+DisplayPort. Стенд этот образ не загружал.
+
+## Khadas VIM1
+
+Профиль Khadas VIM1 (`khadas-vim1`) загружается с SD-карты или с
+пользовательской области eMMC. Исходный VIM1 — плата V1.2. VIM1 V14 —
+другая плата. Оба используют этот один образ. Масочное ПЗУ читает
+прошивку с сектора 1 из файла `u-boot.gxl.sd.bin`. Байты `@AML` стоят
+со смещения 16 этого сектора. Первые 444 байта файла заменяют начало
+сектора 0. Консоль — `ttyAML0` на скорости 115200. Один разъём Ethernet,
+`eth0`. Профиль не назначает WAN. Опубликованная память — 2 ГБ.
+Опубликованный eMMC — 8 ГБ или 16 ГБ. Профиль эти размеры в образ не
+записывает.
+
+Сектор 1 остаётся прошивкой, поэтому первичной GPT нет. Другой
+компьютер видит таблицу DOS на карте любого размера, в том числе больше
+образа, ещё до первой загрузки. Плата монтирует разделы по резервной
+GPT. В командной строке ядра есть `gpt`. При первой загрузке эта
+резервная таблица переносится в последний сектор карты, а сектор 1 не
+меняется.
+
+Встроенный Wi-Fi — AP6212 или AP6255. В mainline Linux драйвер есть.
+Этот образ радио не объявляет: одно имя платы покрывает оба чипа, а в
+пакете прошивки нет файла платы для Basic. Дерево устройств, с которого
+плата загружается, убирает основной пул CMA на 256 МиБ и отключает
+встроенный узел Bluetooth. Режим eMMC HS200 остаётся тем, который задан
+в этом дереве. USB-адаптер Wi-Fi — периферия. Светодиод heartbeat принимает пины 13, 15 и 16. Пины 7, 11
+и 12 не GPIO. Имя картинки — `hdmi`. Стенд этот образ не загружал.
 
 ## Платы третьего уровня
 

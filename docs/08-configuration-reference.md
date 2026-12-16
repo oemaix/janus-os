@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-16 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -170,10 +170,12 @@ a 1.0 image. The programs run on the CPU (D-0062).
 the update (T-0020).
 
 Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le
-Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65.
-Synthesis fails evaluation on the Zero 2 W and the VisionFive 2. The
-Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may
-enable synthesis only. The ROCK Pi 4C, the Pi 4, the NanoPi R4S, the Yanyu,
+Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel
+NUC D54250WYK, and the Khadas VIM1.
+Synthesis fails evaluation on the Zero 2 W, the VisionFive 2, and the
+Intel NUC D54250WYK. The
+Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the
+Khadas VIM1 may enable synthesis only. The ROCK Pi 4C, the Pi 4, the NanoPi R4S, the Yanyu,
 the Toybrick TB-RK3399ProD, and `x86_64-test` may enable either. The Pi 4 and the NanoPi R4S
 profiles do not name a RAM SKU. The fit is the 4 GiB board. The Toybrick
 lab unit leaves 4 GiB usable, and that profile does not name the SKU. The Yanyu
@@ -266,8 +268,10 @@ connector. The picture is `janus.video` (§1j, D-0085). While
 `janus.audio.enable` is false, the picture option plays with no sound.
 The player plays the clip's tone on the HDMI playback PCM for that
 connector. `hdmi` and `hdmi0` use the first, and `hdmi1` uses the
-second. The match ignores case, and a missing index does not use
-another device (T-0116, T-0117). `vga` and `virtio` have no HDMI PCM.
+second. `dp` uses the first HDMI-named PCM, because the NUC HDA codec
+names DisplayPort audio as HDMI. The match ignores case, and a missing
+index does not use another device (T-0116, T-0117). `vga` and `virtio`
+have no HDMI PCM.
 A distinct multicast tag does not take DHCP, does not take
 link-local, and is not given the WAN address. Filter postrouting after
 the nat hook sets source `0.0.0.0` on that tag to the current upstream
@@ -296,6 +300,16 @@ D-0087). It names `eth0` and does not choose a RAM size, a bootloader, a device
 tree, or an eMMC size. The lab unit is marked `T331040232D`: 6 GiB RAM,
 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other
 variants exist. The image has not been booted on it.
+`intel-nuc-d54250wyk` and `khadas-vim1` are board ids of that kind
+(*10* §3.12, §3.13, D-0090, D-0091). Each names `eth0`. The NUC image
+installs Limine for legacy BIOS and for UEFI (D-0092). The kernel
+takes RAM from the firmware memory map. The VIM1 image installs the
+`khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb`. That ACS trains
+DDR3 at 768 MHz. The FAT copy drops the 256 MiB `linux,cma` node and
+disables the mainline Bluetooth node. eMMC HS200 stays (T-0181).
+Original VIM1 and VIM1 V14 share that image. The lab revision is unread.
+The image has not been booted on either. A NUC closure deploy replaces
+`EFI/BOOT/BOOTX64.EFI` from that closure (T-0183).
 
 ## 1j. `janus.video`
 
@@ -309,7 +323,7 @@ The picture comes up without Kodi.
 | Option | Type | Default | Contract |
 |---|---|---|---|
 | `enable` | bool | `false` | Shared picture. `false` adds no scanout driver for this option. `playback.output = hdmi` may still build the HDMI controller (Q-0084). |
-| `output` | null or str | unset | A name *10* §3.10 lists for that board. The form is `hdmi`, `vga`, or `dp`, plus a number starting at 0 only when that board has more than one connector of that type. `rpi4` accepts `hdmi0` or `hdmi1`. `yanyu-stx-r19f` accepts `vga`. A board with one HDMI accepts `hdmi`. A USB-C video port uses `hdmi` or `dp`, the alt mode the profile records. `edp` and `dsi` fail until a display peripheral carries a panel profile. Any other name fails. CVBS is not a listed name. CEC is not a switch. |
+| `output` | null or str | unset | A name *10* §3.10 lists for that board. The form is `hdmi`, `vga`, or `dp`, plus a number starting at 0 only when that board has more than one connector of that type. `rpi4` accepts `hdmi0` or `hdmi1`. `yanyu-stx-r19f` accepts `vga`. `intel-nuc-d54250wyk` accepts `hdmi` and `dp`. A board with one HDMI accepts `hdmi`. A USB-C video port uses `hdmi` or `dp`, the alt mode the profile records. `edp` and `dsi` fail until a display peripheral carries a panel profile. Any other name fails. CVBS is not a listed name. CEC is not a switch. |
 | `mode` | null or str | unset | Read only when `enable` is true. Unset follows EDID on `hdmi`, `vga`, and `dp`, and the panel profile on `edp` and `dsi`. A set value replaces that choice and fails evaluation while `output` is unset. The form is `WIDTHxHEIGHT@RATE`, and `RATE` is an integer hertz, such as `3840x2160@30`. Any other form fails evaluation. There is no color-depth option. |
 
 `compact` fails while `enable` is true. `matched` keeps the scanout
@@ -331,7 +345,7 @@ replaces it and fails evaluation while `output` is unset. `janus.setTop.player.e
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `board` | enum | — (required) | `rpi-zero-2w` `rpi2` `rpi3` `rpi4` `nanopi-r4s` `rockpi-4c` `le-potato` `bestv-r3300-l` `jiesai-s65` `toybrick-tb-rk3399prod` `visionfive2` `yanyu-stx-r19f` `x86_64-test` |
+| `board` | enum | — (required) | `rpi-zero-2w` `rpi2` `rpi3` `rpi4` `nanopi-r4s` `rockpi-4c` `le-potato` `bestv-r3300-l` `jiesai-s65` `toybrick-tb-rk3399prod` `khadas-vim1` `visionfive2` `yanyu-stx-r19f` `intel-nuc-d54250wyk` `x86_64-test` |
 | `peripherals.<name>.class` | enum | — | `wifi` `nic` `wwan` `bluetooth` `hmi` `power`. A `bluetooth` row selects the dongle driver. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth` (D-0061). `recording.input = bluetooth` still fails while HFP and HSP stay off. An Ara240 or Hailo-10H class is later work (*13*, D-0056) and is not an option in this tree. |
 | `peripherals.<name>.match` | attrs | — | `usbVendorProduct = "0bda:8153"`, `usbPath` (kernel USB port, such as `1-1.2`), `mac`, or `pciSlot`. Two Wi-Fi sticks of one USB id need a distinct `usbPath` or a distinct `mac` (*10* §4.4, D-0071). `onboard = true` is the radio soldered to the board (*10* §4.7, §4.10, §4.12). `i2cAddress` is the I²C address of a `power` peripheral, such as `"0x40"` (*10* §4.5). |
 | `peripherals.<name>.wwan.mode` | enum | `auto` | `auto` uses the mode the allowlist records for that USB ID (*10* §4.2). Explicit values: `ecm` `ncm` `rndis` `qmi` `mbim`. |
@@ -685,11 +699,11 @@ export`. `janus-build fleet pull` writes leases into
 * IPv6 `delegated` with traffic mode `rule-based` or `proxy-all` → warning
   unless IPv6 interception is enabled. `bypass` does not warn.
 * `janus.hardware.board` is set and supports every declared peripheral class.
-* `janus.hardware.heartbeat.enable` defaults to false. True fails on a board without this 40-pin header (`nanopi-r4s`, `yanyu-stx-r19f`, `x86_64-test`). `pin` is `7`, `11`, `12`, `13`, `15`, or `16`. Any other value fails the type. With `enable` true, a pin that board does not wire as a GPIO fails evaluation. Le Potato pin 11 is that case (*10* §3.8, D-0075).
+* `janus.hardware.heartbeat.enable` defaults to false. True fails on a board without this 40-pin header (`nanopi-r4s`, `yanyu-stx-r19f`, `intel-nuc-d54250wyk`, `x86_64-test`). `pin` is `7`, `11`, `12`, `13`, `15`, or `16`. Any other value fails the type. With `enable` true, a pin that board does not wire as a GPIO fails evaluation. Le Potato pin 11 is that case. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so the default pin 7 fails. Pins 13, 15, and 16 are GPIOs (*10* §3.8, D-0075, T-0178).
 * A `wwan` peripheral whose USB ID is not on the allowlist fails evaluation.
 * `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded`, `usb`, and `hdmi` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `hdmi` does not need `janus.video.enable` (Q-0084). `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded, USB, or HDMI driver only when `enable` is true.
 * `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone other than `wan`, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
-* `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
+* `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).

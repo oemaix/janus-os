@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-16 |
 
 ## 1. Terminology
 
@@ -41,6 +41,8 @@ this bench has tried is *24*.
 | **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
 | **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
 | **Toybrick TB-RK3399ProD** (`toybrick-tb-rk3399prod`) | RK3399Pro · aarch64 | 1× 1 GbE (RTL8211E). HDMI 2.0. | — | After 1.0 (§3.11, D-0046, D-0087). Lab marking `T331040232D`: 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist. One `eth0`. The profile does not choose a WAN, a RAM size, an eMMC size, a bootloader, a device tree, or a flash procedure. The onboard USB Wi-Fi stays undeclared. |
+| **Intel NUC Kit D54250WYK** (`intel-nuc-d54250wyk`) | Core i5-4250U · x86_64 | 1× Intel I218-V GbE. Mini-HDMI and Mini DisplayPort. | — | After 1.0 (§3.12, D-0046, D-0090, D-0092). The unit is in the lab. One `eth0`. The profile does not choose a WAN, a RAM size, a disk, or a PCI path. The kernel takes RAM from the firmware memory map. The console is `tty0`. The image installs Limine for legacy BIOS and for UEFI. Secure Boot must be off. A closure deploy replaces `EFI/BOOT/BOOTX64.EFI` from that closure (T-0183). The Yanyu BIOS-only Limine path is not this recipe (D-0029, T-0177). `janus.video` lists `hdmi` and `dp`. The image has not been booted. |
+| **Khadas VIM1** (`khadas-vim1`) | S905X · aarch64 | 1× 100 MbE. HDMI. 40-pin GPIO. | — | After 1.0 (§3.13, D-0046, D-0091). The unit is in the lab. Original PCB V1.2 and VIM1 V14 share one image: the published `khadas-vim` ACS trains DDR3 at 768 MHz. The lab revision is unread. One `eth0`. The profile does not choose a WAN, a RAM size, an eMMC size, or a DRAM frequency. U-Boot `khadas-vim_defconfig`, the `khadas-vim` FIP at sector 1, and `meson-gxl-s905x-khadas-vim.dtb`. The Le Potato FIP and the p212 FIP are not this recipe (T-0176). The onboard radio stays undeclared. The FAT copy drops the 256 MiB CMA node and disables onboard Bluetooth. eMMC HS200 stays (T-0181). The image has not been booted. |
 | **`x86_64-test`** | QEMU | virtio NICs | — | CI/VM test target only, not for deployment. |
 
 Each board profile (`modules/boards/<board>.nix`) provides:
@@ -56,16 +58,22 @@ Each board profile (`modules/boards/<board>.nix`) provides:
   (§3.2 for the NanoPi R4S).
 
 `bestv-r3300-l` and `jiesai-s65` install one GXL FIP and one device
-tree (FR-STB-007, D-0088, §3.9). `toybrick-tb-rk3399prod` is the
-exception in this revision (FR-STB-008, §3.11). That profile names
+tree (FR-STB-007, D-0088, §3.9). `khadas-vim1` installs the
+`khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb` (FR-HW-014,
+D-0091, §3.13). `intel-nuc-d54250wyk` installs Limine for legacy BIOS
+and for UEFI (FR-HW-013, D-0092, §3.12). `toybrick-tb-rk3399prod` is
+the exception in this revision (FR-STB-008, §3.11). That profile names
 `eth0` and does not provide a device tree, a boot method, or a
-firmware offset.
+firmware offset. There is no general `amd64` board id. A board profile
+names one machine. The boot firmware is that profile's choice, not a
+property of `x86_64` (Q-0096).
 
 The image sets `boot.initrd.includeDefaultModules` to false
 (`modules/janus/storage/default.nix`). The initrd contains the modules
 that board profile lists, plus `f2fs`, `vfat`, `nls_cp437`, and
 `nls_iso8859_1`. It does not add the NixOS default set. The Yanyu
-profile lists `ahci`, and that board builds `SATA_AHCI` as a module.
+profile and the Intel NUC D54250WYK profile list `ahci`, and those
+boards build `SATA_AHCI` as a module.
 `boot.initrd.allowMissingModules` stays false (T-0005, T-0027).
 
 ### 3.1 Yanyu STX-R19F
@@ -255,28 +263,34 @@ With the switch on, a pin this board does not wire as a GPIO fails
 evaluation.
 
 The header boards are `rockpi-4c`, `rpi2`, `rpi3`, `rpi4`,
-`rpi-zero-2w`, `le-potato`, and `visionfive2`. `nanopi-r4s`,
-`yanyu-stx-r19f`, and `x86_64-test` have no such header. Enabling the
-switch on one of those fails evaluation.
+`rpi-zero-2w`, `le-potato`, `khadas-vim1`, and `visionfive2`.
+`nanopi-r4s`, `yanyu-stx-r19f`, `intel-nuc-d54250wyk`, and
+`x86_64-test` have no such header. Enabling the switch on one of those
+fails evaluation.
 
 | Board | 7 | 11 | 12 | 13 | 15 | 16 |
 |-------|---|----|----|----|----|----|
 | `rpi2`, `rpi3`, `rpi4`, `rpi-zero-2w` | BCM 4 | BCM 17 | BCM 18 | BCM 27 | BCM 22 | BCM 23 |
 | `rockpi-4c` | GPIO2_B3 | GPIO4_C2 | GPIO4_A3 | GPIO4_C6 | GPIO4_C5 | GPIO4_D2 |
 | `le-potato` | GPIOCLK_0 | — | GPIOAO_6 | GPIOAO_9 | GPIO_TEST_N | GPIOX_14 |
+| `khadas-vim1` | — | — | — | GPIOH_4 | GPIOAO_5 | GPIOAO_4 |
 | `visionfive2` | GPIO55 | GPIO42 | GPIO38 | GPIO43 | GPIO47 | GPIO54 |
 
 Le Potato pin 11 is GPIOAO_8. Switch 9J3 ties that pad to HDMI CEC or
 to the header, and the boot tree enables CEC. The pin is not in the
-table. ROCK Pi 4C pin 7 is also routed to the MIPI CSI connector. The
-header pin remains a GPIO while that connector is empty. The ROCK Pi
-4C blue LED and the Le Potato blue LED already use `heartbeat` on
-other pads. This option adds the header LED beside those.
+table. Khadas VIM1 pin 7 is HUB_DM2, pin 11 is GND, and pin 12 is
+ADC_CH2. Those three are not GPIOs, so the default pin 7 fails.
+Pins 15 and 16 are the `uart_AO_B` pads. The overlay disables that
+UART before `gpio-leds` claims the line (T-0178). ROCK Pi 4C pin 7 is
+also routed to the MIPI CSI connector. The header pin remains a GPIO
+while that connector is empty. The ROCK Pi 4C blue LED and the Le
+Potato blue LED already use `heartbeat` on other pads. This option
+adds the header LED beside those.
 
 On a Raspberry Pi the image installs `overlays/janus-heartbeat.dtbo`
-and `config.txt` names it. On the ROCK Pi 4C and Le Potato the image
-applies that overlay to the FDT `extlinux.conf` names. On the
-VisionFive 2 the default `extlinux.conf` still names no DTB, and
+and `config.txt` names it. On the ROCK Pi 4C, Le Potato, and Khadas
+VIM1 the image applies that overlay to the FDT `extlinux.conf` names.
+On the VisionFive 2 the default `extlinux.conf` still names no DTB, and
 U-Boot passes its own tree. With the switch on, both `extlinux.conf`
 copies gain `FDTDIR /`. U-Boot loads `$fdtfile`, which is
 `starfive/jh7110-starfive-visionfive-2-v1.2a.dtb` or the v1.3b name.
@@ -433,6 +447,8 @@ No carrier address is configured (Q-0089).
 | Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L has no VP9 block. `meson-vdec` and the GXL firmware are enabled. That firmware's VP9 blob does not make this chip decode VP9. |
 | Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L-B has no VP9 block. Same driver and firmware as the Bestv row. |
 | Toybrick TB-RK3399ProD (`toybrick-tb-rk3399prod`) | `hdmi` | yes | `kodi-gbm-request`. The vendor VPU advertises 4K VP9 and 4K H.265. Mainline stateless decode on this RK3399 family is H.264, VP8, and VP9. HEVC needs kernel patches this revision does not take. The NPU is not this decoder. |
+| Intel NUC Kit D54250WYK (`intel-nuc-d54250wyk`) | `hdmi` and `dp`. Mini HDMI is `hdmi`. Mini DisplayPort is `dp`. A DP-to-HDMI adapter can make Mini DisplayPort appear as HDMI-A-2. The name stays `dp` for the Mini DisplayPort jack. | yes | `kodi-gbm-vaapi`. VAAPI H.264 is in that FFmpeg, through i915. Haswell has no HEVC decoder. The player plays the clip's tone on the HDA HDMI PCM. `dp` uses the first HDMI-named PCM, because that codec names DisplayPort audio as HDMI. |
+| Khadas VIM1 (`khadas-vim1`) | `hdmi` | yes | `kodi-gbm-amlogic`. Mainline `meson-vdec` is stateful H.264 and VP9. The player enables that driver and the GXL firmware it requests. |
 | StarFive VisionFive 2 (`visionfive2`) | HDMI | no | Upstream has no player path. `kodi-gbm` wants GLES, and this kernel has none for the IMG BXE. The vendor path is OMX and `wave5`. Those plugins are not applied. |
 | NanoPi R4S (`nanopi-r4s`) | none | no | No connector. The player fails evaluation. |
 | Raspberry Pi Zero 2 W (`rpi-zero-2w`) | The plug is mini-HDMI. The name would be `hdmi`. | no | 512 MiB. The player fails evaluation. |
@@ -493,6 +509,124 @@ records. The onboard speaker, headset, and microphone are not
 HDMI playback is allowed. The onboard radio stays undeclared, so the
 image does not depend on Wi-Fi and does not start onboard Bluetooth.
 The NPU is not `janus.edge.llm`. That option does not exist yet.
+
+### 3.12 Intel NUC Kit D54250WYK
+
+This board is after 1.0 (D-0090, FR-HW-013). It is not Tier 1, Tier 2,
+or Tier 3, so 1.0 does not include it (D-0046). The profile is in the
+tree and `lib.mkRouter` accepts the board id `intel-nuc-d54250wyk`.
+The unit is in the lab. The Janus image has not been booted on it
+(*24*). `yanyu-stx-r19f` stays the legacy-BIOS J1900 board. That
+image's Limine path is not this recipe (D-0029, T-0177).
+
+Intel's product page for kit D54250WYK names the following. The lab
+unit has not been read, so none of these sizes is written into the
+profile.
+
+| Item | What the product page names |
+|------|-----------------------------|
+| CPU | Intel Core i5-4250U. 2 cores, 4 threads, 1.30 GHz, turbo to 2.60 GHz. Intel 64. |
+| Graphics | Intel HD Graphics 5000. One Mini HDMI 1.4a. One Mini DisplayPort 1.2. |
+| Memory | Two DDR3L-1333/1600 1.35 V SO-DIMM slots. Up to 16 GB. The fitted size is unread. |
+| Storage | mSATA. The kit page also lists SATA. The fitted disk is unread. NVMe is not on this kit. |
+| Ethernet | One Intel Ethernet Connection I218-V. Driver `e1000e`. The PCI path is unread, so the profile names `eth0` and sets `net.ifnames=0`. |
+| Wireless | The kit page says integrated wireless and Bluetooth are absent. A half-length mini PCIe card is a peripheral if one is fitted. |
+| Firmware | Intel Visual BIOS. The framework is EFI. A public scan of one other unit reports BIOS mode Legacy on BIOS `WYLPT10H.86A.0054`. Another line of that same scan says UEFI. The lab unit's mode is unread. |
+| Audio | Analog headset jack. Digital audio on the display plugs. |
+
+The profile names one port, `eth0`, and does not choose which role
+that jack has. An untagged WAN is `janus.network.wans` with `mode =
+"dhcp"` on `eth0`. SSH is the existing key login. The profile does
+not add a second port. A USB NIC is a peripheral, not a port in this
+profile. The kernel takes RAM from the firmware memory map, the same
+way NixOS does. The profile does not set `mem=`. The console is
+`tty0`. `matched` keeps `E1000E`, `SATA_AHCI`, and USB storage. The
+initrd lists `ahci`, `sd_mod`, `usb_storage`, `uas`, `xhci_pci`,
+`ehci_pci`, and `e1000e`. That list is the published storage and the
+onboard NIC. It is not a measured boot disk.
+
+The image is a GPT disk. `firmwareOffsetMiB` is 1, so `JANUS_BOOT`
+starts at 2 MiB. Partition 5, `JANUS_BIOS`, holds the Limine BIOS
+stage, the same gap the Yanyu image uses. The ESP also holds
+`EFI/BOOT/BOOTX64.EFI`. A closure deploy replaces that file from the
+new system, and a rollback puts the previous file back (T-0183).
+Visual BIOS can present legacy BIOS or UEFI,
+and the lab unit's mode is unread, so the image installs both stages
+(D-0092, T-0177). systemd-boot alone does not boot a unit set to
+legacy BIOS. A BIOS-only Yanyu image does not boot a unit set to UEFI
+(D-0029). Secure Boot must be off, because `BOOTX64.EFI` is unsigned.
+`janus.video` lists `hdmi` and `dp`. The player is `kodi-gbm-vaapi`.
+HDMI playback is allowed. The analog headset jack is not
+`janus.audio` `embedded`: the product page does not name a codec.
+Speech fails evaluation, because the fitted RAM is not a model
+constant. The board has no 40-pin header. The onboard radio is absent
+on the kit page, so `match.onboard` fails.
+
+### 3.13 Khadas VIM1
+
+This board is after 1.0 (D-0091, FR-HW-014). It is not Tier 1, Tier 2,
+or Tier 3, so 1.0 does not include it (D-0046). The profile is in the
+tree and `lib.mkRouter` accepts the board id `khadas-vim1`. The unit
+is in the lab. The Janus image has not been booted on it (*24*).
+`le-potato` stays the Libre Computer AML-S905X-CC. That FIP and
+`meson-gxl-s905x-libretech-cc.dtb` are not this recipe. The p212 FIP
+and `meson-gxl-s905x-p212.dtb` are not this recipe either (T-0176).
+
+Khadas documents two VIM1 boards. The original PCB is V1.2. VIM1 V14
+keeps the form factor and changes the PCB: the VIN connector moves
+below USB-C, the MCU is STM8S003, the LEDs are white, the RTC header
+moves, a 3705 fan header is added, and Khadas TST recovery is added.
+DDR3 is 768 MHz on the original board and 912 MHz on V14. Khadas says
+the ROMs and the software stay compatible.
+
+Vendor U-Boot distinguishes the boards after BL2 has already trained
+DDR. It samples SARADC channel 1. The later Khadas table names V1.2
+at `0x204` and V14 at `0x28a`, with tolerance `0x28`. An older table
+named that `0x28a` band V13. A public V14 log prints `saradc: 0x28c`
+or `0x289`, `hw_ver 0x14 (VIM1.V14)`, and `DDR3 chl: Rank0+1 @
+768MHz`. The revision string is for the MCU and for `hwver`. It does
+not switch the DRAM clock.
+
+The published `khadas-vim` ACS clock field at offset 114 is 768 MHz.
+The p212 ACS at that same offset is 912 MHz. One image stays
+compatible by training the lower clock both boards can run. The
+profile does not set a DRAM frequency. The Le Potato FIP and the p212
+FIP are other boards (T-0176). That compatibility sentence is not a
+measured Janus boot.
+
+The image installs U-Boot `khadas-vim_defconfig`, the `khadas-vim`
+directory of `LibreELEC/amlogic-boot-fip` commit
+`4369a138ca24c5ab932b8cbd1af4504570b709df`, and
+`meson-gxl-s905x-khadas-vim.dtb`. Khadas Fenix reads `kbi hwver` and
+writes `VIM1.V14` into the MCU node. That step is not this image.
+
+| Item | What the vendor pages name |
+|------|----------------------------|
+| SoC | Amlogic S905X. |
+| Memory | 2 GB DDR3 on the published Basic and Pro pages. |
+| Ethernet | One RJ45, 10/100. |
+| Storage | eMMC 5.1, 8 GB or 16 GB, plus a microSD slot. Basic and Pro builds differ. The fitted size is unread. |
+| Display | HDMI. |
+| Header | 40-pin GPIO. |
+| Wireless | AP6212 on Basic and AP6255 on Pro. Both are Broadcom SDIO radios. Mainline `brcmfmac` binds those SDIO ids. linux-firmware 20261124 has the Pro NVRAM `brcmfmac43455-sdio.khadas,vim.txt`. It has no Basic NVRAM for `khadas,vim` and no generic `brcmfmac43430-sdio.txt`. One board id covers both SKUs, so the radio stays undeclared (T-0179). |
+
+The profile names one port, `eth0`, and does not choose which role
+that jack has. The image is the D-0055 disk. U-Boot is
+`khadas-vim_defconfig`. The image writes `u-boot.gxl.sd.bin` at
+sector 1 with the two `dd` lines in §3.6. `firmwareOffsetMiB` is 3, so
+`JANUS_BOOT` starts at 4 MiB. Sector 0 is the DOS table. The kernel
+command line includes `console=ttyAML0,115200n8` and `gpt`.
+`matched` keeps `ARCH_MESON`, `PINCTRL`, `RESET_CONTROLLER`,
+`DWMAC_MESON`, and `MESON_GXL_PHY`. `MMC_MESON_GX` stays built in.
+The initrd lists `mmc_block` only (T-0005). The FAT copy of
+`meson-gxl-s905x-khadas-vim.dtb` drops the 256 MiB `linux,cma` node and
+sets the mainline `brcm,bcm43438-bt` node to `disabled`. The eMMC
+HS200 advertisement stays. The p212 50 MHz cap is not this tree
+(T-0181, T-0134). The onboard radio stays undeclared (T-0179).
+`janus.video` lists `hdmi`. The player is
+`kodi-gbm-amlogic`. HDMI playback is allowed. Recognition fails
+evaluation. Synthesis may be enabled. Heartbeat pins 13, 15, and 16
+are GPIOs. Pins 7, 11, and 12 are not (T-0178).
 
 ## 4. Peripherals
 
@@ -975,7 +1109,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | Item | Bus | Status |
 |------|-----|--------|
 | Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
-| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, and the Jiesai S65. Synthesis fails on the Zero 2 W and the VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, and the Jiesai S65 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
+| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 
@@ -1116,6 +1250,8 @@ enough to add a row.
 | VisionFive 2 | ~900 Mbit/s | untested | |
 | Le Potato | ~95 Mbit/s | 40–60 Mbit/s | |
 | Yanyu STX-R19F | untested; four native GbE ports | untested | J1900 has no AES-NI; expect ChaCha to beat AES |
+| Intel NUC D54250WYK | untested; one native GbE | untested | The image has not been booted. |
+| Khadas VIM1 | untested; one 100 MbE | untested | The image has not been booted. Original and V14 share the 768 MHz FIP. |
 
 Figures are targets to validate on the bench, not guarantees.
 

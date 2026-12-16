@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-14 |
 
 ## 1. Personas
 
@@ -324,11 +324,12 @@ requirements it drives (see *03 — Requirements*).
   3. A board that cannot run the enabled program fails evaluation, so
      the image is not built. Recognition fails on the Zero 2 W, the
      Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L,
-     and the Jiesai S65. Synthesis fails on the Zero 2 W and the
-     VisionFive 2. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
-     and the Jiesai S65 may enable synthesis only. The Toybrick
-     TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable,
-     and the profile does not name that SKU.
+     the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1.
+     Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel
+     NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
+     the Jiesai S65, and the Khadas VIM1 may enable synthesis only.
+     The Toybrick TB-RK3399ProD may enable either. The lab unit leaves
+     4 GiB usable, and the profile does not name that SKU.
 * **Drives:** FR-SVC-004, FR-SEC-013, FR-HW-009, D-0062
 
 ### UC-26 Carry a Le Potato between a café and a hotel

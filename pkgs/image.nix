@@ -42,6 +42,9 @@
   # Legacy BIOS via Limine. Needs the boot partition to start at 2 MiB
   # or later so partition 5 can hold Limine stage 2. docs/10 §3.1.
   limineBios ? false,
+  # UEFI via Limine. Writes EFI/BOOT/BOOTX64.EFI. The NUC image sets
+  # this together with limineBios. docs/10 §3.12, D-0092.
+  limineUefi ? false,
   # Duplicate ROOT and NIX. Partition 5 stays free for the Limine BIOS gap.
   slots ? false,
   # Raspberry Pi 2 boot ROM reads an MBR FAT partition. docs/05 §2, docs/10 §3.
@@ -111,6 +114,9 @@ in
       // lib.optionalAttrs limineBios {
         limineConfigScript = limineBoot.configScript;
         limineBiosPartitionScript = limineBoot.biosPartitionScript;
+      }
+      // lib.optionalAttrs limineUefi {
+        limineUefiScript = limineBoot.uefiScript;
       };
 
     # The Nix database is loaded below with NIX_STATE_DIR inside the image tree.
@@ -228,6 +234,7 @@ in
         ${bootExtra}
       )
       ${lib.optionalString limineBios limineBoot.configScript}
+      ${lib.optionalString limineUefi limineBoot.uefiScript}
       if [ "$slots" = 1 ]; then
         cp -L bootfiles/vmlinuz bootfiles/vmlinuz-b
         cp -L bootfiles/initrd bootfiles/initrd-b
