@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-11-13 |
+| Last updated | 2026-12-17 |
 
 ## 1. Assets
 
@@ -98,6 +98,13 @@
 * No telemetry: engines' and tools' reporting features are compiled out or
   disabled (FR-SEC-011); NTP and Geo/subscription refresh are the only
   router-initiated outbound connections besides user tunnels.
+* Print server, when `janus.print.enable` is set (D-0093): TCP 631 and
+  UDP 5353 on `share.zones` only. The default list is every LAN zone
+  except `guest` and `iot`. `wan` is open only when that list names it.
+  No port forward. The CUPS admin UI stays on loopback. A client on a
+  share zone can submit an IPP job and cannot change a queue. The spool
+  is `/var/lib/janus/print`, capped at 256 MiB. The P1007 firmware file
+  is not a secret and is not in this repository.
 
 ### 4.3 Secrets
 

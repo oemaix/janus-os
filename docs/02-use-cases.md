@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-17 |
 
 ## 1. Personas
 
@@ -380,3 +380,27 @@ requirements it drives (see *03 — Requirements*).
      untagged LAN, a guest VLAN, and an IoT VLAN is UC-03 and may run
      on this same board.
 * **Drives:** FR-STB-001..007, D-0082, D-0083, D-0084
+
+### UC-28 Share a USB printer with the household
+
+* **Actor:** Mei
+* **Release:** after 1.0 (D-0093)
+* **Precondition:** The printer is a model in *10* §4.15. It is plugged
+  into USB. `janus.print.enable` is true. A queue names that peripheral.
+* **Flow:**
+  1. Mei declares `janus.hardware.peripherals.study` with
+     `class = "printer"` and `model = "brother-hl-l2320d"`. She sets
+     `janus.print.printers.study.peripheral = "study"`. Phones on the
+     household LAN see the queue. `guest` and `iot` do not.
+  2. For an HP LaserJet P1007 she runs `./getweb P1007` on the build
+     host, puts `sihpP1005.dl` in the fleet, and commits it. The
+     peripheral sets `firmware.file` to that path. The image loads it
+     each time the printer powers on. The Janus repository does not
+     contain the file.
+  3. A second printer of the same model gets its own peripheral. Each
+     sets `match.usbPath` or `match.serial`.
+  4. On a board with one Ethernet jack that only sits on an existing
+     LAN, that jack is a LAN. The default share list already includes
+     it. Where that jack is the WAN, she sets `share.zones = [ "wan" ]`.
+     The image does not open the WAN until she writes that.
+* **Drives:** FR-HW-015, FR-SVC-005, D-0093

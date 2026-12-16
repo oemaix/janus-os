@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -112,3 +112,5 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0096 | Why is there no general amd64 profile? | `janus.hardware.board` names one machine. The Yanyu is legacy BIOS and installs Limine (D-0029). A later x86 machine can be UEFI, or can be switched between legacy and UEFI. A shared `amd64` id would hide that firmware. 32-bit x86 is not a Janus architecture, and 32-bit UEFI is not one either (NFR-007). systemd-boot is a UEFI loader. Limine can load from legacy BIOS or from UEFI. Which loader a new x86 board uses stays that board's decision. The NUC choice is Limine for both modes (D-0092). See *10* §3 and §3.12. |
 | Q-0097 | Why does one VIM1 FIP boot both PCB revisions? | Vendor U-Boot reads the revision from SARADC channel 1 after BL2 has already trained DDR. The later Khadas table names V1.2 at `0x204` and V14 at `0x28a`. The published `khadas-vim` ACS trains DDR3 at 768 MHz. V14 is rated for 912 MHz and still trains 768 MHz in a public boot log. The compatible image uses the lower clock both boards can run. The revision read does not switch that clock. The Le Potato FIP and the p212 FIP are other boards. See D-0091, T-0176, and *10* §3.13. |
 | Q-0098 | Why does the NUC image install both Limine stages? | D-0029 is the Yanyu, whose measured firmware is legacy BIOS only. The NUC firmware is Intel Visual BIOS and can present legacy BIOS or UEFI. The lab unit's mode is unread. The image writes the BIOS stage and `EFI/BOOT/BOOTX64.EFI`, so either mode can boot. A closure deploy replaces that EFI file from the new system, and a rollback puts the previous file back (T-0183). Secure Boot must be off. See D-0090, D-0092, T-0177, and *10* §3.12. |
+| Q-0099 | Why is the Epson ME 30 not a printer row? | It is a 2009 color inkjet. Gutenprint 5.3.5 names ME 300 and does not name ME 30. Epson's Linux package from that year is PIPS, a closed per-distribution installer, not a firmware file. The allowlist stays *10* §4.15 until a lab page prints. See D-0093. |
+| Q-0100 | Why is a printer both a peripheral and a `janus.print` queue? | The peripheral is the USB device, the same way a Wi-Fi stick is a peripheral and the access point names it. `janus.print` chooses which of those devices are queues, the paper, the dialog name, and the zones. A device that is only plugged in is not a queue. Two of one model are two peripherals, separated by USB port or serial. See D-0093 and D-0071. |

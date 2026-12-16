@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-17 |
 
 ## 1. Problem statement
 
@@ -70,9 +70,10 @@ developer's or user's workstation. The device only carries the results.
   NixOS options, but Janus does not define or test them. Named later
   services are recorded in *13* and are not part of 1.0: Spotify Soloist
   playback, Bluetooth audio for that playback, CPU speech recognition
-  and speech synthesis on a shared HTTP listener, and an HTTP service
+  and speech synthesis on a shared HTTP listener, an HTTP service
   on an NXP Ara240 or a Hailo-10H so another device can use an edge LLM
-  of 0.5B to 3B parameters (D-0056, D-0060, D-0062). Playback on the
+  of 0.5B to 3B parameters (D-0056, D-0060, D-0062), and a USB print
+  server for an allowlisted printer (D-0093). Playback on the
   board's own connector is the same kind of named later work (D-0082).
   It stays off in a 1.0 image. It is not a general media server, and it
   does not replace the router.

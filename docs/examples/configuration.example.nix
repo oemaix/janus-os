@@ -65,6 +65,17 @@
     # ap0 = { class = "wifi"; match.usbVendorProduct = "0bda:818b"; };
     # RTL8188GU. A cold plug is 0bda:1a2b. The configuration names b711.
     # gu0 = { class = "wifi"; match.usbVendorProduct = "0bda:b711"; };
+
+    # USB printers. The class is specified and not in the module tree yet.
+    # docs/10 §4.15, D-0093. A queue below must name the peripheral.
+    # Two of one model each set usbPath or serial.
+    # study = { class = "printer"; model = "brother-hl-l2320d"; };
+    # p1007 = {
+    #   class = "printer";
+    #   model = "hp-laserjet-p1007";
+    #   firmware.file = ./firmware/sihpP1005.dl; # git add this fleet file
+    #   match.usbPath = "1-1.3";
+    # };
   };
 
   ############################################################################
@@ -522,6 +533,23 @@
     # loginServer = "https://headscale.example.com";
     # advertiseRoutes = [ "192.168.10.0/24" ];
     # exitNode = true;
+  };
+  */
+
+  ############################################################################
+  # Print server. Off in a 1.0 image. Not in the module tree yet (D-0093).
+  # share.zones defaults to every LAN except guest and iot.
+  # A one-port box whose only jack is the WAN sets share.zones = [ "wan" ].
+  ############################################################################
+  /*
+  janus.print = {
+    enable = true;
+    # share.zones = [ "home" ];
+    printers.study = {
+      peripheral = "study";
+      description = "书房";
+      # media = "A4";
+    };
   };
   */
 

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-17 |
 
 Terms are listed alphabetically. Where an informal word is easy to confuse
 with the canonical one, the informal word is marked *avoid*.
@@ -124,12 +124,19 @@ own (D-0042). *Avoid:* "global".
 
 **Peripheral** — A supported add-on device attached to a Board: Wi-Fi
 dongle, USB NIC, WWAN (4G/5G) dongle, Bluetooth dongle, HMI (LCD/e-ink with
-optional buttons), or a `power` sensor such as an INA219 UPS. *Avoid:*
-"add-on", "dangle". Declared under `janus.hardware.peripherals`.
+optional buttons), a `power` sensor such as an INA219 UPS, or a USB
+printer (D-0093). *Avoid:* "add-on", "dangle". Declared under
+`janus.hardware.peripherals`.
 
 **Policy change** — A change to the router's behavior expressed by editing
 `configuration.nix` (e.g. swapping WAN/LAN ports, adding a proxy
 subscription). Requires a *Rebuild*.
+
+**Print server** — `janus.print`. It publishes queues for USB printers
+declared as peripherals of class `printer`. Off unless enabled, and not
+in a 1.0 image (D-0093, UC-28). The queue name is the attribute key.
+The hardware name is the peripheral. *Avoid:* a parallel-port device.
+*Avoid:* publishing a printer that the configuration does not name.
 
 **Proxy node** — One relay endpoint: protocol, address, credentials, and
 transport. Proxy nodes come from a proxy subscription (immutable at

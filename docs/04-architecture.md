@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-17 |
 
 ## 1. Architectural drivers
 
@@ -80,8 +80,9 @@
 | HMI | `janus-hmi` daemon | Renders the pages in *15* from the framebuffer size; control events map onto the capabilities in *15*. |
 | Power | `janus-power` | INA219 readings in `janus status`. Early cutoff while the cell is discharging (*10* §4.5). |
 
-Spotify Soloist, Bluetooth audio output, CPU speech, and the Ara240
-and Hailo-10H HTTP services are after 1.0 (*13*, D-0056, D-0062).
+Spotify Soloist, Bluetooth audio output, CPU speech, the Ara240
+and Hailo-10H HTTP services, and the USB print server are after 1.0
+(*13*, D-0056, D-0062, D-0093).
 `janus.edge` is the namespace for the shared listener and for CPU speech.
 `janus.edge.llm` is the later language-model name and is not an option
 yet. Speech and that later face share `janus.edge.api`. That listener
@@ -93,6 +94,10 @@ it on (D-0082, UC-27). `janus.setTop` holds the player and the local
 multicast join. LAN, NAT, the DHCP server, and the proxy stay available
 beside it. The options are in the tree (*08* §1i). A 1.0 image leaves
 the switches off.
+
+The print server is specified and is not in the module tree yet
+(D-0093, UC-28). `janus.print` publishes queues. The USB device is a
+peripheral of class `printer`. A 1.0 image leaves the switch off.
 
 ## 4. Data model (canonical)
 
