@@ -13120,6 +13120,85 @@ in {
       janus.setTop.player.enable = true;
     }
   ];
+  # T-0197. The broken libmad condition is the 32-bit ARM branch only.
+  # aarch64, x86_64, and riscv64 stay on the unpatched nixpkgs package.
+  eval-libmad-arm = let
+    drv = pkg: builtins.unsafeDiscardOutputDependency pkg.drvPath;
+    host = name: extra:
+      mk (
+        [
+          {
+            janus.hardware.board = name;
+            janus.access.ssh.authorizedKeys = [key];
+          }
+        ]
+        ++ extra
+      );
+    elaborate = lib.systems.elaborate;
+    processor = system: (elaborate system).uname.processor;
+    hitsArm = p: builtins.match ".*(arm|ARM).*" p != null;
+    pi1Platform = elaborate lib.systems.examples.raspberryPi;
+    wantPatch = name: path: ''
+      if ! grep -q libmad-cmake-and.patch ${path}; then
+        echo "${name} libmad is missing the ARM CMake patch (T-0197)" >&2
+        exit 1
+      fi
+    '';
+    wantPlain = name: path: ''
+      if grep -q libmad-cmake-and.patch ${path}; then
+        echo "${name} libmad carries the ARM CMake patch (T-0197)" >&2
+        exit 1
+      fi
+    '';
+    rpi2 = host "rpi2" [];
+    rpi2Emu = host "rpi2" [{janus.build.strategy = "emulated";}];
+    rpi1 = host "rpi1" [];
+    rpi1Emu = host "rpi1" [{janus.build.strategy = "emulated";}];
+    rpi4 = host "rpi4" [];
+    rpi4Cross = host "rpi4" [{janus.build.strategy = "cross";}];
+    vf2 = host "visionfive2" [];
+    x86 = mk [base];
+  in
+    assert (elaborate "armv7l-linux").is32bit && processor "armv7l-linux" == "armv7l" && hitsArm (processor "armv7l-linux");
+    assert (elaborate "armv6l-linux").is32bit && processor "armv6l-linux" == "armv6l" && hitsArm (processor "armv6l-linux");
+    assert pi1Platform.is32bit && pi1Platform.uname.processor == "armv6l" && hitsArm pi1Platform.uname.processor;
+    assert !(elaborate "aarch64-linux").is32bit && processor "aarch64-linux" == "aarch64" && !(hitsArm (processor "aarch64-linux"));
+    assert !(elaborate "x86_64-linux").is32bit && processor "x86_64-linux" == "x86_64" && !(hitsArm (processor "x86_64-linux"));
+    assert !(elaborate "riscv64-linux").is32bit && processor "riscv64-linux" == "riscv64" && !(hitsArm (processor "riscv64-linux"));
+      pkgs.runCommand "eval-libmad-arm" {
+        nativeBuildInputs = [pkgs.patch];
+      } ''
+        if grep -q 9dd96b40 ${self.inputs.nixpkgs}/pkgs/by-name/li/libmad/package.nix; then
+          echo "nixpkgs libmad already fetches 9dd96b40; remove the Janus overlay (T-0197)" >&2
+          exit 1
+        fi
+        ${wantPatch "rpi2" (drv rpi2.pkgs.libmad)}
+        ${wantPatch "rpi2 emulated" (drv rpi2Emu.pkgs.libmad)}
+        ${wantPatch "rpi1" (drv rpi1.pkgs.libmad)}
+        ${wantPatch "rpi1 emulated" (drv rpi1Emu.pkgs.libmad)}
+        ${wantPlain "rpi4" (drv rpi4.pkgs.libmad)}
+        ${wantPlain "rpi4 cross" (drv rpi4Cross.pkgs.libmad)}
+        ${wantPlain "visionfive2" (drv vf2.pkgs.libmad)}
+        ${wantPlain "x86_64" (drv x86.pkgs.libmad)}
+        cp ${pkgs.libmad.src}/CMakeLists.txt CMakeLists.txt
+        chmod u+w CMakeLists.txt
+        bit64=$(grep -n 'CMAKE_SIZEOF_VOID_P EQUAL 8' CMakeLists.txt | head -1 | cut -d: -f1)
+        arm=$(grep -nF 'MATCHES ".*(arm|ARM).*"' CMakeLists.txt | head -1 | cut -d: -f1)
+        bad=$(grep -nF 'if(ASO and FALSE)' CMakeLists.txt | head -1 | cut -d: -f1)
+        test -n "$bit64" -a -n "$arm" -a -n "$bad"
+        test "$bit64" -lt "$arm"
+        test "$arm" -lt "$bad"
+        next=$(awk -v start="$arm" 'NR > start && /elseif/ { print NR; exit }' CMakeLists.txt)
+        test -n "$next"
+        test "$bad" -lt "$next"
+        patch -p1 < ${../pkgs/libmad-cmake-and.patch}
+        if grep -q 'if(ASO and FALSE)' CMakeLists.txt; then
+          echo "patch left the lowercase and in place (T-0197)" >&2
+          exit 1
+        fi
+        grep -q 'if(ASO AND FALSE)' CMakeLists.txt
+        echo ok > "$out"
+      '';
   # T-0131. The cross drv must not name cronet-go. The emulated drv must.
   # Discard the output dependency so the check reads the .drv and does not
   # build sing-box (T-0025).

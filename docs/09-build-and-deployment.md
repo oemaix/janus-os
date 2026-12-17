@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-18 |
 
 ## 1. Principles
 
@@ -167,6 +167,19 @@ for `gnu/stubs-32.h` (NixOS/nixpkgs#599930, T-0131). `mkRouter` turns
 Naive is not a Janus protocol. Emulated and native images keep the
 nixpkgs sing-box, including cronet. Remove the overlay when that issue
 is fixed.
+
+libmad 0.16.5 in this nixos-26.11 pin fails CMake configure on 32-bit
+ARM. After the 64-bit test, the ARM branch is
+`elseif(CMAKE_SYSTEM_PROCESSOR MATCHES ".*(arm|ARM).*")`, and the next
+condition is `if(ASO and FALSE)`. CMake does not treat lowercase `and`
+as an operator. `armv7l` and `armv6l` take that branch, including the
+Pi 1 platform `raspberryPi`, whose processor string stays `armv6l`.
+`aarch64`, `x86_64`, and `riscv64` are 64-bit, so they take the first
+branch. `aarch64` does not match `arm`. `mkRouter` applies the one-line
+`AND` patch on armv6l and armv7l for every strategy. PipeWire reaches
+libmad through roc-toolkit and SoX, so an rpi2 image with Soloist or
+local speech needs the patch. Drop the overlay once the pin's
+`pkgs/by-name/li/libmad/package.nix` fetches commit `9dd96b40` (T-0197).
 
 `lib.mkRouter` takes `buildSystem`, the machine that runs the compiler.
 Pure flake evaluation has no `builtins.currentSystem`, so the default is

@@ -76,6 +76,9 @@
     strategy = peek.config.janus.build.strategy;
     cross = strategy == "cross" && buildSystem != system;
     pi1 = system == "armv6l-linux";
+    # T-0197. libmad 0.16.5 fails configure on these two systems only.
+    # aarch64, x86_64, and riscv64 are 64-bit and take the earlier branch.
+    arm32 = system == "armv6l-linux" || system == "armv7l-linux";
     hostPlatform =
       if pi1
       then nixpkgs.lib.systems.examples.raspberryPi
@@ -153,17 +156,24 @@
           }
           ++ lib.optional cross {
             nixpkgs.buildPlatform = buildSystem;
+          }
+          ++ lib.optional (cross || arm32) {
             # T-0131. nixpkgs builds cronet-go with the build platform's
-            # wrapped clang and the host triple. Drop this overlay when
+            # wrapped clang and the host triple. Drop that overlay when
             # https://github.com/NixOS/nixpkgs/issues/599930 is fixed.
-            nixpkgs.overlays = [
-              (_final: prev: {
+            # T-0197. Drop the libmad patch when the pin fetches 9dd96b40.
+            nixpkgs.overlays =
+              lib.optional cross (_final: prev: {
                 sing-box = prev.sing-box.override {
                   withNaiveOutbound = false;
                   withStaticCronet = false;
                 };
               })
-            ];
+              ++ lib.optional arm32 (_final: prev: {
+                libmad = prev.libmad.overrideAttrs (old: {
+                  patches = (old.patches or []) ++ [../pkgs/libmad-cmake-and.patch];
+                });
+              });
           };
       }
       // lib.optionalAttrs (!cross && !pi1) {inherit system;}
