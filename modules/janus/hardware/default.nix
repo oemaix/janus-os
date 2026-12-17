@@ -9,6 +9,7 @@
   inherit (lib) mkOption types mkIf;
   cfg = config.janus.hardware;
   allow = import ./allowlist.nix;
+  printers = import ./printers.nix;
 
   peripheral = types.submodule ({
     name,
@@ -17,8 +18,21 @@
   }: {
     options = {
       class = mkOption {
-        type = types.enum ["wifi" "nic" "wwan" "bluetooth" "hmi" "power"];
-        description = "Peripheral class. docs/10 §4.1.";
+        type = types.enum ["wifi" "nic" "wwan" "bluetooth" "hmi" "power" "printer"];
+        description = "Peripheral class. docs/10 §4.1. printer is docs/10 §4.15.";
+      };
+      model = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Printer allowlist key. Required when class is printer. docs/10 §4.15.";
+      };
+      firmware.file = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = ''
+          Fleet path of sihpP1005.dl for hp-laserjet-p1007.
+          The first four bytes are ,XQX. The repository does not ship this file.
+        '';
       };
       match = mkOption {
         type = types.submodule {
@@ -34,6 +48,11 @@
               default = null;
               example = "1-1.2";
               description = "Kernel name of the USB port, such as 1-1.2. The role follows that socket. docs/10 §4.4.";
+            };
+            serial = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "USB serial string. A printer match may use this to tell identical models apart. docs/10 §4.15.";
             };
             pciSlot = mkOption {
               type = types.nullOr types.str;
@@ -161,7 +180,8 @@ in {
       rows =
         lib.mapAttrsToList (name: p: {
           inherit name;
-          inherit (p) class match wwan wifi power hmi;
+          inherit (p) class match wwan wifi power hmi model;
+          firmwareFile = p.firmware.file;
         })
         cfg.peripherals;
     in
@@ -174,7 +194,14 @@ in {
           wifi,
           power,
           hmi,
+          model,
+          firmwareFile,
         }: let
+          printer = printers.models.${model} or null;
+          xqx =
+            firmwareFile
+            != null
+            && builtins.substring 0 4 (builtins.readFile firmwareFile) == ",XQX";
           usb =
             if match.usbVendorProduct == null
             then null
@@ -287,6 +314,47 @@ in {
               '';
             }
           ]
+          ++ lib.optionals (class == "printer") [
+            {
+              assertion = model != null && printer != null;
+              message = ''
+                janus.hardware.peripherals.${name}: model ${toString model} is not a printer in docs/10 §4.15.
+              '';
+            }
+            {
+              assertion =
+                match.usbVendorProduct
+                == null
+                && match.mac == null
+                && match.pciSlot == null
+                && !match.onboard
+                && match.i2cAddress == null;
+              message = ''
+                janus.hardware.peripherals.${name}: a printer match is usbPath, serial, or both.
+                See docs/10 §4.15.
+              '';
+            }
+            {
+              assertion = (model == "hp-laserjet-p1007") == (firmwareFile != null);
+              message = ''
+                janus.hardware.peripherals.${name}: firmware.file is the fleet sihpP1005.dl for hp-laserjet-p1007, and only for that model.
+              '';
+            }
+            {
+              assertion = model != "hp-laserjet-p1007" || xqx;
+              message = ''
+                janus.hardware.peripherals.${name}: firmware.file must be the downloadable .dl whose first four bytes are ,XQX.
+              '';
+            }
+          ]
+          ++ lib.optionals (class != "printer" && (model != null || firmwareFile != null)) [
+            {
+              assertion = false;
+              message = ''
+                janus.hardware.peripherals.${name}: model and firmware.file belong to class printer.
+              '';
+            }
+          ]
           ++ lib.optionals (class == "wifi" && wifi.capabilities != [] && !match.onboard) [
             {
               assertion =
@@ -370,7 +438,67 @@ in {
             See docs/10 §4.4.
           '';
         })
-        byId);
+        byId)
+      ++ (let
+        printerPeriphs = lib.filter (p: p.class == "printer") (lib.attrValues cfg.peripherals);
+        distinct = xs: lib.all (x: x != null) xs && lib.length xs == lib.length (lib.unique xs);
+        separated = group: let
+          paths = map (p: p.match.usbPath) group;
+          serials = map (p: p.match.serial) group;
+        in
+          lib.length group < 2 || distinct paths || distinct serials;
+        modelKey = p:
+          if p.model == null
+          then ""
+          else p.model;
+        usbKey = p:
+          if p.model == null
+          then ""
+          else (printers.models.${p.model} or {}).usb or "";
+        tokenKey = p:
+          if p.model == null
+          then ""
+          else (printers.models.${p.model} or {}).token or "";
+        byModel = lib.groupBy modelKey printerPeriphs;
+        byUsb = lib.groupBy usbKey (lib.filter (p: usbKey p != "") printerPeriphs);
+        byToken = lib.groupBy tokenKey (lib.filter (p: tokenKey p != "") printerPeriphs);
+        tokens = lib.filter (t: t != "") (lib.unique (lib.mapAttrsToList (_: m: m.token or "") printers.models));
+      in
+        [
+          {
+            assertion =
+              lib.all (m: (m.token or "") != "") (lib.attrValues printers.models)
+              && lib.all (a: lib.all (b: a == b || !lib.hasInfix a b) tokens) tokens;
+            message = ''
+              A printer device-id token is missing or is contained in another row's token.
+              See docs/10 §4.15 and T-0190.
+            '';
+          }
+        ]
+        ++ lib.mapAttrsToList (model: group: {
+          assertion = model != null && separated group;
+          message = ''
+            Printer model ${toString model} is declared more than once. Set a distinct match.usbPath on each, or a distinct match.serial.
+            See docs/10 §4.15.
+          '';
+        })
+        byModel
+        ++ lib.mapAttrsToList (id: group: {
+          assertion = id == "" || separated group;
+          message = ''
+            USB id ${id} is declared on more than one printer. Set a distinct match.usbPath on each, or a distinct match.serial.
+            See docs/10 §4.15.
+          '';
+        })
+        byUsb
+        ++ lib.mapAttrsToList (token: group: {
+          assertion = token == "" || separated group;
+          message = ''
+            Printer device-id ${token} is declared on more than one peripheral. Set a distinct match.usbPath on each, or a distinct match.serial.
+            See docs/10 §4.15 and T-0190.
+          '';
+        })
+        byToken);
 
     warnings =
       lib.concatMap (
@@ -388,7 +516,7 @@ in {
           lib.optional (usb != null && usb.unsupported or false) ''
             janus.hardware.peripherals.${name} (${match.usbVendorProduct}) is in the matrix as unsupported. docs/10 §4.3.
           ''
-          ++ lib.optional (class != "wwan" && class != "power" && match.usbVendorProduct != null && usb == null) ''
+          ++ lib.optional (class != "wwan" && class != "power" && class != "printer" && match.usbVendorProduct != null && usb == null) ''
             janus.hardware.peripherals.${name}: USB id ${match.usbVendorProduct} is not in docs/10 §4.3.
           ''
       ) (lib.mapAttrsToList (name: p: {

@@ -95,9 +95,11 @@ multicast join. LAN, NAT, the DHCP server, and the proxy stay available
 beside it. The options are in the tree (*08* §1i). A 1.0 image leaves
 the switches off.
 
-The print server is specified and is not in the module tree yet
-(D-0093, UC-28). `janus.print` publishes queues. The USB device is a
-peripheral of class `printer`. A 1.0 image leaves the switch off.
+The print server is in the module tree (D-0093, UC-28). `janus.print`
+publishes queues through Avahi on the share-zone interfaces and on
+loopback (T-0189). The USB device is a peripheral of class
+`printer`. A 1.0 image leaves the switch off. The bench has not printed
+(*24*).
 
 ## 4. Data model (canonical)
 

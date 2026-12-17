@@ -100,10 +100,12 @@
   router-initiated outbound connections besides user tunnels.
 * Print server, when `janus.print.enable` is set (D-0093): TCP 631 and
   UDP 5353 on `share.zones` only. The default list is every LAN zone
-  except `guest` and `iot`. `wan` is open only when that list names it.
-  No port forward. The CUPS admin UI stays on loopback. A client on a
-  share zone can submit an IPP job and cannot change a queue. The spool
-  is `/var/lib/janus/print`, capped at 256 MiB. The P1007 firmware file
+  except `guest`, `iot`, and `wan`. `wan` is open only when that list names it.
+  No port forward. Avahi announces the queues only on those zones'
+  interfaces and on loopback (T-0189). The CUPS admin UI stays on
+  loopback. A client on a share zone can submit an IPP job and cannot
+  change a queue. The spool is `/var/lib/janus/print`. Each IPP request is at most 256 MiB. Files no process has open stay within 256 MiB. A file a job has open stays until that job finishes (T-0187).
+  The P1007 firmware file
   is not a secret and is not in this repository.
 
 ### 4.3 Secrets

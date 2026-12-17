@@ -640,7 +640,7 @@ are GPIOs. Pins 7, 11, and 12 are not (T-0178).
 | `bluetooth` | Allowlisted. No routing feature. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth`, without Soloist (D-0061, FR-HW-009). `recording.input = bluetooth` still fails while HFP and HSP stay off. | BlueZ |
 | `hmi` | Small LCD/OLED/e-ink status display, optional buttons | `janus-hmi` daemon (framebuffer/SPI drivers), `gpio-keys` |
 | `power` | Battery voltage, current, power (INA219) | in-tree `ti,ina219` hwmon; a generated device-tree overlay on boards that need one |
-| `printer` | USB printer, published only by `janus.print` (D-0093) | CUPS. The row in §4.15 selects `ipp-usb`, `brlaser`, Ghostscript PCL, or `foo2zjs`. Specified. Not in the module tree yet. |
+| `printer` | USB printer, published only by `janus.print` (D-0093) | CUPS. The row in §4.15 selects `ipp-usb`, `brlaser`, Ghostscript PCL, or `foo2zjs`. In the module tree. The bench has not printed (*24*). |
 
 ### 4.2 WWAN model
 
@@ -1113,7 +1113,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
-| USB printer | USB | After 1.0. Class `printer`. The allowlist is §4.15. `janus.print` publishes a queue that names the peripheral (D-0093). Not in the module tree yet. |
+| USB printer | USB | After 1.0. Class `printer`. The allowlist is §4.15. `janus.print` publishes a queue that names the peripheral (D-0093). The module is in the tree. The bench has not printed (*24*). |
 
 ### 4.14 Mini-PCIe cellular modules
 
@@ -1243,15 +1243,23 @@ enough to add a row.
 ### 4.15 Printers
 
 After 1.0 (D-0093, FR-HW-015, FR-SVC-005, UC-28). Not a 1.0 peripheral
-(D-0046). `janus.print.enable` defaults to false. The class is
-`printer`. A queue in `janus.print.printers` names the peripheral.
+(D-0046). The module is in the tree. `janus.print.enable` defaults to
+false. The class is `printer`. A queue in `janus.print.printers` names
+the peripheral.
 A plugged-in printer that the configuration does not name is not a
 queue. The bench has not printed on these models (*24*).
 
 The attachment is USB. `match.usbPath` is the kernel port, such as
 `1-1.3`. `match.serial` follows the unit. Two peripherals of one model,
-or two whose rows share a USB id, each set one of those. One peripheral
-of that model may omit both. `match.mac`, `match.pciSlot`,
+or two whose rows share a USB id or a device-id text, each set one of
+those. One peripheral of that model may omit both. The queue then
+matches that row's device-id text and binds when exactly one such
+device is present. A second model on the bus remains its own queue
+(T-0190). The USB match reads that text from the device-id field.
+A driverless match reads the service name or the `usb_MDL` value.
+A URI serial and a UUID on the same record do not count (T-0191).
+`match.serial` is the whole serial. A character such as `|` stays
+part of that serial. `match.mac`, `match.pciSlot`,
 `match.onboard`, and `match.i2cAddress` fail evaluation. A parallel
 port is not a match. A USB-parallel adapter counts only when it
 enumerates as a USB printer a row already names.
@@ -1263,8 +1271,17 @@ Ghostscript is installed only when a referenced row needs it.
 when a referenced row is driverless.
 
 The P1007 loads `sihpP1005.dl` through the CUPS USB backend whenever
-`03f0:4817` appears without `FWVER` in the device id. The same port
-comes back after that load, and the queue binds `usbPath` there. The
+`03f0:4817` appears without `FWVER` in the device id. The printer resets
+and the same port comes back. A non-zero exit from that backend is the
+reset, and the loader still waits for that port before it binds the
+queue. The queue binds only when the device id contains `FWVER`
+(T-0190). A queue with `match.usbPath` uses that kernel port.
+The CUPS URI serial is not the port: a device with no serial string is
+reported as configuration and interface, usually `1.0` (T-0188). A
+driverless queue with `match.usbPath` reads that port's `busnum` and
+`devnum` and takes the HTTP port from the matching `ipp-usb status`
+line (`Bus NNN Device MMM`). It does not take another loopback service.
+The browse record has no kernel port (T-0188). The
 file is produced on the build host with `./getweb P1007` and committed
 in the private fleet. This repository does not ship it and does not
 fetch it (D-0010). The first four bytes are `,XQX`. A raw `.img` or a
@@ -1308,7 +1325,12 @@ An MFC or DCP row prints. It does not scan.
 #### Group B — USB, open driver
 
 `brlaser` is the models that driver reports, including the Lenovo
-M7605D. PCL rows use Ghostscript. No vendor plugin.
+M7605D. brlaser 6 names that engine DCP-7080, so `lenovo-m7605d` uses
+the DCP-7080 PPD and the device-id text `MDL:DCP-7080;`. A unit that
+reports a different string does not bind when both match fields are
+omitted. Set `match.usbPath` or `match.serial` for that unit. The
+allowlist does not invent a second id. PCL rows use Ghostscript. No
+vendor plugin.
 
 | Key | Models | Driver |
 |-----|--------|--------|

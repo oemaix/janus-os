@@ -343,7 +343,7 @@ replaces it and fails evaluation while `output` is unset. `janus.setTop.player.e
 
 ## 1k. `janus.print`
 
-Specified. Not in the module tree yet (D-0093, UC-28, FR-SVC-005).
+In the module tree (D-0093, UC-28, FR-SVC-005).
 After 1.0. A 1.0 image leaves `enable` false. False adds no package
 and does not read `printers`. The USB device is a peripheral of class
 `printer` (*10* §4.15). This section is the queue and where it is
@@ -352,7 +352,7 @@ reachable.
 | Option | Type | Default | Contract |
 |---|---|---|---|
 | `enable` | bool | `false` | Publish the queues below. True needs at least one queue. |
-| `share.zones` | list of strings | every LAN zone except `guest` and `iot` | A set list replaces the default. `wan` is legal only when written here. An empty list fails evaluation. TCP 631 and UDP 5353 are accepted on these zones and dropped elsewhere. No port forward is added. |
+| `share.zones` | null or list of strings | `null` | Null means every LAN zone except `guest`, `iot`, and `wan`. A set list replaces that. `wan` is legal only when the list names it. An empty list fails evaluation. TCP 631 and UDP 5353 are accepted on these zones and dropped elsewhere. No port forward is added. |
 | `printers.<name>.peripheral` | string | — | Name of a `peripherals.<name>` whose class is `printer`. Two queues must not name one peripheral. |
 | `printers.<name>.description` | null or string | the queue name | Name shown in the print dialog. Unicode is allowed. |
 | `printers.<name>.media` | `A4` \| `Letter` \| `Legal` | `A4` | Default paper. |
@@ -360,15 +360,19 @@ reachable.
 The queue name is the attribute key: a letter, then letters, digits,
 or hyphens, at most 32 characters. A client prints to
 `ipp://<host>.<lan-domain>/printers/<name>`. The CUPS admin UI stays
-on loopback. Adding a printer is a rebuild.
+on loopback. Adding a printer is a rebuild. Avahi publishes the queues
+on the interfaces of `share.zones` and on loopback (T-0189).
+`janus.soloist.enable` cannot be true at the same time, because both
+want UDP 5353 (T-0186). `cups-browsed` stays off. `usblp` is blacklisted
+(T-0185). `systemd-resolved` does not take that port (T-0035).
 
 ## 2. `janus.hardware`
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `board` | enum | — (required) | `rpi-zero-2w` `rpi2` `rpi3` `rpi4` `nanopi-r4s` `rockpi-4c` `le-potato` `bestv-r3300-l` `jiesai-s65` `toybrick-tb-rk3399prod` `khadas-vim1` `visionfive2` `yanyu-stx-r19f` `intel-nuc-d54250wyk` `x86_64-test` |
-| `peripherals.<name>.class` | enum | — | `wifi` `nic` `wwan` `bluetooth` `hmi` `power`. A `bluetooth` row selects the dongle driver. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth` (D-0061). `recording.input = bluetooth` still fails while HFP and HSP stay off. An Ara240 or Hailo-10H class is later work (*13*, D-0056) and is not an option in this tree. `printer` is specified for after 1.0 and is not in the module tree yet (D-0093, §1k). |
-| `peripherals.<name>.match` | attrs | — | `usbVendorProduct = "0bda:8153"`, `usbPath` (kernel USB port, such as `1-1.2`), `mac`, or `pciSlot`. Two Wi-Fi sticks of one USB id need a distinct `usbPath` or a distinct `mac` (*10* §4.4, D-0071). `onboard = true` is the radio soldered to the board (*10* §4.7, §4.10, §4.12). `i2cAddress` is the I²C address of a `power` peripheral, such as `"0x40"` (*10* §4.5). |
+| `peripherals.<name>.class` | enum | — | `wifi` `nic` `wwan` `bluetooth` `hmi` `power`. A `bluetooth` row selects the dongle driver. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth` (D-0061). `recording.input = bluetooth` still fails while HFP and HSP stay off. An Ara240 or Hailo-10H class is later work (*13*, D-0056) and is not an option in this tree. `printer` is in the module tree and is after 1.0 (D-0093, §1k). |
+| `peripherals.<name>.match` | attrs | — | `usbVendorProduct = "0bda:8153"`, `usbPath` (kernel USB port, such as `1-1.2`), `mac`, or `pciSlot`. Two Wi-Fi sticks of one USB id need a distinct `usbPath` or a distinct `mac` (*10* §4.4, D-0071). `serial` is the USB serial string of a printer (*10* §4.15). `onboard = true` is the radio soldered to the board (*10* §4.7, §4.10, §4.12). `i2cAddress` is the I²C address of a `power` peripheral, such as `"0x40"` (*10* §4.5). |
 | `peripherals.<name>.wwan.mode` | enum | `auto` | `auto` uses the mode the allowlist records for that USB ID (*10* §4.2). Explicit values: `ecm` `ncm` `rndis` `qmi` `mbim`. |
 | `peripherals.<name>.wwan.modeSwitch` | attrs | `{}` | usb_modeswitch parameters. Empty does not run usb_modeswitch. |
 | `peripherals.<name>.wwan.atPort` | str/null | null | Serial device for AT. Null scans the CDC ACM ports on the Ericsson MBM row (`413c:818d`). QMI and MBIM keep their control device. |
@@ -730,7 +734,7 @@ export`. `janus-build fleet pull` writes leases into
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.
 * `janus.video.enable` defaults to false. There is no input. Setting `output` or `mode` while `enable` is false fails. `output` is `hdmi`, `vga`, or `dp`, with a number from 0 only when that board has more than one of that type (*10* §3.10). `edp` and `dsi` fail until a display peripheral carries a panel profile. `mode` unset follows EDID. A set `mode` is `WIDTHxHEIGHT@RATE`, replaces that choice, and fails evaluation while `output` is unset. `compact` fails while `enable` is true. `matched` keeps that output's scanout driver only when `enable` is true and `output` is set (D-0085).
-* `janus.print` is specified and is not in the module tree yet (D-0093, §1k). `enable` defaults to false. True needs at least one queue, and each `peripheral` names a `class = "printer"` peripheral. A printer peripheral that no queue names installs nothing. `model` is a *10* §4.15 key. `firmware.file` is required for `hp-laserjet-p1007` and fails on every other model. Two peripherals of one model, or of one USB id, each set `match.usbPath` or `match.serial`. `share.zones` defaults to every LAN zone except `guest` and `iot`. `wan` is legal only when the list includes it. An empty list fails.
+* `janus.print` is in the module tree (D-0093, §1k). `enable` defaults to false. False adds no package and does not read `printers`. True needs at least one queue, and each `peripheral` names a `class = "printer"` peripheral. A printer peripheral that no queue names installs nothing. `model` is a *10* §4.15 key. `firmware.file` is required for `hp-laserjet-p1007` and fails on every other model. Two peripherals of one model, or of one USB id or one device-id text, each set `match.usbPath` or `match.serial`. A queue that omits both matches that model's device-id text and binds when exactly one such device is present (T-0190). The USB match is the device-id field. A driverless match is the service name or `usb_MDL`, not a URI serial and not a UUID (T-0191). `lenovo-m7605d` uses `MDL:DCP-7080;`. A unit that reports a different string does not match when both match fields are omitted. A driverless `match.usbPath` is that port's `busnum` and `devnum` on `ipp-usb status` (T-0188). The P1007 loader still waits when the CUPS USB backend exits non-zero, because that exit is the reset, and the queue binds only when the device id contains `FWVER` (T-0188, T-0190). `share.zones` null means every LAN zone except `guest`, `iot`, and `wan`. `wan` is legal only when the list includes it. An empty list fails. Avahi publishes the queues on the interfaces of those zones and on loopback (T-0189). `janus.soloist.enable` cannot be true at the same time (T-0186). `cups-browsed` stays off. `usblp` is blacklisted (T-0185). The bench has not printed (*24*).
 * `janus.setTop` is evaluated (D-0082, §1i). `player.enable` starts `kodi-gbm` from the locked `oh-my-nix-channel` and plays a generated local file, and when it is on the board must be one *10* §3.10 lists, `janus.video.enable` must be true, and `janus.video.output` must be set. `x86_64-test` may enable it for evaluation. `compact` fails while video is enabled. `multicast.upstream` must name a WAN: the `iptv` WAN when one exists, otherwise `default`. `multicast.enable` without `version` fails. `multicast.vlan` is a `janus.network.vlans` name or unset, and it is not another WAN. A distinct tag is not given the upstream address and not link-local. Source `0.0.0.0` on that tag is set on every packet while the address exists and dropped when it is gone. Source NAT is not used (T-0114). Its `224.0.0.0/4` route is table `3000 + index` only while the address exists, and the WAN table's `224.0.0.0/4` uses the WAN interface (D-0086, T-0113). `eds` fails until the HTTP exchange is written (D-0084). A default route on an `iptv` WAN fails. Multicast and registration do not read `janus.video`. `bestv-r3300-l` and `jiesai-s65` are board ids. The bootloader and the device tree are D-0088. The booted tree drops HS200 and the p212 256 MiB CMA node, and it keeps 1.8 V DDR (T-0134). The profile does not choose a RAM size or a CMA size. The image has not been booted on them.
 
 ## 13. `janus.debug`

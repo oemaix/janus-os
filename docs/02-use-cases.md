@@ -395,10 +395,19 @@ requirements it drives (see *03 — Requirements*).
   2. For an HP LaserJet P1007 she runs `./getweb P1007` on the build
      host, puts `sihpP1005.dl` in the fleet, and commits it. The
      peripheral sets `firmware.file` to that path. The image loads it
-     each time the printer powers on. The Janus repository does not
+     each time the printer powers on. The queue is published when the
+     device id contains `FWVER`. The Janus repository does not
      contain the file.
-  3. A second printer of the same model gets its own peripheral. Each
-     sets `match.usbPath` or `match.serial`.
+  3. A second printer of the same model, or one that shares that model's
+     device-id text, gets its own peripheral. Each sets `match.usbPath`
+     or `match.serial`. A printer of a different model may omit both
+     when its device-id text is different. That match reads the USB
+     device-id field, or for a driverless queue the service name or
+     `usb_MDL`, not a URI serial and not a UUID (T-0191).
+     `lenovo-m7605d` shares `MDL:DCP-7080;` with `brother-dcp-7080`,
+     so those two each set a match. A unit that reports a different
+     string does not bind when both are omitted. A driverless model
+     with `match.usbPath` is the printer at that kernel port.
   4. On a board with one Ethernet jack that only sits on an existing
      LAN, that jack is a LAN. The default share list already includes
      it. Where that jack is the WAN, she sets `share.zones = [ "wan" ]`.

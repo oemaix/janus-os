@@ -48,6 +48,34 @@
   };
   soloistPkg = os:
     lib.findFirst (p: (p.pname or "") == "soloist") null os.config.environment.systemPackages;
+  pkgOn = os: name:
+    if lib.any (p: (p.pname or p.name or "") == name) os.config.environment.systemPackages
+    then "yes"
+    else "no";
+  # Nixpkgs names the CUPS build ghostscript-with-X.
+  gsOn = os:
+    if lib.any (p: lib.hasPrefix "ghostscript" (p.pname or "")) os.config.environment.systemPackages
+    then "yes"
+    else "no";
+  udevOn = os: name:
+    if lib.any (p: (p.pname or p.name or "") == name) os.config.services.udev.packages
+    then "yes"
+    else "no";
+  yesno = cond:
+    if cond
+    then "yes"
+    else "no";
+  # Set only once a WAN or a LAN exists (T-0035). Missing means resolved is off.
+  mdnsOn = os: let
+    settings = os.config.services.resolved.settings;
+  in
+    settings ? Resolve
+    && settings.Resolve ? MulticastDNS
+    && settings.Resolve.MulticastDNS != false;
+  # The queue script names CUPS and Avahi. Drop the context so the check
+  # can read FWVER without building those packages (T-0025).
+  printScript = os: builtins.unsafeDiscardStringContext os.config.systemd.services.janus-print-queues.script;
+  printSpool = os: builtins.unsafeDiscardStringContext os.config.systemd.services.janus-print-spool.script;
 in {
   eval-minimal = pass "eval-minimal" [base];
   eval-missing-board = fail "eval-missing-board" [
@@ -2063,134 +2091,134 @@ in {
     isoScript = iso.config.systemd.services.janus-hostapd-home.serviceConfig.ExecStart;
   in
     pkgs.runCommand "eval-wifi" {} ''
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".networkConfig.Bridge} = br-lan
-      test ${
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".networkConfig.Bridge} = br-lan
+        test ${
         if os.config.systemd.network.networks."30-member-lan-home".linkConfig.Unmanaged or false
         then "yes"
         else "no"
       } = yes
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".linkConfig.RequiredForOnline} = no
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".linkConfig.RequiredForOnline} = no
-      test ${lib.escapeShellArg os.config.systemd.network.networks."50-lan-lan".linkConfig.RequiredForOnline} = no
-      test ${
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".linkConfig.RequiredForOnline} = no
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-lan".linkConfig.RequiredForOnline} = no
+        test ${lib.escapeShellArg os.config.systemd.network.networks."50-lan-lan".linkConfig.RequiredForOnline} = no
+        test ${
         if os.config.systemd.network.networks."30-member-lan-home".networkConfig ? Bridge
         then "yes"
         else "no"
       } = no
-      test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".matchConfig.Name} = wifi-home
-      grep -q 'wpa_passphrase=%s' ${script}
-      grep -q 'country_code=CN' ${script}
-      grep -q 'ieee80211d=1' ${script}
-      grep -q 'channel=6' ${script}
-      grep -q 'ip link set dev wifi-home nomaster' ${script}
-      grep -q 'bridge=br-lan' ${script}
-      grep -q 'ap_isolate=1' ${script}
-      grep -q 'bridge -d link show dev wifi-home' ${script}
-      grep -q 'master br-lan ' ${script}
-      grep -q 'bridge link set dev wifi-home hairpin on' ${script}
-      grep -q 'has no hairpin' ${script}
-      if grep -q 'link show dev wifi-home >/dev/null' ${script}; then
-        echo "USB join check uses the bridge link exit status" >&2
-        exit 1
-      fi
-      joined_of() {
-        case "$1" in
-          *"master br-lan "*) echo yes ;;
-          *) echo no ;;
-        esac
-      }
-      test "$(joined_of "")" = no
-      test "$(joined_of "3: wifi-home: <UP> mtu 1500 state forwarding")" = no
-      test "$(joined_of "3: wifi-home: <UP> mtu 1500 master br-lan state forwarding
-    hairpin off isolated off")" = yes
-      hairpin_of() {
-        case "$1" in
-          *"hairpin on"*) echo on ;;
-          *) echo off ;;
-        esac
-      }
-      test "$(hairpin_of "hairpin off isolated off")" = off
-      test "$(hairpin_of "hairpin on isolated off")" = on
-      grep -F -q 'ht_capab=[HT20][SHORT-GI-20]' ${script}
-      if grep -q 'set type __ap' ${script}; then
-        echo "USB access point forces the onboard AP type" >&2
-        exit 1
-      fi
-      if grep -q 'isolated on' ${script}; then
-        echo "isolation path is in the default USB AP" >&2
-        exit 1
-      fi
-      test ${
+        test ${lib.escapeShellArg os.config.systemd.network.networks."30-member-lan-home".matchConfig.Name} = wifi-home
+        grep -q 'wpa_passphrase=%s' ${script}
+        grep -q 'country_code=CN' ${script}
+        grep -q 'ieee80211d=1' ${script}
+        grep -q 'channel=6' ${script}
+        grep -q 'ip link set dev wifi-home nomaster' ${script}
+        grep -q 'bridge=br-lan' ${script}
+        grep -q 'ap_isolate=1' ${script}
+        grep -q 'bridge -d link show dev wifi-home' ${script}
+        grep -q 'master br-lan ' ${script}
+        grep -q 'bridge link set dev wifi-home hairpin on' ${script}
+        grep -q 'has no hairpin' ${script}
+        if grep -q 'link show dev wifi-home >/dev/null' ${script}; then
+          echo "USB join check uses the bridge link exit status" >&2
+          exit 1
+        fi
+        joined_of() {
+          case "$1" in
+            *"master br-lan "*) echo yes ;;
+            *) echo no ;;
+          esac
+        }
+        test "$(joined_of "")" = no
+        test "$(joined_of "3: wifi-home: <UP> mtu 1500 state forwarding")" = no
+        test "$(joined_of "3: wifi-home: <UP> mtu 1500 master br-lan state forwarding
+      hairpin off isolated off")" = yes
+        hairpin_of() {
+          case "$1" in
+            *"hairpin on"*) echo on ;;
+            *) echo off ;;
+          esac
+        }
+        test "$(hairpin_of "hairpin off isolated off")" = off
+        test "$(hairpin_of "hairpin on isolated off")" = on
+        grep -F -q 'ht_capab=[HT20][SHORT-GI-20]' ${script}
+        if grep -q 'set type __ap' ${script}; then
+          echo "USB access point forces the onboard AP type" >&2
+          exit 1
+        fi
+        if grep -q 'isolated on' ${script}; then
+          echo "isolation path is in the default USB AP" >&2
+          exit 1
+        fi
+        test ${
         if iso.config.systemd.network.networks."30-member-lan-home".linkConfig.Unmanaged or false
         then "yes"
         else "no"
       } = yes
-      test ${
+        test ${
         if iso.config.systemd.network.networks."30-member-lan-home".networkConfig ? Bridge
         then "yes"
         else "no"
       } = no
-      grep -q 'ip link set dev wifi-home nomaster' ${isoScript}
-      grep -q 'ap_isolate=1' ${isoScript}
-      grep -q 'bridge -d link show dev wifi-home' ${isoScript}
-      grep -q 'master br-lan ' ${isoScript}
-      grep -q 'bridge link set dev wifi-home isolated on' ${isoScript}
-      grep -q 'did not join br-lan' ${isoScript}
-      if grep -q 'link show dev wifi-home >/dev/null' ${isoScript}; then
-        echo "isolated USB join check uses the bridge link exit status" >&2
-        exit 1
-      fi
-      if grep -q 'grep -q isolated' ${isoScript}; then
-        echo "isolated USB check matches isolated off" >&2
-        exit 1
-      fi
-      iso_of() {
-        case "$1" in
-          *"isolated on"*) echo on ;;
-          *) echo off ;;
-        esac
-      }
-      test "$(iso_of "isolated off")" = off
-      test "$(iso_of "hairpin off isolated off")" = off
-      test "$(iso_of "isolated on")" = on
-      if grep -q 'hairpin on' ${isoScript}; then
-        echo "isolated USB access point enables hairpin" >&2
-        exit 1
-      fi
-      if grep -q 'set type __ap' ${isoScript}; then
-        echo "isolated USB access point forces the onboard AP type" >&2
-        exit 1
-      fi
-      grep -q ${lib.escapeShellArg "ssid='ja\$nus'"} ${script}
-      if grep -q '<<' ${script}; then
-        echo "hostapd config is still a shell heredoc" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.blacklistedKernelModules)} > blacklist
-      if grep -q rtl8xxxu blacklist || grep -q rtl8192cu blacklist; then
-        echo "0bda:818b blacklists a Realtek USB driver" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.kernelModules)} > modules
-      grep -q rtl8xxxu modules
-      if grep -q rtl8192cu modules; then
-        echo "0bda:818b loads rtl8192cu" >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} > rules
-      grep -F -q 'KERNEL=="wlan*"' rules
-      grep -q 'NAME="wifi-home"' rules
-      grep -q 'ATTRS{idProduct}=="818b"' rules
-      if grep -q 'janus-rtl8192cu-bind' rules; then
-        echo "0bda:8176 still rebinds in udev" >&2
-        exit 1
-      fi
-      test ${
+        grep -q 'ip link set dev wifi-home nomaster' ${isoScript}
+        grep -q 'ap_isolate=1' ${isoScript}
+        grep -q 'bridge -d link show dev wifi-home' ${isoScript}
+        grep -q 'master br-lan ' ${isoScript}
+        grep -q 'bridge link set dev wifi-home isolated on' ${isoScript}
+        grep -q 'did not join br-lan' ${isoScript}
+        if grep -q 'link show dev wifi-home >/dev/null' ${isoScript}; then
+          echo "isolated USB join check uses the bridge link exit status" >&2
+          exit 1
+        fi
+        if grep -q 'grep -q isolated' ${isoScript}; then
+          echo "isolated USB check matches isolated off" >&2
+          exit 1
+        fi
+        iso_of() {
+          case "$1" in
+            *"isolated on"*) echo on ;;
+            *) echo off ;;
+          esac
+        }
+        test "$(iso_of "isolated off")" = off
+        test "$(iso_of "hairpin off isolated off")" = off
+        test "$(iso_of "isolated on")" = on
+        if grep -q 'hairpin on' ${isoScript}; then
+          echo "isolated USB access point enables hairpin" >&2
+          exit 1
+        fi
+        if grep -q 'set type __ap' ${isoScript}; then
+          echo "isolated USB access point forces the onboard AP type" >&2
+          exit 1
+        fi
+        grep -q ${lib.escapeShellArg "ssid='ja\$nus'"} ${script}
+        if grep -q '<<' ${script}; then
+          echo "hostapd config is still a shell heredoc" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.blacklistedKernelModules)} > blacklist
+        if grep -q rtl8xxxu blacklist || grep -q rtl8192cu blacklist; then
+          echo "0bda:818b blacklists a Realtek USB driver" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.kernelModules)} > modules
+        grep -q rtl8xxxu modules
+        if grep -q rtl8192cu modules; then
+          echo "0bda:818b loads rtl8192cu" >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} > rules
+        grep -F -q 'KERNEL=="wlan*"' rules
+        grep -q 'NAME="wifi-home"' rules
+        grep -q 'ATTRS{idProduct}=="818b"' rules
+        if grep -q 'janus-rtl8192cu-bind' rules; then
+          echo "0bda:8176 still rebinds in udev" >&2
+          exit 1
+        fi
+        test ${
         if os.config.systemd.services ? janus-rtl8192cu-bind
         then "yes"
         else "no"
       } = no
-      echo ok > "$out"
+        echo ok > "$out"
     '';
   eval-wifi-sta = let
     os = mk [
@@ -6160,56 +6188,56 @@ in {
     pkgs.runCommand "eval-audit" {
       nativeBuildInputs = [pkgs.jq pkgs.util-linux];
     } ''
-      set -eu
-      printf '%s\n' ${lib.escapeShellArg spec} | jq -e '.enable == true and (.cidrs | index("192.168.10.1/24"))' >/dev/null
-      printf '%s\n' '[DESTROY] tcp 6 src=192.168.10.20 dst=203.0.113.9 sport=40000 dport=443 packets=2 bytes=40 src=203.0.113.9 dst=192.168.10.20 sport=443 dport=40000 packets=2 bytes=60' | ${bin} parse > one.json
-      jq -e '.proto == "tcp" and .src == "192.168.10.20" and .dst == "203.0.113.9" and .sport == 40000 and .dport == 443 and .bytes == 100 and .domain == null' one.json >/dev/null
-      dir=$TMPDIR/audit
-      mkdir -p "$dir"
-      jq -nc --arg path "$dir/log.jsonl" '{enable:true, retention:"7d", path:$path, cidrs:["192.168.10.1/24"]}' > "$dir/audit.json"
-      now=$(date +%s)
-      {
-        printf '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":%s}\n' "$now"
-        printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":1}'
-        printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":"soon"}'
-        printf '%s' '{"proto":"tcp","trunc'
-      } > "$dir/log.jsonl"
-      {
-        printf '%s\n' '[DESTROY] tcp 6 src=10.0.0.8 dst=203.0.113.9 sport=1 dport=443 packets=1 bytes=1 src=203.0.113.9 dst=10.0.0.8 sport=443 dport=1 packets=1 bytes=1'
-        printf '%s\n' '[DESTROY] tcp 6 src=192.168.10.20 dst=203.0.113.9 sport=40000 dport=443 packets=2 bytes=40 src=203.0.113.9 dst=192.168.10.20 sport=443 dport=40000 packets=2 bytes=60'
-      } | JANUS_AUDIT_JSON=$dir/audit.json JANUS_AUDIT_FEED=1 ${bin} record
-      test "$(wc -l < "$dir/log.jsonl" | tr -d '[:space:]')" = 2
-      jq -e '.src == "192.168.10.20"' "$dir/log.jsonl" >/dev/null
-      if grep -q trunc "$dir/log.jsonl"; then
-        echo "a truncated audit line still fails startup" >&2
-        exit 1
-      fi
-      if grep -q soon "$dir/log.jsonl"; then
-        echo "a non-numeric end_unix still stays in the audit log" >&2
-        exit 1
-      fi
-      jq -s -e 'map(select(.end_unix == 1)) | length == 0' "$dir/log.jsonl" >/dev/null
-      grep -q 'end_unix | numbers' ${bin}
-      real_sync=$(command -v sync)
-      mkdir -p "$dir/spy"
-      cat > "$dir/spy/sync" <<EOF
-#!/bin/sh
-printf '%s\n' "\$*" >> "$dir/sync.log"
-exec "$real_sync" "\$@"
-EOF
-      chmod +x "$dir/spy/sync"
-      sed -n '/^prune_log()/,/^}/p' ${../pkgs/janus-audit.sh} > "$dir/prune.sh"
-      . "$dir/prune.sh"
-      # prune_log assigns dir. Keep the paths from before that call.
-      sync_log=$dir/sync.log
-      beside=$dir/beside
-      mkdir -p "$beside"
-      printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":9999999999}' > "$beside/connections.jsonl"
-      : > "$sync_log"
-      PATH="$dir/spy:$PATH" prune_log "$beside/connections.jsonl" 604800
-      grep -F -- "-- $beside/.prune." "$sync_log" >/dev/null
-      grep -qxF -- "-- $beside" "$sync_log"
-      echo ok > "$out"
+            set -eu
+            printf '%s\n' ${lib.escapeShellArg spec} | jq -e '.enable == true and (.cidrs | index("192.168.10.1/24"))' >/dev/null
+            printf '%s\n' '[DESTROY] tcp 6 src=192.168.10.20 dst=203.0.113.9 sport=40000 dport=443 packets=2 bytes=40 src=203.0.113.9 dst=192.168.10.20 sport=443 dport=40000 packets=2 bytes=60' | ${bin} parse > one.json
+            jq -e '.proto == "tcp" and .src == "192.168.10.20" and .dst == "203.0.113.9" and .sport == 40000 and .dport == 443 and .bytes == 100 and .domain == null' one.json >/dev/null
+            dir=$TMPDIR/audit
+            mkdir -p "$dir"
+            jq -nc --arg path "$dir/log.jsonl" '{enable:true, retention:"7d", path:$path, cidrs:["192.168.10.1/24"]}' > "$dir/audit.json"
+            now=$(date +%s)
+            {
+              printf '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":%s}\n' "$now"
+              printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":1}'
+              printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":"soon"}'
+              printf '%s' '{"proto":"tcp","trunc'
+            } > "$dir/log.jsonl"
+            {
+              printf '%s\n' '[DESTROY] tcp 6 src=10.0.0.8 dst=203.0.113.9 sport=1 dport=443 packets=1 bytes=1 src=203.0.113.9 dst=10.0.0.8 sport=443 dport=1 packets=1 bytes=1'
+              printf '%s\n' '[DESTROY] tcp 6 src=192.168.10.20 dst=203.0.113.9 sport=40000 dport=443 packets=2 bytes=40 src=203.0.113.9 dst=192.168.10.20 sport=443 dport=40000 packets=2 bytes=60'
+            } | JANUS_AUDIT_JSON=$dir/audit.json JANUS_AUDIT_FEED=1 ${bin} record
+            test "$(wc -l < "$dir/log.jsonl" | tr -d '[:space:]')" = 2
+            jq -e '.src == "192.168.10.20"' "$dir/log.jsonl" >/dev/null
+            if grep -q trunc "$dir/log.jsonl"; then
+              echo "a truncated audit line still fails startup" >&2
+              exit 1
+            fi
+            if grep -q soon "$dir/log.jsonl"; then
+              echo "a non-numeric end_unix still stays in the audit log" >&2
+              exit 1
+            fi
+            jq -s -e 'map(select(.end_unix == 1)) | length == 0' "$dir/log.jsonl" >/dev/null
+            grep -q 'end_unix | numbers' ${bin}
+            real_sync=$(command -v sync)
+            mkdir -p "$dir/spy"
+            cat > "$dir/spy/sync" <<EOF
+      #!/bin/sh
+      printf '%s\n' "\$*" >> "$dir/sync.log"
+      exec "$real_sync" "\$@"
+      EOF
+            chmod +x "$dir/spy/sync"
+            sed -n '/^prune_log()/,/^}/p' ${../pkgs/janus-audit.sh} > "$dir/prune.sh"
+            . "$dir/prune.sh"
+            # prune_log assigns dir. Keep the paths from before that call.
+            sync_log=$dir/sync.log
+            beside=$dir/beside
+            mkdir -p "$beside"
+            printf '%s\n' '{"proto":"tcp","src":"192.168.10.20","dst":"203.0.113.9","sport":1,"dport":443,"bytes":1,"start":"x","end":"x","domain":null,"end_unix":9999999999}' > "$beside/connections.jsonl"
+            : > "$sync_log"
+            PATH="$dir/spy:$PATH" prune_log "$beside/connections.jsonl" 604800
+            grep -F -- "-- $beside/.prune." "$sync_log" >/dev/null
+            grep -qxF -- "-- $beside" "$sync_log"
+            echo ok > "$out"
     '';
   eval-slots = let
     os = mk [
@@ -9460,287 +9488,288 @@ EOF
       test ${tri led.structuredExtraConfig.LEDS_TRIGGER_HEARTBEAT} = y
       echo ok > "$out"
     '';
-  eval-label-prune = pkgs.runCommand "eval-label-prune" {
-    nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils pkgs.janet pkgs.sing-box pkgs.util-linux];
-  } ''
-    set -euo pipefail
-    # Sourced helpers assign out. The derivation output has to stay put.
-    result=$out
-    root=$TMPDIR/state
-    mkdir -p "$root/engine"
-    latency=$root/engine/latency.json
-    probes=$root/engine/probes.json
-    sed -n '/^prune_label_state()/,/^}/p' ${../pkgs/janus-engine.sh} > fn.sh
-    if grep -q 'next=$(mktemp)$' fn.sh; then
-      echo "label prune still writes the replacement on /tmp" >&2
-      exit 1
-    fi
-    grep -q 'mktemp "$state_dir/.prune.' fn.sh
-    grep -q 'sync -- "$next"' fn.sh
-    grep -q 'sync -- "$state_dir"' fn.sh
-    awk '
-      /^probe_labels\(\)/ { on = 1; next }
-      on && /^}/ { exit }
-      on && /prune_label_state/ { pruned = 1 }
-      on && /JANUS_SCRIPT/ && /probe/ && !pruned {
-        print "probe reads the cache before prune" > "/dev/stderr"
-        exit 1
-      }
-    ' ${../pkgs/janus-engine.sh}
-    # shellcheck disable=SC1091
-    . ./fn.sh
-    printf '%s\n' '[{"name":"cnix/a"}]' > nodes.json
-    printf '%s' '{"cnix/a":12' > "$latency"
-    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
-    prune_label_state nodes.json
-    if [ -f "$latency" ]; then
-      echo "a truncated latency cache still fails the render" >&2
-      exit 1
-    fi
-    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
-    printf '%s' '{"cnix/a":12' > "$latency"
-    printf '%s' '{' > "$probes"
-    prune_label_state nodes.json
-    if [ -f "$latency" ] || [ -f "$probes" ]; then
-      echo "a truncated label cache still fails the render" >&2
-      exit 1
-    fi
-    printf '%s' '{"cnix/a":40,"gone":9}' > "$latency"
-    printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
-    prune_label_state nodes.json
-    jq -e '.["cnix/a"] == 40 and (has("gone") | not)' "$latency" >/dev/null
-    jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
-    test "$(stat -c %a "$latency")" = 600
-    test "$(stat -c %a "$probes")" = 600
-    printf '%s' '"keep"' > "$latency"
-    printf '%s' '{}' > "$probes"
-    if ( prune_label_state nodes.json ); then
-      echo "a parsed cache that the filter rejects was replaced" >&2
-      exit 1
-    fi
-    test "$(cat "$latency")" = '"keep"'
-    test "$(cat "$probes")" = '{}'
-    if grep -q 'mv "$out" "$cfg"' ${../pkgs/janus-engine.sh}; then
-      echo "render still moves the config across mounts" >&2
-      exit 1
-    fi
-    if grep -q 'mv "$nodes" "$dest"' ${../pkgs/janus-engine.sh}; then
-      echo "refresh still moves the subscription across mounts" >&2
-      exit 1
-    fi
-    grep -q 'mktemp "$publish_dir/.tmp.' ${../pkgs/janus-engine.sh}
-    grep -q 'sync -- "$publish_dir"' ${../pkgs/janus-engine.sh}
-    sed -n '/^publish_state()/,/^}/p' ${../pkgs/janus-engine.sh} > publish.sh
-    sed -e "s|/var/lib/janus|$root/var/lib/janus|g" -e "s|/etc/janus|$root/etc/janus|g" ${../pkgs/janus-engine.sh} > engine.sed
-    sed -n '/^ensure_dirs()/,/^}/p' engine.sed > ensure.sh
-    sed -n '/^merge_nodes()/,/^}/p' engine.sed > merge.sh
-    sed -n '/^show_nodes()/,/^}/p' engine.sed > show.sh
-    sed -n '/^picked_nodes()/,/^}/p' engine.sed > picked.sh
-    # shellcheck disable=SC1091
-    . ./publish.sh
-    . ./ensure.sh
-    . ./merge.sh
-    . ./picked.sh
-    . ./show.sh
-    mkdir -p "$root/bin" "$root/var/lib/janus/subscriptions" "$root/var/lib/janus/engine" "$root/etc/janus" "$root/hmi"
-    cat > "$root/bin/sync" << 'EOF'
-#!/bin/sh
-printf '%s\n' "$*" >> "$SYNC_LOG"
-exit 0
-EOF
-    chmod +x "$root/bin/sync"
-    (
-      export SYNC_LOG=$root/sync.log
-      printf 'v' > "$root/src"
-      PATH="$root/bin:$PATH" publish_state "$root/src" "$root/engine/out.json" 0640
-    )
-    test "$(stat -c %a "$root/engine/out.json")" = 640
-    test "$(cat "$root/engine/out.json")" = v
-    grep -qxF -- "-- $root/engine" "$root/sync.log"
-    grep -q '\.tmp\.' "$root/sync.log"
-    printf '%s\n' '{"a":{"format":"auto"}}' > "$root/etc/janus/subscriptions.json"
-    printf '%s\n' '[{"name":"manual"}]' > "$root/etc/janus/nodes-built.json"
-    meta=$root/etc/janus/subscriptions.json
-    built=$root/etc/janus/nodes-built.json
-    sub=$root/var/lib/janus/subscriptions/a.json
-    printf '%s' '[{"name":"a/broken"' > "$sub"
-    printf '%s\n' '[{"name":"a/prev"}]' > "''${sub}.prev"
-    merged=$(merge_nodes)
-    jq -e '.[0].name == "a/prev"' "$sub" >/dev/null
-    jq -e 'any(.[]; .name == "a/prev") and any(.[]; .name == "manual")' "$merged" >/dev/null
-    rm -f "''${sub}.prev"
-    printf '%s' '{"broken' > "$sub"
-    merged=$(merge_nodes)
-    if [ -e "$sub" ]; then
-      echo "a corrupt subscription with no previous cache was kept" >&2
-      exit 1
-    fi
-    jq -e 'any(.[]; .name == "manual") and all(.[]; .name != "a/prev")' "$merged" >/dev/null
-    labels=$root/var/lib/janus/engine/node-labels.json
-    printf '%s' '{"a/one":' > "$labels"
-    printf '%s\n' '{}' > "$root/proxies.json"
-    JANUS_ENGINE=sing-box JANUS_JSON=1 JANUS_PROXIES=$root/proxies.json show_nodes > "$root/nodes.out"
-    jq -e '.nodes == []' "$root/nodes.out" >/dev/null
-    printf 'proxy\t1\nmode\trule-based\n' > "$root/hmi/conf"
-    : > "$root/hmi/picked"
-    sed "s|/var/lib/janus/engine/node-labels.json|$labels|g" ${../pkgs/janus-hmi-snapshot.sh} > "$root/hmi/snap.sh"
-    JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/bad.out"
-    if grep -q $'node\t' "$root/hmi/bad.out"; then
-      echo "a corrupt label document still reaches the HMI snapshot" >&2
-      exit 1
-    fi
-    printf '%s\n' '{"a/one":{"vendor":"a"}}' > "$labels"
-    JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/good.out"
-    grep -q $'node\ta/one\t0\tvendor=a' "$root/hmi/good.out"
-    # render_config and refresh_one have to run. A grep for the old mv
-    # strings stays green if those functions publish some other way.
-    pub=$root/publish
-    eng=$pub/var/lib/janus/engine
-    sub=$pub/var/lib/janus/subscriptions
-    mkdir -p "$pub/etc/janus" "$eng" "$sub" "$pub/var/lib/janus/subscription-urls" "$pub/bin"
-    cat > "$pub/etc/janus/proxy-model.json" <<'EOF'
-{"mode":"rule-based","defaultTarget":{},"blockQuic":false,"rules":[],"subscriptionNames":["a"],"dns":{"domestic":{"resolvers":["https://dns.alidns.com/dns-query"],"domains":[]},"remote":{"resolvers":["https://1.1.1.1/dns-query"],"via":"direct"},"fakeIp":{"enable":false,"exclude":[]},"hosts":{},"forwarders":{},"ipv6Answers":"keep"}}
-EOF
-    printf '%s\n' '[{"name":"a/seed","protocol":"vmess","server":"203.0.113.10","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$pub/etc/janus/nodes-built.json"
-    printf '%s\n' '{}' > "$pub/etc/janus/subscriptions.json"
-    {
-      printf '%s\n' 'set -euo pipefail'
-      sed \
-        -e "s|/var/lib/janus|$pub/var/lib/janus|g" \
-        -e "s|/etc/janus|$pub/etc/janus|g" \
-        ${../pkgs/janus-engine.sh}
-    } > "$pub/engine.sh"
-    # grep -q in a pipeline exits early. Under pipefail that SIGPIPE fails the
-    # test even when the call is present (T-0064).
-    render_body=$(sed -n '/^render_config()/,/^}/p' "$pub/engine.sh")
-    refresh_body=$(sed -n '/^refresh_one()/,/^}/p' "$pub/engine.sh")
-    grep -q 'publish_cfg "$out" "$cfg"' <<< "$render_body"
-    grep -q 'publish_state "$nodes" "$dest" 0600' <<< "$refresh_body"
-    real_sync=$(command -v sync)
-    cat > "$pub/bin/sync" <<EOF
-#!/bin/sh
-printf '%s\n' "\$*" >> "$pub/sync.log"
-exec "$real_sync" "\$@"
-EOF
-    chmod +x "$pub/bin/sync"
-    : > "$pub/sync.log"
-    PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" render
-    cfg=$eng/config.json
-    labels=$eng/node-labels.json
-    test -f "$cfg"
-    test -f "$labels"
-    test ! -e "$labels.tmp"
-    if [ -n "$(find "$eng" -name '.tmp.*' -print)" ]; then
-      echo "render left a temporary file in the engine directory" >&2
-      exit 1
-    fi
-    jq -e 'any(.outbounds[]; .type == "vmess" and .server == "203.0.113.10")' "$cfg" >/dev/null
-    jq -e 'has("a/seed")' "$labels" >/dev/null
-    grep -F -- "-- $eng/.tmp." "$pub/sync.log" >/dev/null
-    grep -F -- "-- $labels.tmp" "$pub/sync.log" >/dev/null
-    grep -qxF -- "-- $eng" "$pub/sync.log"
-    test "$(stat -c %a "$labels")" = 600
-    cfg_mode=$(stat -c %a "$cfg")
-    if grep -q '^janus-engine:' /etc/group; then
-      test "$cfg_mode" = 640
-    else
-      test "$cfg_mode" = 600
-    fi
-    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1}}' > "$pub/etc/janus/subscriptions.json"
-    printf '%s\n' 'https://example.test/sub' > "$pub/var/lib/janus/subscription-urls/a"
-    printf '%s\n' '[{"name":"a/old","protocol":"vmess","server":"203.0.113.11","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$sub/a.json"
-    share_json='{"v":"2","ps":"Tokyo JP 1","add":"203.0.113.12","port":"443","id":"b831381d-6324-4d53-ad4f-8cda48b30811","aid":"0","scy":"auto","net":"tcp","tls":"tls","sni":"www.example.com"}'
-    {
-      printf 'vmess://'
-      printf '%s' "$share_json" | base64 -w0
-      printf '\n'
-    } > "$pub/share.txt"
-    cat > "$pub/bin/curl" <<EOF
-#!/bin/sh
-out=""
-prev=""
-for arg in "\$@"; do
-  if [ "\$prev" = -o ]; then
-    out=\$arg
-  fi
-  prev=\$arg
-done
-[ -n "\$out" ]
-cp "$pub/share.txt" "\$out"
-EOF
-    cat > "$pub/bin/systemctl" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-    chmod +x "$pub/bin/curl" "$pub/bin/systemctl"
-    : > "$pub/sync.log"
-    PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" refresh a
-    jq -e 'any(.[]; .name == "a/Tokyo JP 1" and .server == "203.0.113.12")' "$sub/a.json" >/dev/null
-    jq -e 'any(.[]; .name == "a/old")' "$sub/a.json.prev" >/dev/null
-    test "$(stat -c %a "$sub/a.json")" = 600
-    test "$(stat -c %a "$sub/a.json.prev")" = 600
-    grep -F -- "-- $sub/.tmp." "$pub/sync.log" >/dev/null
-    grep -qxF -- "-- $sub" "$pub/sync.log"
-    if [ -n "$(find "$sub" -name '.tmp.*' -print)" ]; then
-      echo "refresh left a temporary file in the subscription directory" >&2
-      exit 1
-    fi
-    jq -e 'any(.outbounds[]; .server == "203.0.113.12")' "$cfg" >/dev/null
-    vmess_ps() {
-      jq -n --arg ps "$1" --arg add "$2" '{v:"2",ps:$ps,add:$add,port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"tcp",tls:"tls",sni:"www.example.com"}'
-    }
-    {
-      printf 'vmess://'; vmess_ps "Tokyo JP 1" "203.0.113.12" | base64 -w0; printf '\n'
-      printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.20" | base64 -w0; printf '\n'
-      printf 'vmess://'; vmess_ps "官网" "203.0.113.21" | base64 -w0; printf '\n'
-    } > "$pub/share.txt"
-    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":"到期|剩余流量|官网"}}' > "$pub/etc/janus/subscriptions.json"
-    PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" refresh a
-    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
-    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"JP|剩余","nameExclude":"剩余流量"}}' > "$pub/etc/janus/subscriptions.json"
-    PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" refresh a
-    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
-    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"Tokyo","nameExclude":"Tokyo"}}' > "$pub/etc/janus/subscriptions.json"
-    if PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" refresh a
-    then
-      echo "a refresh below minimumNodes was kept" >&2
-      exit 1
-    fi
-    jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
-    grep -q 'returned 0 nodes, minimum is 1' "$sub/a.error"
-    {
-      printf 'vmess://'; vmess_ps "Tokyo" "203.0.113.30" | base64 -w0; printf '\n'
-      printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.31" | base64 -w0; printf '\n'
-    } > "$pub/share.txt"
-    printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":""}}' > "$pub/etc/janus/subscriptions.json"
-    PATH="$pub/bin:$PATH" \
-      JANUS_SCRIPT=${../janet}/janus.janet \
-      JANUS_ENGINE=sing-box \
-      JANUS_SYNC="$pub/bin/sync" \
-      bash "$pub/engine.sh" refresh a
-    jq -e '[.[].name] | sort == ["a/Tokyo","a/剩余流量：1024GB"]' "$sub/a.json" >/dev/null
-    echo ok > "$result"
-  '';
+  eval-label-prune =
+    pkgs.runCommand "eval-label-prune" {
+      nativeBuildInputs = [pkgs.bash pkgs.jq pkgs.coreutils pkgs.janet pkgs.sing-box pkgs.util-linux];
+    } ''
+          set -euo pipefail
+          # Sourced helpers assign out. The derivation output has to stay put.
+          result=$out
+          root=$TMPDIR/state
+          mkdir -p "$root/engine"
+          latency=$root/engine/latency.json
+          probes=$root/engine/probes.json
+          sed -n '/^prune_label_state()/,/^}/p' ${../pkgs/janus-engine.sh} > fn.sh
+          if grep -q 'next=$(mktemp)$' fn.sh; then
+            echo "label prune still writes the replacement on /tmp" >&2
+            exit 1
+          fi
+          grep -q 'mktemp "$state_dir/.prune.' fn.sh
+          grep -q 'sync -- "$next"' fn.sh
+          grep -q 'sync -- "$state_dir"' fn.sh
+          awk '
+            /^probe_labels\(\)/ { on = 1; next }
+            on && /^}/ { exit }
+            on && /prune_label_state/ { pruned = 1 }
+            on && /JANUS_SCRIPT/ && /probe/ && !pruned {
+              print "probe reads the cache before prune" > "/dev/stderr"
+              exit 1
+            }
+          ' ${../pkgs/janus-engine.sh}
+          # shellcheck disable=SC1091
+          . ./fn.sh
+          printf '%s\n' '[{"name":"cnix/a"}]' > nodes.json
+          printf '%s' '{"cnix/a":12' > "$latency"
+          printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+          prune_label_state nodes.json
+          if [ -f "$latency" ]; then
+            echo "a truncated latency cache still fails the render" >&2
+            exit 1
+          fi
+          jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+          printf '%s' '{"cnix/a":12' > "$latency"
+          printf '%s' '{' > "$probes"
+          prune_label_state nodes.json
+          if [ -f "$latency" ] || [ -f "$probes" ]; then
+            echo "a truncated label cache still fails the render" >&2
+            exit 1
+          fi
+          printf '%s' '{"cnix/a":40,"gone":9}' > "$latency"
+          printf '%s' '{"region":{"cnix/a":true,"gone":false}}' > "$probes"
+          prune_label_state nodes.json
+          jq -e '.["cnix/a"] == 40 and (has("gone") | not)' "$latency" >/dev/null
+          jq -e '.region["cnix/a"] == true and (.region | has("gone") | not)' "$probes" >/dev/null
+          test "$(stat -c %a "$latency")" = 600
+          test "$(stat -c %a "$probes")" = 600
+          printf '%s' '"keep"' > "$latency"
+          printf '%s' '{}' > "$probes"
+          if ( prune_label_state nodes.json ); then
+            echo "a parsed cache that the filter rejects was replaced" >&2
+            exit 1
+          fi
+          test "$(cat "$latency")" = '"keep"'
+          test "$(cat "$probes")" = '{}'
+          if grep -q 'mv "$out" "$cfg"' ${../pkgs/janus-engine.sh}; then
+            echo "render still moves the config across mounts" >&2
+            exit 1
+          fi
+          if grep -q 'mv "$nodes" "$dest"' ${../pkgs/janus-engine.sh}; then
+            echo "refresh still moves the subscription across mounts" >&2
+            exit 1
+          fi
+          grep -q 'mktemp "$publish_dir/.tmp.' ${../pkgs/janus-engine.sh}
+          grep -q 'sync -- "$publish_dir"' ${../pkgs/janus-engine.sh}
+          sed -n '/^publish_state()/,/^}/p' ${../pkgs/janus-engine.sh} > publish.sh
+          sed -e "s|/var/lib/janus|$root/var/lib/janus|g" -e "s|/etc/janus|$root/etc/janus|g" ${../pkgs/janus-engine.sh} > engine.sed
+          sed -n '/^ensure_dirs()/,/^}/p' engine.sed > ensure.sh
+          sed -n '/^merge_nodes()/,/^}/p' engine.sed > merge.sh
+          sed -n '/^show_nodes()/,/^}/p' engine.sed > show.sh
+          sed -n '/^picked_nodes()/,/^}/p' engine.sed > picked.sh
+          # shellcheck disable=SC1091
+          . ./publish.sh
+          . ./ensure.sh
+          . ./merge.sh
+          . ./picked.sh
+          . ./show.sh
+          mkdir -p "$root/bin" "$root/var/lib/janus/subscriptions" "$root/var/lib/janus/engine" "$root/etc/janus" "$root/hmi"
+          cat > "$root/bin/sync" << 'EOF'
+      #!/bin/sh
+      printf '%s\n' "$*" >> "$SYNC_LOG"
+      exit 0
+      EOF
+          chmod +x "$root/bin/sync"
+          (
+            export SYNC_LOG=$root/sync.log
+            printf 'v' > "$root/src"
+            PATH="$root/bin:$PATH" publish_state "$root/src" "$root/engine/out.json" 0640
+          )
+          test "$(stat -c %a "$root/engine/out.json")" = 640
+          test "$(cat "$root/engine/out.json")" = v
+          grep -qxF -- "-- $root/engine" "$root/sync.log"
+          grep -q '\.tmp\.' "$root/sync.log"
+          printf '%s\n' '{"a":{"format":"auto"}}' > "$root/etc/janus/subscriptions.json"
+          printf '%s\n' '[{"name":"manual"}]' > "$root/etc/janus/nodes-built.json"
+          meta=$root/etc/janus/subscriptions.json
+          built=$root/etc/janus/nodes-built.json
+          sub=$root/var/lib/janus/subscriptions/a.json
+          printf '%s' '[{"name":"a/broken"' > "$sub"
+          printf '%s\n' '[{"name":"a/prev"}]' > "''${sub}.prev"
+          merged=$(merge_nodes)
+          jq -e '.[0].name == "a/prev"' "$sub" >/dev/null
+          jq -e 'any(.[]; .name == "a/prev") and any(.[]; .name == "manual")' "$merged" >/dev/null
+          rm -f "''${sub}.prev"
+          printf '%s' '{"broken' > "$sub"
+          merged=$(merge_nodes)
+          if [ -e "$sub" ]; then
+            echo "a corrupt subscription with no previous cache was kept" >&2
+            exit 1
+          fi
+          jq -e 'any(.[]; .name == "manual") and all(.[]; .name != "a/prev")' "$merged" >/dev/null
+          labels=$root/var/lib/janus/engine/node-labels.json
+          printf '%s' '{"a/one":' > "$labels"
+          printf '%s\n' '{}' > "$root/proxies.json"
+          JANUS_ENGINE=sing-box JANUS_JSON=1 JANUS_PROXIES=$root/proxies.json show_nodes > "$root/nodes.out"
+          jq -e '.nodes == []' "$root/nodes.out" >/dev/null
+          printf 'proxy\t1\nmode\trule-based\n' > "$root/hmi/conf"
+          : > "$root/hmi/picked"
+          sed "s|/var/lib/janus/engine/node-labels.json|$labels|g" ${../pkgs/janus-hmi-snapshot.sh} > "$root/hmi/snap.sh"
+          JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/bad.out"
+          if grep -q $'node\t' "$root/hmi/bad.out"; then
+            echo "a corrupt label document still reaches the HMI snapshot" >&2
+            exit 1
+          fi
+          printf '%s\n' '{"a/one":{"vendor":"a"}}' > "$labels"
+          JANUS_PICKED=$root/hmi/picked bash "$root/hmi/snap.sh" "$root/hmi/conf" > "$root/hmi/good.out"
+          grep -q $'node\ta/one\t0\tvendor=a' "$root/hmi/good.out"
+          # render_config and refresh_one have to run. A grep for the old mv
+          # strings stays green if those functions publish some other way.
+          pub=$root/publish
+          eng=$pub/var/lib/janus/engine
+          sub=$pub/var/lib/janus/subscriptions
+          mkdir -p "$pub/etc/janus" "$eng" "$sub" "$pub/var/lib/janus/subscription-urls" "$pub/bin"
+          cat > "$pub/etc/janus/proxy-model.json" <<'EOF'
+      {"mode":"rule-based","defaultTarget":{},"blockQuic":false,"rules":[],"subscriptionNames":["a"],"dns":{"domestic":{"resolvers":["https://dns.alidns.com/dns-query"],"domains":[]},"remote":{"resolvers":["https://1.1.1.1/dns-query"],"via":"direct"},"fakeIp":{"enable":false,"exclude":[]},"hosts":{},"forwarders":{},"ipv6Answers":"keep"}}
+      EOF
+          printf '%s\n' '[{"name":"a/seed","protocol":"vmess","server":"203.0.113.10","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$pub/etc/janus/nodes-built.json"
+          printf '%s\n' '{}' > "$pub/etc/janus/subscriptions.json"
+          {
+            printf '%s\n' 'set -euo pipefail'
+            sed \
+              -e "s|/var/lib/janus|$pub/var/lib/janus|g" \
+              -e "s|/etc/janus|$pub/etc/janus|g" \
+              ${../pkgs/janus-engine.sh}
+          } > "$pub/engine.sh"
+          # grep -q in a pipeline exits early. Under pipefail that SIGPIPE fails the
+          # test even when the call is present (T-0064).
+          render_body=$(sed -n '/^render_config()/,/^}/p' "$pub/engine.sh")
+          refresh_body=$(sed -n '/^refresh_one()/,/^}/p' "$pub/engine.sh")
+          grep -q 'publish_cfg "$out" "$cfg"' <<< "$render_body"
+          grep -q 'publish_state "$nodes" "$dest" 0600' <<< "$refresh_body"
+          real_sync=$(command -v sync)
+          cat > "$pub/bin/sync" <<EOF
+      #!/bin/sh
+      printf '%s\n' "\$*" >> "$pub/sync.log"
+      exec "$real_sync" "\$@"
+      EOF
+          chmod +x "$pub/bin/sync"
+          : > "$pub/sync.log"
+          PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" render
+          cfg=$eng/config.json
+          labels=$eng/node-labels.json
+          test -f "$cfg"
+          test -f "$labels"
+          test ! -e "$labels.tmp"
+          if [ -n "$(find "$eng" -name '.tmp.*' -print)" ]; then
+            echo "render left a temporary file in the engine directory" >&2
+            exit 1
+          fi
+          jq -e 'any(.outbounds[]; .type == "vmess" and .server == "203.0.113.10")' "$cfg" >/dev/null
+          jq -e 'has("a/seed")' "$labels" >/dev/null
+          grep -F -- "-- $eng/.tmp." "$pub/sync.log" >/dev/null
+          grep -F -- "-- $labels.tmp" "$pub/sync.log" >/dev/null
+          grep -qxF -- "-- $eng" "$pub/sync.log"
+          test "$(stat -c %a "$labels")" = 600
+          cfg_mode=$(stat -c %a "$cfg")
+          if grep -q '^janus-engine:' /etc/group; then
+            test "$cfg_mode" = 640
+          else
+            test "$cfg_mode" = 600
+          fi
+          printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1}}' > "$pub/etc/janus/subscriptions.json"
+          printf '%s\n' 'https://example.test/sub' > "$pub/var/lib/janus/subscription-urls/a"
+          printf '%s\n' '[{"name":"a/old","protocol":"vmess","server":"203.0.113.11","port":443,"vmess":{"uuid":"b831381d-6324-4d53-ad4f-8cda48b30811","alterId":0,"security":"auto"}}]' > "$sub/a.json"
+          share_json='{"v":"2","ps":"Tokyo JP 1","add":"203.0.113.12","port":"443","id":"b831381d-6324-4d53-ad4f-8cda48b30811","aid":"0","scy":"auto","net":"tcp","tls":"tls","sni":"www.example.com"}'
+          {
+            printf 'vmess://'
+            printf '%s' "$share_json" | base64 -w0
+            printf '\n'
+          } > "$pub/share.txt"
+          cat > "$pub/bin/curl" <<EOF
+      #!/bin/sh
+      out=""
+      prev=""
+      for arg in "\$@"; do
+        if [ "\$prev" = -o ]; then
+          out=\$arg
+        fi
+        prev=\$arg
+      done
+      [ -n "\$out" ]
+      cp "$pub/share.txt" "\$out"
+      EOF
+          cat > "$pub/bin/systemctl" <<'EOF'
+      #!/bin/sh
+      exit 0
+      EOF
+          chmod +x "$pub/bin/curl" "$pub/bin/systemctl"
+          : > "$pub/sync.log"
+          PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" refresh a
+          jq -e 'any(.[]; .name == "a/Tokyo JP 1" and .server == "203.0.113.12")' "$sub/a.json" >/dev/null
+          jq -e 'any(.[]; .name == "a/old")' "$sub/a.json.prev" >/dev/null
+          test "$(stat -c %a "$sub/a.json")" = 600
+          test "$(stat -c %a "$sub/a.json.prev")" = 600
+          grep -F -- "-- $sub/.tmp." "$pub/sync.log" >/dev/null
+          grep -qxF -- "-- $sub" "$pub/sync.log"
+          if [ -n "$(find "$sub" -name '.tmp.*' -print)" ]; then
+            echo "refresh left a temporary file in the subscription directory" >&2
+            exit 1
+          fi
+          jq -e 'any(.outbounds[]; .server == "203.0.113.12")' "$cfg" >/dev/null
+          vmess_ps() {
+            jq -n --arg ps "$1" --arg add "$2" '{v:"2",ps:$ps,add:$add,port:"443",id:"b831381d-6324-4d53-ad4f-8cda48b30811",aid:"0",scy:"auto",net:"tcp",tls:"tls",sni:"www.example.com"}'
+          }
+          {
+            printf 'vmess://'; vmess_ps "Tokyo JP 1" "203.0.113.12" | base64 -w0; printf '\n'
+            printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.20" | base64 -w0; printf '\n'
+            printf 'vmess://'; vmess_ps "官网" "203.0.113.21" | base64 -w0; printf '\n'
+          } > "$pub/share.txt"
+          printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":"到期|剩余流量|官网"}}' > "$pub/etc/janus/subscriptions.json"
+          PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" refresh a
+          jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+          printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"JP|剩余","nameExclude":"剩余流量"}}' > "$pub/etc/janus/subscriptions.json"
+          PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" refresh a
+          jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+          printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameFilter":"Tokyo","nameExclude":"Tokyo"}}' > "$pub/etc/janus/subscriptions.json"
+          if PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" refresh a
+          then
+            echo "a refresh below minimumNodes was kept" >&2
+            exit 1
+          fi
+          jq -e '[.[].name] == ["a/Tokyo JP 1"]' "$sub/a.json" >/dev/null
+          grep -q 'returned 0 nodes, minimum is 1' "$sub/a.error"
+          {
+            printf 'vmess://'; vmess_ps "Tokyo" "203.0.113.30" | base64 -w0; printf '\n'
+            printf 'vmess://'; vmess_ps "剩余流量：1024GB" "203.0.113.31" | base64 -w0; printf '\n'
+          } > "$pub/share.txt"
+          printf '%s\n' '{"a":{"format":"auto","via":"direct","minimumNodes":1,"nameExclude":""}}' > "$pub/etc/janus/subscriptions.json"
+          PATH="$pub/bin:$PATH" \
+            JANUS_SCRIPT=${../janet}/janus.janet \
+            JANUS_ENGINE=sing-box \
+            JANUS_SYNC="$pub/bin/sync" \
+            bash "$pub/engine.sh" refresh a
+          jq -e '[.[].name] | sort == ["a/Tokyo","a/剩余流量：1024GB"]' "$sub/a.json" >/dev/null
+          echo ok > "$result"
+    '';
   eval-engine-reentry = pkgs.runCommand "eval-engine-reentry" {} ''
     set -eu
     awk '
@@ -11301,96 +11330,97 @@ EOF
       else v.tristate or "";
     sym = os: name: tri (patchOf os).structuredExtraConfig.${name};
     boards = ["bestv-r3300-l" "jiesai-s65"];
-    script = lib.concatMapStrings (board: let
-      os = one board {};
-      kern = matched board;
-      wan = os.config.systemd.network.networks."40-wan-uplink";
-      listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
-      params = lib.concatStringsSep " " os.config.boot.kernelParams;
-      modules = lib.concatStringsSep " " os.config.boot.kernelModules;
-      image = os.config.system.build.janusBoardImage;
-    in ''
-      echo ${lib.escapeShellArg board}
-      echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
-      echo ${lib.escapeShellArg os.config.system.build.toplevel.type}
-      test ${
-        if os.config.janus.network.ports.eth0.device == null
-        then "yes"
-        else "no"
-      } = yes
-      test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
-      test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
-      test ${
-        if os.config.services.openssh.enable
-        then "yes"
-        else "no"
-      } = yes
-      test ${
-        if os.config.services.openssh.settings.PasswordAuthentication == false
-        then "yes"
-        else "no"
-      } = yes
-      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.access.ssh.zones)} = lan,mgmt
-      test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-p212.dtb
-      fw=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.firmwareInstall or ""))}
-      printf '%s\n' "$fw" | grep -q u-boot.gxl.sd.bin
-      printf '%s\n' "$fw" | grep -q p212_defconfig
-      printf '%s\n' "$fw" | grep -q 'skip=1 seek=1'
-      printf '%s\n' "$fw" | grep -q 'count=444'
-      if printf '%s\n' "$fw" | grep -q libretech; then
-        echo ${lib.escapeShellArg "${board} installs the Le Potato FIP"} >&2
-        exit 1
-      fi
-      if printf '%s\n' "$fw" | grep -q lepotato; then
-        echo ${lib.escapeShellArg "${board} installs the lepotato FIP inputs"} >&2
-        exit 1
-      fi
-      test ${
-        if image.amlogicSd or false
-        then "yes"
-        else "no"
-      } = yes
-      edit=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.bootExtra or ""))}
-      printf '%s\n' "$edit" | grep -q mmc-hs200-1_8v
-      printf '%s\n' "$edit" | grep -q mmc-ddr-1_8v
-      printf '%s\n' "$edit" | grep -q 50000000
-      printf '%s\n' "$edit" | grep -q 1800000
-      if printf '%s\n' "$edit" | grep -q 3300000; then
-        echo "p212 tree pins VDDIO_BOOT at 3.3 V" >&2
-        exit 1
-      fi
-      printf '%s\n' "$edit" | grep -q /reserved-memory/linux,cma
-      test ${toString os.config.janus.storage.firmwareOffsetMiB} = 3
-      test ${toString (image.emmcLimitMiB or 0)} = 7456
-      printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
-      printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=ttyAML0,115200n8
-      printf '%s\n' ${lib.escapeShellArg params} | grep -qw gpt
-      if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
-        echo ${lib.escapeShellArg "${board} sets a RAM or CMA size"} >&2
-        exit 1
-      fi
-      printf '%s\n' ${lib.escapeShellArg listed} | grep -qw mmc_block
-      if printf '%s\n' ${lib.escapeShellArg listed} | grep -qw meson-gx-mmc; then
-        echo ${lib.escapeShellArg "${board} initrd lists meson-gx-mmc"} >&2
-        exit 1
-      fi
-      if printf '%s\n' ${lib.escapeShellArg modules} | grep -q rtl8189; then
-        echo ${lib.escapeShellArg "${board} loads rtl8189"} >&2
-        exit 1
-      fi
-      test ${lib.escapeShellArg (sym kern "DWMAC_MESON")} = m
-      test ${lib.escapeShellArg (sym kern "MESON_GXL_PHY")} = m
-      test ${lib.escapeShellArg (sym kern "MMC_MESON_GX")} = y
-      test ${lib.escapeShellArg (sym kern "ARCH_MESON")} = y
-      test ${lib.escapeShellArg (sym kern "PINCTRL")} = y
-      test ${lib.escapeShellArg (sym kern "RESET_CONTROLLER")} = y
-      test ${lib.escapeShellArg (sym kern "DRM")} = n
-      test ${lib.escapeShellArg (sym kern "DRM_MESON")} = n
-      test ${lib.escapeShellArg (sym kern "BRCMFMAC")} = n
-      test ${lib.escapeShellArg (sym kern "RTL8XXXU")} = n
-      test ${lib.escapeShellArg (sym kern "RTL8192CU")} = n
-    '')
-    boards;
+    script =
+      lib.concatMapStrings (board: let
+        os = one board {};
+        kern = matched board;
+        wan = os.config.systemd.network.networks."40-wan-uplink";
+        listed = lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules;
+        params = lib.concatStringsSep " " os.config.boot.kernelParams;
+        modules = lib.concatStringsSep " " os.config.boot.kernelModules;
+        image = os.config.system.build.janusBoardImage;
+      in ''
+        echo ${lib.escapeShellArg board}
+        echo ${lib.escapeShellArg os.config.system.build.toplevel.name}
+        echo ${lib.escapeShellArg os.config.system.build.toplevel.type}
+        test ${
+          if os.config.janus.network.ports.eth0.device == null
+          then "yes"
+          else "no"
+        } = yes
+        test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
+        test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
+        test ${
+          if os.config.services.openssh.enable
+          then "yes"
+          else "no"
+        } = yes
+        test ${
+          if os.config.services.openssh.settings.PasswordAuthentication == false
+          then "yes"
+          else "no"
+        } = yes
+        test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.access.ssh.zones)} = lan,mgmt
+        test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-p212.dtb
+        fw=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.firmwareInstall or ""))}
+        printf '%s\n' "$fw" | grep -q u-boot.gxl.sd.bin
+        printf '%s\n' "$fw" | grep -q p212_defconfig
+        printf '%s\n' "$fw" | grep -q 'skip=1 seek=1'
+        printf '%s\n' "$fw" | grep -q 'count=444'
+        if printf '%s\n' "$fw" | grep -q libretech; then
+          echo ${lib.escapeShellArg "${board} installs the Le Potato FIP"} >&2
+          exit 1
+        fi
+        if printf '%s\n' "$fw" | grep -q lepotato; then
+          echo ${lib.escapeShellArg "${board} installs the lepotato FIP inputs"} >&2
+          exit 1
+        fi
+        test ${
+          if image.amlogicSd or false
+          then "yes"
+          else "no"
+        } = yes
+        edit=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.bootExtra or ""))}
+        printf '%s\n' "$edit" | grep -q mmc-hs200-1_8v
+        printf '%s\n' "$edit" | grep -q mmc-ddr-1_8v
+        printf '%s\n' "$edit" | grep -q 50000000
+        printf '%s\n' "$edit" | grep -q 1800000
+        if printf '%s\n' "$edit" | grep -q 3300000; then
+          echo "p212 tree pins VDDIO_BOOT at 3.3 V" >&2
+          exit 1
+        fi
+        printf '%s\n' "$edit" | grep -q /reserved-memory/linux,cma
+        test ${toString os.config.janus.storage.firmwareOffsetMiB} = 3
+        test ${toString (image.emmcLimitMiB or 0)} = 7456
+        printf '%s\n' ${lib.escapeShellArg params} | grep -qw net.ifnames=0
+        printf '%s\n' ${lib.escapeShellArg params} | grep -qw console=ttyAML0,115200n8
+        printf '%s\n' ${lib.escapeShellArg params} | grep -qw gpt
+        if printf '%s\n' ${lib.escapeShellArg params} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
+          echo ${lib.escapeShellArg "${board} sets a RAM or CMA size"} >&2
+          exit 1
+        fi
+        printf '%s\n' ${lib.escapeShellArg listed} | grep -qw mmc_block
+        if printf '%s\n' ${lib.escapeShellArg listed} | grep -qw meson-gx-mmc; then
+          echo ${lib.escapeShellArg "${board} initrd lists meson-gx-mmc"} >&2
+          exit 1
+        fi
+        if printf '%s\n' ${lib.escapeShellArg modules} | grep -q rtl8189; then
+          echo ${lib.escapeShellArg "${board} loads rtl8189"} >&2
+          exit 1
+        fi
+        test ${lib.escapeShellArg (sym kern "DWMAC_MESON")} = m
+        test ${lib.escapeShellArg (sym kern "MESON_GXL_PHY")} = m
+        test ${lib.escapeShellArg (sym kern "MMC_MESON_GX")} = y
+        test ${lib.escapeShellArg (sym kern "ARCH_MESON")} = y
+        test ${lib.escapeShellArg (sym kern "PINCTRL")} = y
+        test ${lib.escapeShellArg (sym kern "RESET_CONTROLLER")} = y
+        test ${lib.escapeShellArg (sym kern "DRM")} = n
+        test ${lib.escapeShellArg (sym kern "DRM_MESON")} = n
+        test ${lib.escapeShellArg (sym kern "BRCMFMAC")} = n
+        test ${lib.escapeShellArg (sym kern "RTL8XXXU")} = n
+        test ${lib.escapeShellArg (sym kern "RTL8192CU")} = n
+      '')
+      boards;
   in
     pkgs.runCommand "eval-amlogic-tv" {} ''
       set -eu
@@ -12208,7 +12238,10 @@ EOF
     main = nets."40-wan-main";
     tv = nets."40-wan-tv";
     send = lib.concatStringsSep "\n" tv.dhcpV4Config.SendOption;
-    yes = b: if b then "yes" else "no";
+    yes = b:
+      if b
+      then "yes"
+      else "no";
   in
     pkgs.runCommand "eval-wan-vlan" {} ''
       test ${lib.escapeShellArg guest.matchConfig.Name} = eth1
@@ -12264,7 +12297,10 @@ EOF
     ];
     nets = os.config.systemd.network.networks;
     parent = nets."40-wan-parent-main";
-    yes = b: if b then "yes" else "no";
+    yes = b:
+      if b
+      then "yes"
+      else "no";
   in
     pkgs.runCommand "eval-pppoe-vlan" {} ''
       printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" parent.networkConfig.VLAN)} > vlans
@@ -12351,7 +12387,11 @@ EOF
     nft = os.config.networking.nftables.tables.janus.content;
   in
     pkgs.runCommand "eval-igmp" {} ''
-      test ${if os.config.systemd.services ? janus-igmpproxy then "yes" else "no"} = yes
+      test ${
+        if os.config.systemd.services ? janus-igmpproxy
+        then "yes"
+        else "no"
+      } = yes
       printf '%s\n' ${lib.escapeShellArg conf} > conf
       grep -qx 'phyint wan.85 upstream ratelimit 0 threshold 1' conf
       grep -qx 'phyint br-home downstream ratelimit 0 threshold 1' conf
@@ -12384,7 +12424,10 @@ EOF
     nft = os.config.networking.nftables.tables.janus.content;
     wan = os.config.systemd.network.networks."40-wan-home";
     mroute = lib.findFirst (r: (r.Destination or "") == "224.0.0.0/4") null wan.routes;
-    yes = b: if b then "yes" else "no";
+    yes = b:
+      if b
+      then "yes"
+      else "no";
   in
     pkgs.runCommand "eval-multicast" {} ''
       test ${lib.escapeShellArg unit.environment.JANUS_MCAST_IFACE} = eth0
@@ -12395,9 +12438,21 @@ EOF
       test ${yes (unit.environment.JANUS_MCAST_PPP == "")} = yes
       test ${lib.escapeShellArg unit.serviceConfig.Type} = simple
       test ${lib.escapeShellArg unit.serviceConfig.Restart} = on-failure
-      test ${if unit.serviceConfig.RemainAfterExit or false then "yes" else "no"} = no
-      test ${if os.config.janus.video.enable then "yes" else "no"} = no
-      test ${if os.config.systemd.network.networks ? "46-multicast-mcast" then "yes" else "no"} = no
+      test ${
+        if unit.serviceConfig.RemainAfterExit or false
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if os.config.janus.video.enable
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if os.config.systemd.network.networks ? "46-multicast-mcast"
+        then "yes"
+        else "no"
+      } = no
       test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
       test ${lib.escapeShellArg mroute.Destination} = 224.0.0.0/4
       test ${toString mroute.Table} = 100
@@ -12483,7 +12538,10 @@ EOF
     nft = os.config.networking.nftables.tables.janus.content;
     wanRoute = lib.findFirst (r: (r.Destination or "") == "224.0.0.0/4") null tv.routes;
     rule = lib.head link.routingPolicyRules;
-    yes = b: if b then "yes" else "no";
+    yes = b:
+      if b
+      then "yes"
+      else "no";
     igmp = os.config.environment.etc."janus/igmpproxy.conf".text;
   in
     pkgs.runCommand "eval-multicast-vlan" {} ''
@@ -12589,7 +12647,10 @@ EOF
     link = os.config.systemd.network.networks."46-multicast-mcast";
     unit = os.config.systemd.services.janus-multicast;
     nft = os.config.networking.nftables.tables.janus.content;
-    yes = b: if b then "yes" else "no";
+    yes = b:
+      if b
+      then "yes"
+      else "no";
   in
     pkgs.runCommand "eval-multicast-pppoe" {} ''
       test ${lib.escapeShellArg parent.matchConfig.Name} = wan.85
@@ -12884,4 +12945,821 @@ EOF
       janus.setTop.player.enable = true;
     }
   ];
+  eval-print-off = let
+    os = mk [
+      base
+      {
+        janus.print.printers.bad.peripheral = "missing";
+        janus.print.printers."9bad".peripheral = "missing";
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2400dw";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-off" {} ''
+      test ${pkgOn os "cups"} = no
+      test ${pkgOn os "ipp-usb"} = no
+      test ${gsOn os} = no
+      test ${pkgOn os "brlaser"} = no
+      test ${pkgOn os "foo2zjs"} = no
+      test ${pkgOn os "cups-filters"} = no
+      test ${pkgOn os "cups-browsed"} = no
+      test ${pkgOn os "hplip"} = no
+      test ${yesno (lib.elem "usblp" os.config.boot.blacklistedKernelModules)} = no
+      test ${yesno os.config.services.avahi.enable} = no
+      test ${yesno os.config.janus.print.enable} = no
+      echo ok > "$out"
+    '';
+  eval-print-empty = fail "eval-print-empty" [
+    base
+    {janus.print.enable = true;}
+  ];
+  eval-print-no-zone = fail "eval-print-no-zone" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        printers.study.peripheral = "study";
+      };
+    }
+  ];
+  eval-print-empty-list = fail "eval-print-empty-list" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = [];
+        printers.study.peripheral = "study";
+      };
+    }
+  ];
+  eval-print-bad-zone = fail "eval-print-bad-zone" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["nope"];
+        printers.study.peripheral = "study";
+      };
+    }
+  ];
+  eval-print-bad-name = fail "eval-print-bad-name" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers."9bad".peripheral = "study";
+      };
+    }
+  ];
+  eval-print-long-name = fail "eval-print-long-name" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers."abcdefghijklmnopqrstuvwxyzabcdefg".peripheral = "study";
+      };
+    }
+  ];
+  eval-print-dup-peripheral = fail "eval-print-dup-peripheral" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers.study.peripheral = "study";
+        printers.study-2.peripheral = "study";
+      };
+    }
+  ];
+  eval-print-not-printer = fail "eval-print-not-printer" [
+    base
+    {
+      janus.hardware.peripherals.stick = {
+        class = "wifi";
+        match.usbVendorProduct = "0bda:818b";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers.stick.peripheral = "stick";
+      };
+    }
+  ];
+  eval-print-bad-model = fail "eval-print-bad-model" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "nope";
+      };
+    }
+  ];
+  eval-print-model-on-wifi = fail "eval-print-model-on-wifi" [
+    base
+    {
+      janus.hardware.peripherals.stick = {
+        class = "wifi";
+        match.usbVendorProduct = "0bda:818b";
+        model = "brother-hl-l2400dw";
+      };
+    }
+  ];
+  eval-print-mac = fail "eval-print-mac" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+        match.mac = "aa:bb:cc:dd:ee:ff";
+      };
+    }
+  ];
+  eval-print-parallel = fail "eval-print-parallel" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+        match.usbPath = "lp0";
+      };
+    }
+  ];
+  eval-print-two-same = fail "eval-print-two-same" [
+    base
+    {
+      janus.hardware.peripherals.a = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+      };
+      janus.hardware.peripherals.b = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+      };
+    }
+  ];
+  eval-print-shared-token = fail "eval-print-shared-token" [
+    base
+    {
+      janus.hardware.peripherals.brother = {
+        class = "printer";
+        model = "brother-dcp-7080";
+      };
+      janus.hardware.peripherals.lenovo = {
+        class = "printer";
+        model = "lenovo-m7605d";
+      };
+    }
+  ];
+  eval-print-two-mixed = fail "eval-print-two-mixed" [
+    base
+    {
+      janus.hardware.peripherals.a = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+        match.usbPath = "1-1.2";
+      };
+      janus.hardware.peripherals.b = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+        match.serial = "ABC";
+      };
+    }
+  ];
+  eval-print-p1007-magic = fail "eval-print-p1007-magic" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+        firmware.file = ./fixtures/not-xqx.dl;
+      };
+    }
+  ];
+  eval-print-p1007-missing = fail "eval-print-p1007-missing" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+      };
+    }
+  ];
+  eval-print-firmware-other = fail "eval-print-firmware-other" [
+    base
+    {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+        firmware.file = ./fixtures/xqx-header.dl;
+      };
+    }
+  ];
+  # toplevel.type also evaluates the Soloist archive assertion. That fetch is
+  # not this check. Read only the UDP 5353 assertion (T-0186).
+  eval-print-soloist = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2400dw";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.study.peripheral = "study";
+        };
+        janus.soloist.enable = true;
+      }
+    ];
+    hit = lib.findFirst (a: lib.hasInfix "T-0186" a.message) null os.config.assertions;
+  in
+    pkgs.runCommand "eval-print-soloist" {} ''
+      test ${yesno (hit != null && !hit.assertion)} = yes
+      echo ok > "$out"
+    '';
+  eval-print-wan = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2400dw";
+        };
+        janus.network.wans.uplink = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.study = {
+            peripheral = "study";
+            description = "书房";
+            media = "Letter";
+          };
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-wan" {} ''
+      test ${lib.concatStringsSep "," os.config.janus.firewall.services.print-ipp.zones} = wan
+      test ${toString os.config.janus.firewall.services.print-ipp.port} = 631
+      test ${os.config.janus.firewall.services.print-ipp.protocol} = tcp
+      test ${yesno os.config.janus.firewall.services.print-ipp.confine} = yes
+      test ${toString os.config.janus.firewall.services.print-mdns.port} = 5353
+      test ${os.config.janus.firewall.services.print-mdns.protocol} = udp
+      test ${yesno (os.config.janus.firewall.portForwards == {})} = yes
+      test ${pkgOn os "cups"} = yes
+      test ${pkgOn os "ipp-usb"} = yes
+      test ${gsOn os} = no
+      test ${pkgOn os "brlaser"} = no
+      test ${pkgOn os "foo2zjs"} = no
+      test ${pkgOn os "cups-filters"} = no
+      test ${pkgOn os "cups-browsed"} = no
+      test ${pkgOn os "hplip"} = no
+      test ${udevOn os "ipp-usb"} = yes
+      test ${udevOn os "foo2zjs"} = no
+      test ${yesno os.config.services.printing.enable} = no
+      test ${yesno os.config.services.printing.browsed.enable} = no
+      test ${yesno os.config.services.ipp-usb.enable} = no
+      test ${yesno os.config.hardware.sane.enable} = no
+      test ${yesno (os.config.hardware.sane.extraBackends == [])} = yes
+      test ${yesno os.config.services.avahi.enable} = yes
+      test ${yesno os.config.services.avahi.nssmdns4} = yes
+      test ${yesno (mdnsOn os)} = no
+      test ${yesno (lib.elem "usblp" os.config.boot.blacklistedKernelModules)} = yes
+      test ${yesno (os.config.systemd.services ? cups)} = yes
+      test ${yesno (os.config.systemd.services ? ipp-usb)} = yes
+      test ${yesno (os.config.systemd.services ? cups-browsed)} = no
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q '0701'
+      if printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 4817; then
+        echo "driverless image matches the P1007 id" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q FWVER
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q ghostscript; then
+        echo "driverless queue script names ghostscript" >&2
+        exit 1
+      fi
+      work=$(mktemp -d)
+      cd "$work"
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} > queue.sh
+      bash -n queue.sh
+      grep -q HL-L2400DW queue.sh
+      grep -q 'Bus %03d Device %03d' queue.sh
+      grep -q 'A set port does not take another loopback service' queue.sh
+      grep -q 'bin/ipp-usb' queue.sh
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'modprobe usblp'; then
+        echo "queue script loads usblp" >&2
+        exit 1
+      fi
+      test ${lib.concatStringsSep "," os.config.services.avahi.settings.server.allow-interfaces} = lo,eth0
+      printf '%s\n' ${lib.escapeShellArg os.config.systemd.services.cups.preStart} > pre.start
+      conf=$(sed -n 's/.*ln -sfn \(\/nix\/store[^ ]*cupsd\.conf\).*/\1/p' pre.start)
+      test -n "$conf"
+      test -f "$conf"
+      grep -q 'MaxRequestSize 256m' "$conf"
+      grep -q 'T-0187' "$conf"
+      grep -q 'CUPS-Add-Modify-Printer' "$conf"
+      grep -q 'CUPS-Add-Modify-Class' "$conf"
+      grep -q 'CUPS-Get-Document' "$conf"
+      grep -q 'Set-Printer-Attributes' "$conf"
+      grep -q 'Order allow,deny' "$conf"
+      if grep -q '^MaxJobSize' "$conf"; then
+        echo "MaxJobSize is not a CUPS 2.4 directive" >&2
+        exit 1
+      fi
+      if grep -q 'CUPS-Add-Printer' "$conf"; then
+        echo "policy names an operation CUPS does not implement" >&2
+        exit 1
+      fi
+      if grep -q 'CUPS-Add-Class' "$conf"; then
+        echo "policy names an operation CUPS does not implement" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printSpool os)} | grep -q readlink
+      printf '%s\n' ${lib.escapeShellArg (printSpool os)} | grep -q '/proc/'
+      echo ok > "$out"
+    '';
+  eval-print-zones = let
+    os = mk [
+      base
+      {
+        janus.network.vlans.guest-vlan = {
+          port = "lan";
+          id = 20;
+        };
+        janus.network.vlans.iot-vlan = {
+          port = "lan";
+          id = 30;
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.lans.guest = {
+          members = ["lan.20"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+        };
+        janus.network.lans.iot = {
+          members = ["lan.30"];
+          address = "192.168.30.1";
+          prefixLength = 24;
+        };
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2400dw";
+        };
+        janus.print = {
+          enable = true;
+          printers.study.peripheral = "study";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-zones" {} ''
+      test ${lib.concatStringsSep "," os.config.janus.firewall.services.print-ipp.zones} = home
+      test ${lib.concatStringsSep "," os.config.janus.firewall.services.print-mdns.zones} = home
+      test ${os.config.janus.firewall.zones.home.input} = drop
+      test ${yesno (os.config.janus.firewall.zones.home.interfaces == [])} = yes
+      test ${lib.concatStringsSep "," os.config.services.avahi.settings.server.allow-interfaces} = lo,br-home
+      test ${yesno (os.config.services.resolved.settings.Resolve.MulticastDNS == false)} = yes
+      echo ok > "$out"
+    '';
+  eval-print-brlaser = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2320d";
+        };
+        janus.hardware.peripherals.lenovo = {
+          class = "printer";
+          model = "lenovo-m7605d";
+          match.usbPath = "1-1.4";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.study.peripheral = "study";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-brlaser" {} ''
+      test ${pkgOn os "brlaser"} = yes
+      test ${gsOn os} = yes
+      test ${pkgOn os "cups-filters"} = yes
+      test ${pkgOn os "cups"} = yes
+      test ${pkgOn os "ipp-usb"} = no
+      test ${pkgOn os "foo2zjs"} = no
+      test ${udevOn os "ipp-usb"} = no
+      test ${udevOn os "foo2zjs"} = no
+      test ${yesno (os.config.systemd.services ? ipp-usb)} = no
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'drv:///brlaser.drv/brl2320d.ppd'
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'HL-L2320D series'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'pick_usb "\$serial" "\$path" ""'; then
+        echo "brlaser queue counts every USB printer" >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q br7080.ppd; then
+        echo "unreferenced Lenovo queue was installed" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-print-pcl = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p2035";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-pcl" {} ''
+      test ${gsOn os} = yes
+      test ${pkgOn os "cups"} = yes
+      test ${pkgOn os "brlaser"} = no
+      test ${pkgOn os "ipp-usb"} = no
+      test ${pkgOn os "foo2zjs"} = no
+      test ${pkgOn os "cups-filters"} = no
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q janus-pcl-desk-ljet4
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q P2035
+      echo ok > "$out"
+    '';
+  eval-print-p1007 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/xqx-header.dl;
+          match.usbPath = "1-1.3";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-p1007" {} ''
+      test ${pkgOn os "foo2zjs"} = yes
+      test ${gsOn os} = yes
+      test ${pkgOn os "cups-filters"} = yes
+      test ${pkgOn os "cups"} = yes
+      test ${pkgOn os "ipp-usb"} = no
+      test ${pkgOn os "brlaser"} = no
+      test ${pkgOn os "hplip"} = no
+      test ${udevOn os "foo2zjs"} = no
+      test ${udevOn os "ipp-usb"} = no
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q '03f0'
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 4817
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q FWVER
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q janus-foo
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'janus-usb://'
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1007 loaded$'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1007 all'; then
+        echo "P1007 queue binds without FWVER" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q idVendor
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'waiting for the printer to return'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'firmware download failed'; then
+        echo "firmware failure returns before the printer comes back" >&2
+        exit 1
+      fi
+      work=$(mktemp -d)
+      cd "$work"
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} > queue.sh
+      bash -n queue.sh
+      awk '
+        /printer reset during firmware load/ { reset = NR }
+        /waiting for the printer to return/ { if (reset && NR > reset) wait = 1 }
+        END { exit !(reset && wait) }
+      ' queue.sh
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q '\[ -n "$path" \] && \[ -z "$serial" \]'; then
+        echo "usbPath with an empty sysfs serial returns before discovery" >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'modprobe usblp'; then
+        echo "P1007 loader uses usblp" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-print-unused = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2320d";
+        };
+        janus.hardware.peripherals.air = {
+          class = "printer";
+          model = "brother-hl-l2400dw";
+        };
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/xqx-header.dl;
+          match.serial = "P1007-A";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.study.peripheral = "study";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-unused" {} ''
+      test ${pkgOn os "brlaser"} = yes
+      test ${gsOn os} = yes
+      test ${pkgOn os "cups-filters"} = yes
+      test ${pkgOn os "ipp-usb"} = no
+      test ${pkgOn os "foo2zjs"} = no
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q xqx-header; then
+        echo "unreferenced P1007 firmware was loaded" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-print-two-paths = pass "eval-print-two-paths" [
+    base
+    {
+      janus.hardware.peripherals.a = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+        match.usbPath = "1-1.2";
+      };
+      janus.hardware.peripherals.b = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+        match.usbPath = "1-1.3";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers.a.peripheral = "a";
+        printers.b.peripheral = "b";
+      };
+    }
+  ];
+  eval-print-two-serials = pass "eval-print-two-serials" [
+    base
+    {
+      janus.hardware.peripherals.a = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+        firmware.file = ./fixtures/xqx-header.dl;
+        match.serial = "ONE";
+      };
+      janus.hardware.peripherals.b = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+        firmware.file = ./fixtures/xqx-header.dl;
+        match.serial = "TWO";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers.a.peripheral = "a";
+        printers.b.peripheral = "b";
+      };
+    }
+  ];
+  # Two models omit match. Each queue follows its own device-id text.
+  # The P1007 queue stays unbound until the id contains FWVER (T-0190).
+  eval-print-two-models = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.study = {
+          class = "printer";
+          model = "brother-hl-l2320d";
+        };
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/xqx-header.dl;
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.study.peripheral = "study";
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-two-models" {} ''
+      work=$(mktemp -d)
+      cd "$work"
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} > queue.sh
+      grep -q 'HL-L2320D series' queue.sh
+      grep -q 'P1007 loaded$' queue.sh
+      if grep -q 'P1007 all' queue.sh; then
+        echo "P1007 queue binds without FWVER" >&2
+        exit 1
+      fi
+      grep -Ev '^(ensure |load_fw )' queue.sh > fun.sh
+      sed -E "s|/nix/store/[^/]*/bin/avahi-browse|$PWD/fake-browse|" fun.sh > fun2.sh
+      grep -q fake-browse fun2.sh
+      cat > fake-usb << 'EOF'
+      #!/bin/sh
+      if [ -f "$PWD/fwver" ]; then
+        p1007='direct usb://HP/P1007?serial=AAA "HP" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;FWVER:2020;"'
+      else
+        p1007='direct usb://HP/P1007?serial=AAA "HP" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;"'
+      fi
+      printf '%s\n' "$p1007" \
+        'direct usb://Brother/HL-L2320D?serial=BBB "Brother" "MFG:Brother;MDL:HL-L2320D series;"' \
+        'direct usb://Brother/HL-L2300D?serial=CCC "Brother" "MFG:Brother;MDL:HL-L2300D series;"' \
+        'direct usb://Trap?serial=P2035 "MFG:Other;MDL:Unrelated;"' \
+        'direct usb://Other?serial=ABC "plain"' \
+        'direct usb://Other?serial=ABCDEF "plain"' \
+        'direct usb://Other?serial=A|B "plain"' \
+        'direct usb://Other?serial=A "plain"' \
+        'direct usb://Other?serial=A*B "plain"' \
+        'direct usb://Other?serial=AxB "plain"'
+      if [ -f "$PWD/dup" ]; then
+        printf '%s\n' 'direct usb://Brother/HL-L2320D?serial=DDD "Brother" "MFG:Brother;MDL:HL-L2320D series;"'
+      fi
+      EOF
+      cat > fake-browse << 'EOF'
+      #!/bin/sh
+      if [ -f "$PWD/uuid-trap" ]; then
+        printf '%s\n' \
+          '=;lo;IPv4;ET-2850;_ipp._tcp;local;b.local;127.0.0.1;60001;"UUID=11111111-3201-4000-8000-000000000000" "usb_MDL=ET-2850"' \
+          '=;lo;IPv4;HP Color LaserJet Pro 3201;_ipp._tcp;local;c.local;127.0.0.1;60002;"usb_MDL=HP Color LaserJet Pro 3201dw" "UUID=aaaaaaaa-3301-4000-8000-000000000000"' \
+          '=;lo;IPv4;Desk;_ipp._tcp;local;d.local;127.0.0.1;60003;"usb_MDL=HP LaserJet Pro M404dn"'
+      elif [ -f "$PWD/one-ipp" ]; then
+        printf '%s\n' '=;lo;IPv4;ET-2850;_ipp._tcp;local;b.local;127.0.0.1;60001;"usb_MDL=ET-2850"'
+      else
+        printf '%s\n' \
+          '=;lo;IPv4;HL-L2400DW;_ipp._tcp;local;a.local;127.0.0.1;60000;"usb_MDL=HL-L2400DW"' \
+          '=;lo;IPv4;ET-2850;_ipp._tcp;local;b.local;127.0.0.1;60001;"usb_MDL=ET-2850"'
+      fi
+      EOF
+      cat > fake-lp << 'EOF'
+      #!/bin/sh
+      printf '%s\n' "$*" >> "$PWD/lp.log"
+      EOF
+      chmod +x fake-usb fake-browse fake-lp
+      bash -n fun2.sh
+      (
+        . ./fun2.sh
+        USB_BACKEND=$PWD/fake-usb
+        LPADMIN=$PWD/fake-lp
+        b=$(pick_usb "" "" "HL-L2320D series" all)
+        case "$b" in
+          *HL-L2320D*) ;;
+          *) echo "brother unbound beside another model: $b" >&2; exit 1 ;;
+        esac
+        case "$b" in
+          *2300D*) echo "brother token matched HL-L2300D: $b" >&2; exit 1 ;;
+        esac
+        c=$(pick_usb "" "" "HL-L2300D series" all)
+        case "$c" in
+          *HL-L2300D*) ;;
+          *) echo "second model unbound: $c" >&2; exit 1 ;;
+        esac
+        p=$(pick_usb "" "" P1007 loaded || true)
+        if [ -n "$p" ]; then
+          echo "P1007 loaded without FWVER: $p" >&2
+          exit 1
+        fi
+        s=$(pick_usb ABC "" "" all)
+        case "$s" in
+          *serial=ABC) ;;
+          *) echo "serial ABC matched a longer serial: $s" >&2; exit 1 ;;
+        esac
+        pipe=$(pick_usb 'A|B' "" "" all)
+        case "$pipe" in
+          *'serial=A|B') ;;
+          *) echo "serial A|B was a shell pattern: $pipe" >&2; exit 1 ;;
+        esac
+        star=$(pick_usb 'A*B' "" "" all)
+        case "$star" in
+          *'serial=A*B') ;;
+          *) echo "serial A*B matched a glob: $star" >&2; exit 1 ;;
+        esac
+        idtrap=$(pick_usb "" "" P2035 all || true)
+        if [ -n "$idtrap" ]; then
+          echo "token matched a URI serial: $idtrap" >&2
+          exit 1
+        fi
+        rm -f lp.log
+        ensure desk usb desk A4 P /tmp/desk.ppd "" "" P1007 loaded
+        if [ -f lp.log ]; then
+          echo "ensure bound the unloaded P1007" >&2
+          exit 1
+        fi
+        ensure study brlaser study A4 m /tmp/study.ppd "" "" "HL-L2320D series" all
+        grep -q HL-L2320D lp.log
+        touch fwver
+        ensure desk usb desk A4 P /tmp/desk.ppd "" "" P1007 loaded
+        grep -q 'usb://HP/P1007' lp.log
+        touch dup
+        d=$(pick_usb "" "" "HL-L2320D series" all || true)
+        if [ -n "$d" ]; then
+          echo "two of one model bound without a match: $d" >&2
+          exit 1
+        fi
+        one=$(pick_ipp "" "" HL-L2400DW)
+        case "$one" in
+          ipp://127.0.0.1:60000/ipp/print) ;;
+          *) echo "driverless token missed its service: $one" >&2; exit 1 ;;
+        esac
+        two=$(pick_ipp "" "" ET-2850)
+        case "$two" in
+          ipp://127.0.0.1:60001/ipp/print) ;;
+          *) echo "second driverless model unbound: $two" >&2; exit 1 ;;
+        esac
+        pinned=$(pick_ipp "" "1-1.9" HL-L2400DW || true)
+        if [ -n "$pinned" ]; then
+          echo "a missing port took a loopback service: $pinned" >&2
+          exit 1
+        fi
+        touch one-ipp
+        wrong=$(pick_ipp "" "" HL-L2400DW || true)
+        if [ -n "$wrong" ]; then
+          echo "driverless queue took the other model: $wrong" >&2
+          exit 1
+        fi
+        only=$(pick_ipp "" "" ET-2850)
+        case "$only" in
+          ipp://127.0.0.1:60001/ipp/print) ;;
+          *) echo "the only matching service stayed unbound: $only" >&2; exit 1 ;;
+        esac
+        rm -f one-ipp
+        touch uuid-trap
+        color=$(pick_ipp "" "" 3201)
+        case "$color" in
+          ipp://127.0.0.1:60002/ipp/print) ;;
+          *) echo "3201 bound through a UUID: $color" >&2; exit 1 ;;
+        esac
+        desk=$(pick_ipp "" "" M404)
+        case "$desk" in
+          ipp://127.0.0.1:60003/ipp/print) ;;
+          *) echo "M404 missed usb_MDL: $desk" >&2; exit 1 ;;
+        esac
+        epson=$(pick_ipp "" "" ET-2850)
+        case "$epson" in
+          ipp://127.0.0.1:60001/ipp/print) ;;
+          *) echo "ET-2850 unbound beside a UUID that contains 3201: $epson" >&2; exit 1 ;;
+        esac
+        other=$(pick_ipp "" "" 3301 || true)
+        if [ -n "$other" ]; then
+          echo "3301 bound through a UUID: $other" >&2
+          exit 1
+        fi
+      )
+      echo ok > "$out"
+    '';
 }

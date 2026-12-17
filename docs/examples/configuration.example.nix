@@ -66,9 +66,12 @@
     # RTL8188GU. A cold plug is 0bda:1a2b. The configuration names b711.
     # gu0 = { class = "wifi"; match.usbVendorProduct = "0bda:b711"; };
 
-    # USB printers. The class is specified and not in the module tree yet.
+    # USB printers. The class is in the module tree. This block stays commented.
     # docs/10 §4.15, D-0093. A queue below must name the peripheral.
-    # Two of one model each set usbPath or serial.
+    # Two of one model, or two that share a device-id text, each set usbPath or serial.
+    # A different model may omit both when its device-id text is different.
+    # The USB match is the device-id field. A driverless match is the service name or usb_MDL (T-0191).
+    # lenovo-m7605d shares MDL:DCP-7080; with brother-dcp-7080 (T-0190).
     # study = { class = "printer"; model = "brother-hl-l2320d"; };
     # p1007 = {
     #   class = "printer";
@@ -537,8 +540,8 @@
   */
 
   ############################################################################
-  # Print server. Off in a 1.0 image. Not in the module tree yet (D-0093).
-  # share.zones defaults to every LAN except guest and iot.
+  # Print server. The options are in the tree. Off in a 1.0 image (D-0093).
+  # share.zones defaults to every LAN except guest, iot, and wan.
   # A one-port box whose only jack is the WAN sets share.zones = [ "wan" ].
   ############################################################################
   /*

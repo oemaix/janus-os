@@ -25,5 +25,6 @@
     ./http.nix
     ./speech.nix
     ./soloist.nix
+    ./print.nix
   ];
 }
