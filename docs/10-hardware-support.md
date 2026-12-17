@@ -1326,22 +1326,35 @@ Ghostscript is installed only when a referenced row needs it.
 `foo2zjs` and `brlaser` follow the same rule. `ipp-usb` is installed
 when a referenced row is driverless.
 
-The P1007 loads `sihpP1005.dl` through the CUPS USB backend whenever
-`03f0:4817` appears without `FWVER` in the device id. The printer resets
+A `foo2xqx` row with a fleet file loads that file through the CUPS USB
+backend whenever its USB id appears without `FWVER` in the device id.
+The row token selects the device. The printer resets
 and the same port comes back. A non-zero exit from that backend is the
 reset, and the loader still waits for that port before it binds the
-queue. The queue binds only when the device id contains `FWVER`
-(T-0190). A queue with `match.usbPath` uses that kernel port.
+queue. That queue binds only when the device id contains `FWVER`
+(T-0190). A `foo2xqx` row without a fleet file does not. A queue with
+`match.usbPath` uses that kernel port.
 The CUPS URI serial is not the port: a device with no serial string is
 reported as configuration and interface, usually `1.0` (T-0188). A
 driverless queue with `match.usbPath` reads that port's `busnum` and
 `devnum` and takes the HTTP port from the matching `ipp-usb status`
 line (`Bus NNN Device MMM`). It does not take another loopback service.
 The browse record has no kernel port (T-0188). The
-file is produced on the build host with `./getweb P1007` and committed
-in the private fleet. This repository does not ship it and does not
-fetch it (D-0010). The first four bytes are `,XQX`. A raw `.img` or a
-Windows installer fails evaluation.
+file is produced on the build host with `./getweb` for the model
+`hplj1000` names. `P1005` and `P1007` write `sihpP1005.img`. `P1006`
+and `P1008` write `sihpP1006.img`. `P1505` writes `sihpP1505.img`.
+`arm2hpdl` writes the `.dl` of that basename, and that file is
+committed in the private fleet. This repository does not ship it and
+does not fetch it (D-0010). The checks under `tests/fixtures` keep a
+38-byte PJL prefix, a nine-byte image marker, and a three-byte
+installer marker. Those files are not the HP download.
+Evaluation requires that basename. The `.dl` begins with the PJL line
+`ENTER LANGUAGE=ACL`, a CRLF, and the bytes `00 ac c0 de`. It contains
+NUL, so evaluation does not read it (T-0195). The loader sends that
+file unchanged. A raw `.img` or a Windows installer fails evaluation.
+A `.dl` with a different header fails the image build. That check runs
+for every declared file, including when no queue names the peripheral
+and when `janus.print.enable` is false.
 
 Epson ME 30 is not a row. Gutenprint 5.3.5 does not name it. The 2009
 PIPS package is not a driver this image installs. A later test may add
@@ -1405,15 +1418,42 @@ vendor plugin.
 | `hp-laserjet-m401` | HP LaserJet M401 | Ghostscript PCL |
 | `hp-laserjet-m402` | HP LaserJet Pro M402 | Ghostscript PCL |
 
-#### Firmware row
+#### Firmware rows — `foo2xqx`
 
-| Key | Model | Driver |
-|-----|-------|--------|
-| `hp-laserjet-p1007` | HP LaserJet P1007, USB `03f0:4817` | `foo2xqx` from `foo2zjs`, fleet file `sihpP1005.dl` |
+These ids and basenames are `hplj1000` in `foo2zjs` 20210116. The driver
+is `foo2xqx`. P1007 loads the P1005 file. P1008 loads the P1006 file.
 
-The same USB id on the HP developer page is printed in decimal as
-`1008:16663`, which is `03f0:4117`, the id the `foo2zjs` loader assigns
-to the LaserJet 1018. The loader for the P1007 matches `03f0:4817`.
+| Key | Model | USB | Fleet file |
+|-----|-------|-----|------------|
+| `hp-laserjet-p1005` | HP LaserJet P1005 | `03f0:3d17` | `sihpP1005.dl` |
+| `hp-laserjet-p1006` | HP LaserJet P1006 | `03f0:3e17` | `sihpP1006.dl` |
+| `hp-laserjet-p1007` | HP LaserJet P1007 | `03f0:4817` | `sihpP1005.dl` |
+| `hp-laserjet-p1008` | HP LaserJet P1008 | `03f0:4917` | `sihpP1006.dl` |
+| `hp-laserjet-p1505` | HP LaserJet P1505 | `03f0:3f17` | `sihpP1505.dl` |
+
+`03f0:4117` in that script is the LaserJet 1018, a `foo2zjs` model, and
+is not a row. The HP developer page prints a USB id in decimal as
+`1008:16663`, which is `03f0:4117`. P1505n is `03f0:4017` there and
+would load `sihpP1505n.dl`. `getweb` has no archive for it, so it is
+not a row.
+
+These `foo2xqx` models have no firmware step in `getweb` and no USB id
+in `hplj1000`. `firmware.file` fails evaluation. The printer-class rule
+starts the queue, and the bind does not require `FWVER`. `P2014` also
+matches a P2014n. Two of those set `match.usbPath` or `match.serial`.
+
+| Key | Models |
+|-----|--------|
+| `hp-laserjet-m1005` | HP LaserJet M1005 MFP |
+| `hp-laserjet-m1120` | HP LaserJet M1120 MFP |
+| `hp-laserjet-p2014` | HP LaserJet P2014, P2014n |
+| `hp-laserjet-pro-m1132s` | HP LaserJet Pro M1132s MFP |
+| `hp-laserjet-pro-m1212nf` | HP LaserJet Pro M1212nf MFP |
+
+`hp-laserjet-pro-m1132s` records `MDL:HP LaserJet M1132;` in the
+`foo2zjs` 20210116 PPD. The token is `M1132`. `M1132s` does not occur
+in that id. A unit that reports a different string does not match when
+both match fields are omitted (T-0196).
 
 ## 5. Performance notes (guidance for NFR-004/005)
 

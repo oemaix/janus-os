@@ -13372,7 +13372,47 @@ in {
       janus.hardware.peripherals.desk = {
         class = "printer";
         model = "hp-laserjet-p1007";
-        firmware.file = ./fixtures/not-xqx.dl;
+        firmware.file = ./fixtures/sihpP1005.img;
+      };
+    }
+  ];
+  eval-print-p1007-installer = fail "eval-print-p1007-installer" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+        firmware.file = ./fixtures/setup.exe;
+      };
+    }
+  ];
+  eval-print-p1007-name = fail "eval-print-p1007-name" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-p1007";
+        firmware.file = ./fixtures/pjl-acl.dl;
+      };
+    }
+  ];
+  eval-print-p1006-name = fail "eval-print-p1006-name" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-p1006";
+        firmware.file = ./fixtures/sihpP1005.dl;
+      };
+    }
+  ];
+  eval-print-m1005-file = fail "eval-print-m1005-file" [
+    base
+    {
+      janus.hardware.peripherals.desk = {
+        class = "printer";
+        model = "hp-laserjet-m1005";
+        firmware.file = ./fixtures/sihpP1005.dl;
       };
     }
   ];
@@ -13391,7 +13431,7 @@ in {
       janus.hardware.peripherals.study = {
         class = "printer";
         model = "brother-hl-l2320d";
-        firmware.file = ./fixtures/xqx-header.dl;
+        firmware.file = ./fixtures/sihpP1005.dl;
       };
     }
   ];
@@ -13647,7 +13687,7 @@ in {
         janus.hardware.peripherals.desk = {
           class = "printer";
           model = "hp-laserjet-p1007";
-          firmware.file = ./fixtures/xqx-header.dl;
+          firmware.file = ./fixtures/sihpP1005.dl;
           match.usbPath = "1-1.3";
         };
         janus.print = {
@@ -13657,6 +13697,7 @@ in {
         };
       }
     ];
+    fw = builtins.head os.config.system.build.janusPrinterFirmware;
   in
     pkgs.runCommand "eval-print-p1007" {} ''
       test ${pkgOn os "foo2zjs"} = yes
@@ -13701,6 +13742,23 @@ in {
         echo "P1007 loader uses usblp" >&2
         exit 1
       fi
+      test -f ${fw}
+      cmp ${./fixtures/sihpP1005.dl} ${fw}
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -F -q -- ${fw}
+      ${pkgs.bash}/bin/bash ${../modules/janus/print/arm2hpdl.sh} ${./fixtures/pjl-acl.dl}
+      if ${pkgs.bash}/bin/bash ${../modules/janus/print/arm2hpdl.sh} ${./fixtures/not-xqx.dl} 2>err; then
+        echo "plain text passed the firmware check" >&2
+        exit 1
+      fi
+      if grep -q sihpP1005 err; then
+        echo "header check names sihpP1005.dl" >&2
+        exit 1
+      fi
+      grep -q 'arm2hpdl PJL ACL download' err
+      if ${pkgs.bash}/bin/bash ${../modules/janus/print/arm2hpdl.sh} ${./fixtures/sihpP1005.img}; then
+        echo "raw img passed the firmware check" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
   eval-print-unused = let
@@ -13718,7 +13776,7 @@ in {
         janus.hardware.peripherals.desk = {
           class = "printer";
           model = "hp-laserjet-p1007";
-          firmware.file = ./fixtures/xqx-header.dl;
+          firmware.file = ./fixtures/sihpP1005.dl;
           match.serial = "P1007-A";
         };
         janus.print = {
@@ -13728,6 +13786,8 @@ in {
         };
       }
     ];
+    fw = builtins.head os.config.system.build.janusPrinterFirmware;
+    passed = builtins.unsafeDiscardStringContext os.config.system.systemBuilderArgs.passedChecks;
   in
     pkgs.runCommand "eval-print-unused" {} ''
       test ${pkgOn os "brlaser"} = yes
@@ -13735,8 +13795,243 @@ in {
       test ${pkgOn os "cups-filters"} = yes
       test ${pkgOn os "ipp-usb"} = no
       test ${pkgOn os "foo2zjs"} = no
-      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q xqx-header; then
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q pjl-acl; then
         echo "unreferenced P1007 firmware was loaded" >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -F -q -- ${fw}; then
+        echo "unreferenced P1007 firmware was loaded" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg passed} | grep -F -q -- ${fw}
+      cmp ${./fixtures/sihpP1005.dl} ${fw}
+      echo ok > "$out"
+    '';
+  # Print stays off. The header check is still a system build dependency (T-0195).
+  eval-print-p1007-off = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/sihpP1005.dl;
+        };
+      }
+    ];
+    fw = builtins.head os.config.system.build.janusPrinterFirmware;
+    passed = builtins.unsafeDiscardStringContext os.config.system.systemBuilderArgs.passedChecks;
+  in
+    pkgs.runCommand "eval-print-p1007-off" {} ''
+      test ${pkgOn os "foo2zjs"} = no
+      test ${pkgOn os "cups"} = no
+      printf '%s\n' ${lib.escapeShellArg passed} | grep -F -q -- ${fw}
+      cmp ${./fixtures/sihpP1005.dl} ${fw}
+      echo ok > "$out"
+    '';
+  eval-print-p1005 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1005";
+          firmware.file = ./fixtures/sihpP1005.dl;
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-p1005" {} ''
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 3d17
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1005 loaded$'
+      echo ok > "$out"
+    '';
+  eval-print-p1006 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1006";
+          firmware.file = ./fixtures/sihpP1006.dl;
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-p1006" {} ''
+      test ${pkgOn os "foo2zjs"} = yes
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 3e17
+      if printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 4817; then
+        echo "P1006 queue matches the P1007 id" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1006 loaded$'
+      echo ok > "$out"
+    '';
+  eval-print-p1505 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1505";
+          firmware.file = ./fixtures/sihpP1505.dl;
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-p1505" {} ''
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 3f17
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1505 loaded$'
+      echo ok > "$out"
+    '';
+  eval-print-m1005 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-m1005";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-m1005" {} ''
+      test ${pkgOn os "foo2zjs"} = yes
+      test ${yesno (os.config.system.build.janusPrinterFirmware == [])} = yes
+      if printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 4817; then
+        echo "M1005 queue matches a firmware USB id" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'M1005 all$'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'load_fw /'; then
+        echo "M1005 loads firmware" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-print-p1008 = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1008";
+          firmware.file = ./fixtures/sihpP1006.dl;
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.desk.peripheral = "desk";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-p1008" {} ''
+      printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 4917
+      if printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 3e17; then
+        echo "P1008 queue matches the P1006 id" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1008 loaded$'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P1006 loaded'; then
+        echo "P1008 queue uses the P1006 token" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-print-foo2xqx-plain = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.m1120 = {
+          class = "printer";
+          model = "hp-laserjet-m1120";
+        };
+        janus.hardware.peripherals.p2014 = {
+          class = "printer";
+          model = "hp-laserjet-p2014";
+        };
+        janus.hardware.peripherals.m1132 = {
+          class = "printer";
+          model = "hp-laserjet-pro-m1132s";
+        };
+        janus.hardware.peripherals.m1212 = {
+          class = "printer";
+          model = "hp-laserjet-pro-m1212nf";
+        };
+        janus.print = {
+          enable = true;
+          share.zones = ["wan"];
+          printers.m1120.peripheral = "m1120";
+          printers.p2014.peripheral = "p2014";
+          printers.m1132.peripheral = "m1132";
+          printers.m1212.peripheral = "m1212";
+        };
+      }
+    ];
+  in
+    pkgs.runCommand "eval-print-foo2xqx-plain" {} ''
+      test ${pkgOn os "foo2zjs"} = yes
+      test ${yesno (os.config.system.build.janusPrinterFirmware == [])} = yes
+      if printf '%s\n' ${lib.escapeShellArg os.config.services.udev.extraRules} | grep -q 03f0; then
+        echo "plain foo2xqx queue matches a firmware USB id" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'M1120 all$'
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'P2014 all$'
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'M1132 all$'
+      printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'M1212nf all$'
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q M1132s; then
+        echo "M1132s is not the device-id text" >&2
+        exit 1
+      fi
+      if printf '%s\n' ${lib.escapeShellArg (printScript os)} | grep -q 'load_fw /'; then
+        echo "plain foo2xqx queue loads firmware" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  # A .dl with the right basename and the wrong header is accepted by evaluation and rejected by the image check.
+  eval-print-p1007-header = let
+    os = mk [
+      base
+      {
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/bad/sihpP1005.dl;
+        };
+      }
+    ];
+    fw = builtins.head os.config.system.build.janusPrinterFirmware;
+    passed = builtins.unsafeDiscardStringContext os.config.system.systemBuilderArgs.passedChecks;
+    fwPath = builtins.unsafeDiscardStringContext "${fw}";
+  in
+    pkgs.runCommand "eval-print-p1007-header" {} ''
+      printf '%s\n' ${lib.escapeShellArg passed} | grep -F -q -- ${lib.escapeShellArg fwPath}
+      if ${pkgs.bash}/bin/bash ${../modules/janus/print/arm2hpdl.sh} ${./fixtures/not-xqx.dl}; then
+        echo "plain text passed the firmware check" >&2
         exit 1
       fi
       echo ok > "$out"
@@ -13768,13 +14063,13 @@ in {
       janus.hardware.peripherals.a = {
         class = "printer";
         model = "hp-laserjet-p1007";
-        firmware.file = ./fixtures/xqx-header.dl;
+        firmware.file = ./fixtures/sihpP1005.dl;
         match.serial = "ONE";
       };
       janus.hardware.peripherals.b = {
         class = "printer";
         model = "hp-laserjet-p1007";
-        firmware.file = ./fixtures/xqx-header.dl;
+        firmware.file = ./fixtures/sihpP1005.dl;
         match.serial = "TWO";
       };
       janus.print = {
@@ -13798,7 +14093,7 @@ in {
         janus.hardware.peripherals.desk = {
           class = "printer";
           model = "hp-laserjet-p1007";
-          firmware.file = ./fixtures/xqx-header.dl;
+          firmware.file = ./fixtures/sihpP1005.dl;
         };
         janus.print = {
           enable = true;

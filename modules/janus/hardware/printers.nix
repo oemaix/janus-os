@@ -173,10 +173,60 @@
       token = "M402";
     };
 
+    # USB ids and fleet basenames are hplj1000 in foo2zjs 20210116.
+    # P1007 aliases P1005. P1008 aliases P1006. A missing firmware field takes no file.
+    hp-laserjet-p1005 = {
+      group = "foo2xqx";
+      usb = "03f0:3d17";
+      token = "P1005";
+      firmware = "sihpP1005.dl";
+    };
+    hp-laserjet-p1006 = {
+      group = "foo2xqx";
+      usb = "03f0:3e17";
+      token = "P1006";
+      firmware = "sihpP1006.dl";
+    };
     hp-laserjet-p1007 = {
       group = "foo2xqx";
       usb = "03f0:4817";
       token = "P1007";
+      firmware = "sihpP1005.dl";
+    };
+    hp-laserjet-p1008 = {
+      group = "foo2xqx";
+      usb = "03f0:4917";
+      token = "P1008";
+      firmware = "sihpP1006.dl";
+    };
+    hp-laserjet-p1505 = {
+      group = "foo2xqx";
+      usb = "03f0:3f17";
+      token = "P1505";
+      firmware = "sihpP1505.dl";
+    };
+    hp-laserjet-m1005 = {
+      group = "foo2xqx";
+      token = "M1005";
+    };
+    hp-laserjet-m1120 = {
+      group = "foo2xqx";
+      token = "M1120";
+    };
+    # P2014n carries this token. A second token P2014n would contain it (T-0190).
+    hp-laserjet-p2014 = {
+      group = "foo2xqx";
+      token = "P2014";
+    };
+    # The PPD 1284 id is MDL:HP LaserJet M1132; (foo2zjs 20210116).
+    # M1132s does not occur in that id (T-0196).
+    hp-laserjet-pro-m1132s = {
+      group = "foo2xqx";
+      token = "M1132";
+    };
+    hp-laserjet-pro-m1212nf = {
+      group = "foo2xqx";
+      token = "M1212nf";
     };
   };
 }

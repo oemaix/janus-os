@@ -393,11 +393,13 @@ requirements it drives (see *03 — Requirements*).
      `janus.print.printers.study.peripheral = "study"`. Phones on the
      household LAN see the queue. `guest` and `iot` do not.
   2. For an HP LaserJet P1007 she runs `./getweb P1007` on the build
-     host, puts `sihpP1005.dl` in the fleet, and commits it. The
-     peripheral sets `firmware.file` to that path. The image loads it
-     each time the printer powers on. The queue is published when the
-     device id contains `FWVER`. The Janus repository does not
-     contain the file.
+     host. That writes `sihpP1005.img`. `arm2hpdl` writes
+     `sihpP1005.dl`. She puts that `.dl` in the fleet and commits it.
+     The peripheral sets `firmware.file` to that path. The image loads
+     those bytes each time the printer powers on. The queue is
+     published when the device id contains `FWVER`.      The Janus
+     repository does not contain the file. The other `foo2xqx` files
+     and the rows that take no file are *10* §4.15.
   3. A second printer of the same model, or one that shares that model's
      device-id text, gets its own peripheral. Each sets `match.usbPath`
      or `match.serial`. A printer of a different model may omit both

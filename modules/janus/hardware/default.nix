@@ -4,12 +4,25 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: let
   inherit (lib) mkOption types mkIf;
   cfg = config.janus.hardware;
   allow = import ./allowlist.nix;
   printers = import ./printers.nix;
+  # Declared files, not queues. system.build is not the image build (T-0195).
+  arm2hpdl = import ../print/arm2hpdl.nix pkgs;
+  printerFirmware = lib.concatMap (
+    p:
+      lib.optional (
+        p.class
+        == "printer"
+        && p.model != null
+        && (printers.models.${p.model}.firmware or null) != null
+        && p.firmware.file != null
+      ) (arm2hpdl p.firmware.file)
+  ) (lib.attrValues cfg.peripherals);
 
   peripheral = types.submodule ({
     name,
@@ -30,8 +43,12 @@
         type = types.nullOr types.path;
         default = null;
         description = ''
-          Fleet path of sihpP1005.dl for hp-laserjet-p1007.
-          The first four bytes are ,XQX. The repository does not ship this file.
+          Fleet path of the arm2hpdl file named for that foo2xqx row in docs/10 §4.15.
+          The basename is that name. The file contains NUL, so evaluation does not read it.
+          A raw .img or a Windows installer fails evaluation.
+          A .dl with a different header fails the image build for every declared file.
+          A row without a fleet file rejects this option.
+          The repository does not ship this file.
         '';
       };
       match = mkOption {
@@ -198,10 +215,16 @@ in {
           firmwareFile,
         }: let
           printer = printers.models.${model} or null;
-          xqx =
-            firmwareFile
-            != null
-            && builtins.substring 0 4 (builtins.readFile firmwareFile) == ",XQX";
+          fwName =
+            if printer == null
+            then null
+            else printer.firmware or null;
+          # The arm2hpdl .dl contains NUL. readFile aborts before this message (T-0195).
+          fwBase =
+            if firmwareFile == null
+            then ""
+            else lib.toLower (builtins.baseNameOf firmwareFile);
+          fwOk = fwName != null && fwBase == lib.toLower fwName;
           usb =
             if match.usbVendorProduct == null
             then null
@@ -335,15 +358,20 @@ in {
               '';
             }
             {
-              assertion = (model == "hp-laserjet-p1007") == (firmwareFile != null);
+              assertion = (fwName != null) == (firmwareFile != null);
               message = ''
-                janus.hardware.peripherals.${name}: firmware.file is the fleet sihpP1005.dl for hp-laserjet-p1007, and only for that model.
+                janus.hardware.peripherals.${name}: firmware.file is the fleet file docs/10 §4.15 names for this model, and only for a foo2xqx row that names one.
               '';
             }
             {
-              assertion = model != "hp-laserjet-p1007" || xqx;
+              assertion = fwName == null || firmwareFile == null || fwOk;
               message = ''
-                janus.hardware.peripherals.${name}: firmware.file must be the downloadable .dl whose first four bytes are ,XQX.
+                janus.hardware.peripherals.${name}: firmware.file must be the arm2hpdl ${
+                  if fwName == null
+                  then "fleet file"
+                  else fwName
+                }.
+                A raw .img or a Windows installer is not that file.
               '';
             }
           ]
@@ -524,5 +552,9 @@ in {
           inherit (p) class match;
         })
         cfg.peripherals);
+
+    # passedChecks builds these. An unreferenced peripheral still fails a bad header (T-0195).
+    system.checks = printerFirmware;
+    system.build.janusPrinterFirmware = printerFirmware;
   };
 }

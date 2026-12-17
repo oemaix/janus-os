@@ -444,6 +444,8 @@ in {
       done
     '';
     sh = lib.escapeShellArg;
+    # Same derivation as system.checks, so the loader sends the checked bytes (T-0195).
+    arm2hpdl = import ./print/arm2hpdl.nix pkgs;
     queueLines = lib.concatMapStrings (q: let
       p = peripheralOf q.peripheral;
       row = rowOf q.peripheral;
@@ -460,9 +462,9 @@ in {
         if ready
         then row.token or ""
         else "";
-      # The P1007 queue binds only with FWVER. all would attach the unloaded device (T-0190).
+      # A fleet file binds only with FWVER. all would attach the unloaded device (T-0190).
       usbMode =
-        if ready && row.group == "foo2xqx"
+        if ready && (row.firmware or null) != null
         then "loaded"
         else "all";
     in
@@ -480,9 +482,15 @@ in {
       then ''
         ensure ${sh q.name} usb ${sh (descOf q)} ${sh q.media} P ${sh (pclPpd q row.gs)} ${sh usbPath} ${sh serial} ${sh token} ${sh usbMode}
       ''
-      else if row.group == "foo2xqx" && p.firmware.file != null
+      else if row.group == "foo2xqx" && (row.firmware or null) != null && p.firmware.file != null
+      then let
+        firmware = arm2hpdl p.firmware.file;
+      in ''
+        load_fw ${sh firmware} ${sh usbPath} ${sh serial} ${sh token}
+        ensure ${sh q.name} usb ${sh (descOf q)} ${sh q.media} P ${sh (fooPpd q)} ${sh usbPath} ${sh serial} ${sh token} ${sh usbMode}
+      ''
+      else if row.group == "foo2xqx"
       then ''
-        load_fw ${sh p.firmware.file} ${sh usbPath} ${sh serial}
         ensure ${sh q.name} usb ${sh (descOf q)} ${sh q.media} P ${sh (fooPpd q)} ${sh usbPath} ${sh serial} ${sh token} ${sh usbMode}
       ''
       else "")
@@ -735,9 +743,10 @@ in {
         file="$1"
         path="$2"
         serial="$3"
-        uri=$(pick_usb "$serial" "$path" P1007 unloaded || true)
+        token="$4"
+        uri=$(pick_usb "$serial" "$path" "$token" unloaded || true)
         if [ -z "$uri" ]; then
-          echo "janus-print: P1007 has no unloaded device" >&2
+          echo "janus-print: $token has no unloaded device" >&2
           return 0
         fi
         sender="$USB_BACKEND"
@@ -755,7 +764,7 @@ in {
         while [ "$n" -lt 20 ]; do
           echo "janus-print: waiting for the printer to return" >&2
           sleep 1
-          if [ -n "$(pick_usb "$serial" "$path" P1007 loaded || true)" ]; then
+          if [ -n "$(pick_usb "$serial" "$path" "$token" loaded || true)" ]; then
             return 0
           fi
           n=$((n + 1))
@@ -964,11 +973,22 @@ in {
       script = queueScript;
     };
 
-    services.udev.extraRules = ''
+    services.udev.extraRules = let
+      fooIds = lib.unique (lib.concatMap (
+          q: let
+            row = rowOf q.peripheral;
+          in
+            lib.optional (row != null && row.group == "foo2xqx" && (row.usb or null) != null) row.usb
+        )
+        queues);
+    in ''
       ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:0701*:*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="janus-print-queues.service"
-      ${lib.optionalString needFoo ''
-        ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="03f0", ATTR{idProduct}=="4817", TAG+="systemd", ENV{SYSTEMD_WANTS}+="janus-print-queues.service"
-      ''}
+      ${lib.concatMapStrings (id: let
+          parts = lib.splitString ":" id;
+        in ''
+          ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="${builtins.elemAt parts 0}", ATTR{idProduct}=="${builtins.elemAt parts 1}", TAG+="systemd", ENV{SYSTEMD_WANTS}+="janus-print-queues.service"
+        '')
+        fooIds}
     '';
 
     systemd.services.ipp-usb = lib.mkIf needIpp {

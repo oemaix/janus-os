@@ -76,9 +76,12 @@
     # p1007 = {
     #   class = "printer";
     #   model = "hp-laserjet-p1007";
-    #   firmware.file = ./firmware/sihpP1005.dl; # git add this fleet file
+    #   firmware.file = ./firmware/sihpP1005.dl; # arm2hpdl output, git add this fleet file
     #   match.usbPath = "1-1.3";
     # };
+    # P1005 uses that same file. P1006 and P1008 use sihpP1006.dl. P1505 uses sihpP1505.dl.
+    # m1005 = { class = "printer"; model = "hp-laserjet-m1005"; };
+    # hp-laserjet-pro-m1132s matches HP LaserJet M1132. M1132s is not that text (T-0196).
   };
 
   ############################################################################
