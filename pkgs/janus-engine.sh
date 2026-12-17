@@ -157,6 +157,18 @@ xray_pin_balancers() {
   return 0
 }
 
+# Bit 0 of flags is IFF_UP. The sysfs directory exists before that bit
+# is set, and an on-link route then fails with ENETDOWN (T-0193).
+tun0_up() {
+  [ -r /sys/class/net/tun0/flags ] || return 1
+  flags=$(cat /sys/class/net/tun0/flags 2>/dev/null || true)
+  case "$flags" in
+    0x*|0X*) ;;
+    *) return 1 ;;
+  esac
+  [ $((flags & 1)) -eq 1 ]
+}
+
 tun_up() {
   # networkd can flush fwmark rules between intercept-up and here, and
   # again while tun0 is down for an engine restart. Mark 0x4a02 is DNS
@@ -184,11 +196,15 @@ tun_up() {
   # tun0 (D-0030, T-0053).
   rule_add
   i=0
-  while [ ! -d /sys/class/net/tun0 ] && [ "$i" -lt 50 ]; do
+  while [ "$i" -lt 50 ]; do
+    if [ -d /sys/class/net/tun0 ] && tun0_up; then
+      break
+    fi
     sleep 0.1
     i=$((i + 1))
   done
   [ -d /sys/class/net/tun0 ] || die "tun0 did not appear"
+  tun0_up || die "tun0 did not come up"
   ip route replace default dev tun0 table 2022
   ip -6 route replace default dev tun0 table 2022
   apply_selection

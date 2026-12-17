@@ -450,6 +450,7 @@ in {
       SOPS_AGE_KEY_FILE="$TMPDIR/age.key" sops -d --extract '["value"]' secrets/web/potato.yaml > "$TMPDIR/web-pass"
       printf '%s' 'page-secret' | cmp - "$TMPDIR/web-pass"
       printf '%s\n' 'edge-token' | janus-build secret set secrets/edge-api/potato.yaml
+      printf '%s\n' 'soloist-key' | janus-build secret set secrets/soloist/potato.yaml
       test -s secrets/edge-api/potato.yaml
       if grep -q edge-token secrets/edge-api/potato.yaml; then
         echo "edge api token was stored in plaintext" >&2
@@ -457,6 +458,13 @@ in {
       fi
       SOPS_AGE_KEY_FILE="$TMPDIR/age.key" sops -d --extract '["value"]' secrets/edge-api/potato.yaml > "$TMPDIR/edge-token"
       printf '%s' 'edge-token' | cmp - "$TMPDIR/edge-token"
+      test -s secrets/soloist/potato.yaml
+      if grep -q soloist-key secrets/soloist/potato.yaml; then
+        echo "soloist api key was stored in plaintext" >&2
+        exit 1
+      fi
+      SOPS_AGE_KEY_FILE="$TMPDIR/age.key" sops -d --extract '["value"]' secrets/soloist/potato.yaml > "$TMPDIR/soloist-key"
+      printf '%s' 'soloist-key' | cmp - "$TMPDIR/soloist-key"
       printf '%s\n' 'username: alice' 'password: s3cret' | janus-build secret set secrets/pppoe/potato/wan.yaml
       SOPS_AGE_KEY_FILE="$TMPDIR/age.key" sops -d secrets/pppoe/potato/wan.yaml > "$TMPDIR/pppoe"
       printf '%s\n' 'username: alice' 'password: s3cret' | cmp - "$TMPDIR/pppoe"
@@ -8311,19 +8319,39 @@ in {
       janus.hardware.peripherals.speaker.class = "bluetooth";
     }
   ];
-  eval-soloist-wan = fail "eval-soloist-wan" [
-    base
-    {
-      janus.audio.enable = true;
-      janus.audio.playback.output = "embedded";
-      janus.audio.playback.node = "alsa_output.platform-analog";
-      janus.soloist.enable = true;
-      janus.soloist.apiKeySecret = "soloist-router";
-      janus.soloist.sopsFile = ./fixtures/sops-placeholder;
-      janus.soloist.zones = ["wan"];
-      janus.hardware.peripherals.speaker.class = "bluetooth";
-    }
-  ];
+  # A player whose only Ethernet port is the WAN. UDP 5353 is accepted
+  # on that link and still dropped elsewhere (D-0094).
+  eval-soloist-wan = let
+    os = mk [
+      base
+      {
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.audio.enable = true;
+        janus.audio.playback.output = "embedded";
+        janus.audio.playback.node = "alsa_output.platform-analog";
+        janus.soloist.enable = true;
+        janus.soloist.apiKeySecret = "soloist-router";
+        janus.soloist.sopsFile = ./fixtures/sops-placeholder;
+        janus.soloist.zones = ["wan"];
+        janus.hardware.peripherals.speaker.class = "bluetooth";
+      }
+    ];
+    rules = os.config.networking.nftables.tables.janus.content;
+  in
+    pkgs.runCommand "eval-soloist-wan" {} ''
+      set -eu
+      printf '%s\n' ${lib.escapeShellArg rules} > rules.txt
+      grep -q 'iifname { "eth0" } udp dport 5353 accept' rules.txt
+      grep -q 'udp dport 5353 drop' rules.txt
+      if grep 'udp dport 5353 accept' rules.txt | grep -q 'br-lan'; then
+        echo "wan discovery also accepts the LAN bridge" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
   cli-age-key =
     pkgs.runCommand "cli-age-key" {
       nativeBuildInputs = [pkgs.python3];
@@ -10789,6 +10817,43 @@ in {
     base
     {janus.debug.firewallTrace = true;}
   ];
+  eval-probe-workers = let
+    def = mk [
+      base
+      {janus.proxy.enable = true;}
+    ];
+    low = mk [
+      base
+      {
+        janus.proxy.enable = true;
+        janus.proxy.probe.workers = 4;
+      }
+    ];
+    model = os: os.config.environment.etc."janus/proxy-model.json".source;
+    script = os: os.config.environment.etc."janus/bin/janus-proxy".source;
+  in
+    pkgs.runCommand "eval-probe-workers" {
+      nativeBuildInputs = [pkgs.jq];
+    } ''
+      jq -e '.probeWorkers == 16' ${model def} >/dev/null
+      jq -e '.probeWorkers == 4' ${model low} >/dev/null
+      grep -q 'JANUS_CURL=' ${script def}
+      echo ok > "$out"
+    '';
+  eval-probe-workers-zero = fail "eval-probe-workers-zero" [
+    base
+    {
+      janus.proxy.enable = true;
+      janus.proxy.probe.workers = 0;
+    }
+  ];
+  eval-probe-workers-high = fail "eval-probe-workers-high" [
+    base
+    {
+      janus.proxy.enable = true;
+      janus.proxy.probe.workers = 65;
+    }
+  ];
   # T-0053. networkd can drop the 0x4a01 lookup before tun-up. closed
   # must put that rule back, then point table 2022 at tun0. open still
   # removes it on the way down. xray never installs it. T-0137. Mark
@@ -10802,6 +10867,7 @@ in {
       set -o pipefail
       root=$TMPDIR/tun
       mkdir -p "$root/bin" "$root/sys/class/net/tun0"
+      printf '%s\n' '0x1003' > "$root/sys/class/net/tun0/flags"
       cat > "$root/bin/ip" << 'EOF'
       #!/bin/sh
       printf '%s\n' "$*" >> "$IP_LOG"
@@ -10939,6 +11005,27 @@ in {
       present '-6 rule add fwmark 0x4a02 iif br-lan lookup 2023 priority 109'
       absent 'rule add fwmark 0x4a02 lookup 2023 priority 109'
       absent '0x4a01'
+      # T-0193. The directory exists before IFF_UP. The route waits for
+      # bit 0 of flags. A clear bit fails before the route is installed.
+      export JANUS_ENGINE=sing-box JANUS_DNS_TPROXY=1 JANUS_INTERCEPT=1 JANUS_FAIL_MODE=closed
+      export JANUS_TPROXY_IIF=br-lan
+      printf '%s\n' '0x1002' > "$root/sys/class/net/tun0/flags"
+      : > "$IP_LOG"
+      if bash -eu -o pipefail "$root/janus-engine.sh" tun-up >"$root/up.out" 2>"$root/up.err"; then
+        echo "tun0 without IFF_UP installed the route" >&2
+        exit 1
+      fi
+      grep -q 'tun0 did not come up' "$root/up.err"
+      if grep -qx -F -e 'route replace default dev tun0 table 2022' "$IP_LOG"; then
+        echo "route installed before IFF_UP" >&2
+        exit 1
+      fi
+      rm -rf "$root/sys/class/net/tun0"
+      if bash -eu -o pipefail "$root/janus-engine.sh" tun-up >"$root/missing.out" 2>"$root/missing.err"; then
+        echo "missing tun0 was accepted" >&2
+        exit 1
+      fi
+      grep -q 'tun0 did not appear' "$root/missing.err"
       echo ok > "$out"
     '';
   # T-0137. Plaintext DNS names every LAN bridge for both engines,

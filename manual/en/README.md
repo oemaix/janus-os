@@ -175,7 +175,11 @@ display's EDID. A set mode is `WIDTHxHEIGHT@RATE` and needs `output`.
 
 Spotify Soloist stays out of the image unless `janus.soloist.enable` is
 set. The API key is one line in `secrets/soloist/<host>.yaml`, encrypted
-to that router. Leaving the switch off adds no unit or secret. Turning
+to that router. A Connect client finds the player on
+`janus.soloist.zones`, which defaults to `lan`. UDP 5353 is accepted
+on those zones and dropped on every other interface. A player whose
+only Ethernet port is the WAN sets `zones = [ "wan" ]`. Leaving the
+switch off adds no unit or secret. Turning
 it on installs the build pinned in `flake.lock` for x86_64, aarch64, or
 armv7, and starts playback. The device is `janus.audio`, and that
 switch defaults to off. Playback and recording are read only when it

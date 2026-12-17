@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-10-28 |
+| Last updated | 2026-12-17 |
 
 `janus-build` runs on the build host. After the fleet repo exists, every
 command runs in that repo. The router command stays `janus` (*14*). The
@@ -176,6 +176,7 @@ secrets/subscription/<vendor>.yaml   # proxy subscription URL
 secrets/nodes/<name>.yaml            # manual proxy-node credential
 secrets/web/<host>.yaml              # maintenance page passphrase, one line
 secrets/edge-api/<host>.yaml         # janus.edge.api token, one line, only when that listener is enabled
+secrets/soloist/<host>.yaml          # Soloist API key, one line, only when janus.soloist.enable
 ```
 
 A host path is encrypted to `secrets/keys/<host>.pub`. A proxy

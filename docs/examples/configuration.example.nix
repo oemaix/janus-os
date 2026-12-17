@@ -165,6 +165,8 @@
   # Bluetooth.
   # janus.soloist.enable = true;
   # janus.soloist.name = "Janus";
+  # zones defaults to lan. A host with no LAN sets [ "wan" ] (D-0094).
+  # janus.soloist.zones = [ "wan" ];
   # janus.soloist.apiKeySecret = "soloist-janus";
   # janus.soloist.sopsFile = ./secrets/soloist/janus.yaml;
 
@@ -362,6 +364,7 @@
     enable = true;
     engine = "sing-box"; # keep this when LANs differ in DNS (docs/07 §2.1)
     mode = "rule-based"; # default every LAN inherits (D-0042)
+    # probe.workers defaults to 16. Lower it on a slow uplink. 1 to 64.
 
     subscriptions = {
       providerA = {

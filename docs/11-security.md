@@ -121,16 +121,16 @@ public keys and cannot decrypt the files.
 
 The repo is the ciphertext a boot can decrypt. It is not the plaintext
 credential store. A changed Wi-Fi passphrase, PPPoE password, Tailscale
-auth key, subscription URL, or maintenance-page passphrase is supplied
-again through `janus-build secret set`. Boot-time activation decrypts
+auth key, subscription URL, maintenance-page passphrase, Soloist API
+key, or Edge API token is supplied again through `janus-build secret set`. Boot-time activation decrypts
 into `/run/secrets` (tmpfs).
 The Nix store holds ciphertext only. The private key is not a build
 output.
 
 A file under `subscription/` or `nodes/` is encrypted to every host that
 references it. Any of those routers can read it. A file under `wifi/`,
-`pppoe/`, `tailscale/`, `wireguard/`, or `web/` is encrypted to that
-host only.
+`pppoe/`, `tailscale/`, `wireguard/`, `web/`, `edge-api/`, or `soloist/`
+is encrypted to that host only.
 
 | Secret | In sops | Notes |
 |--------|---------|-------|
@@ -141,12 +141,10 @@ host only.
 | Manual node credentials (UUID, password, REALITY keys) | yes | |
 | WireGuard private key, mesh auth key | yes | |
 | Maintenance page passphrase | yes | One line in `secrets/web/<host>.yaml`, encrypted to that host (ADR-0023). Not the SSH root password. `passphraseFile` remains for a file created on the board. |
+| Soloist API key | yes | One line, `value:`, in `secrets/soloist/<host>.yaml`, encrypted to that host (FR-SEC-012). Plaintext only in `/run/secrets`. A 1.0 image leaves `janus.soloist.enable` false and installs this file only when that switch is on. |
+| Edge API token | yes | One line, `value:`, in `secrets/edge-api/<host>.yaml`, encrypted to that host (FR-SEC-013). Plaintext only in `/run/secrets`. Not the maintenance page passphrase. Not part of the 1.0 secret set. |
 | SSH host keys | no | Generated on first boot, stored under `/var/lib/janus/etc`. Not the age key. |
 | Age private key | no | One per router, on that router's state partition. The build host does not keep it. Whoever has the SD card can read it and the ciphertext encrypted to that router. Disk encryption is not in scope (see §5). |
-
-A later Spotify Soloist API key is not a row in this table. When that
-service exists it follows the same sops rules (FR-SEC-012). The 1.0 image
-has no such file.
 
 | Style | Where the secret ends up | Use when |
 |-------|--------------------------|----------|

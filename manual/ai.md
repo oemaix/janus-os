@@ -355,7 +355,8 @@ Read this file before answering a question about using Janus OS.
   or a unique name. A pairing code is optional. The maintenance page
   discovers, then pairs, and has the same section when the
   page is in the image (D-0059, D-0061). UDP 5353 is opened on `zones`
-  (default `lan`). The WebSocket stays off. Any other architecture fails
+  (default `lan`) and dropped elsewhere. `wan` is legal when the list
+  names it, and it is not the default (D-0094). The WebSocket stays off. Any other architecture fails
   evaluation.
   The archives are flake inputs `soloist-x86_64`, `soloist-aarch64`, and
   `soloist-armv7l`. Bump them with `nix flake update`. Do not vendor the

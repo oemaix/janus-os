@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-15 |
+| Last updated | 2026-12-17 |
 
 ## 1. Scope
 
@@ -728,10 +728,14 @@ That is the log text `address already in use`, and a second LISTEN
 socket on the same `127.0.0.1` port. xray 26 can open that second
 socket and print nothing (T-0101). An engine that exits for another
 reason stores the timeout. The file is not deleted
-when the meaning of the number changes. The next probe overwrites a sample. A hostname is
-resolved through the same first bootstrap address the engine uses,
-before the TCP connect and before the request timeout. The TCP connect
-uses that address. It skips a server that does not accept TCP. It is
+when the meaning of the number changes. The next probe overwrites a sample. Every hostname in
+that pass is resolved before any probe tunnel opens (T-0192). One curl
+process pins `dns.alidns.com` to `223.5.5.5` and `223.6.6.6`, and
+`common.dot.dns.yandex.net` to `77.88.8.8` and `77.88.8.1`. Any other
+bootstrap address is `https://<address>/dns-query` with no pin. A name
+with no address from that exchange is looked up with dig at that same
+address, still before any tunnel. The TCP connect uses the address that
+lookup stored. It skips a server that does not accept TCP. It is
 not the stored number. The probe dials that address. The TLS name is
 the node's TLS name, and the original hostname when the node has none.
 An empty transport host stays empty when that TLS name is set, on
@@ -764,7 +768,8 @@ is listening. The default interval is
 starts the next full probe that long after the previous full probe
 finishes (T-0080). A full run writes the stamp when it finishes. A
 shorter timer, from an HTTP label, does not repeat this probe until
-the stamp is that old. Up to 16 nodes are in flight (D-0079, T-0082).
+the stamp is that old. Up to `janus.proxy.probe.workers` nodes are in flight.
+Unset, that is 16, and the value is an integer from 1 to 64 (D-0079, T-0082).
 Each of those has its own port in 20000–32767 (T-0101). A node that
 accepts TCP gets its own short-lived engine for that request. The other nodes wait. `janus proxy
 probe` runs that probe now and does not wait for that interval. Before the

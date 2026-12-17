@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-17 |
 
 This document is the preset that makes one Janus router practical in
 mainland China, Russia, or Iran. The module is `modules/janus/region.nix`.
@@ -80,8 +80,12 @@ These do not vary by region:
 The region changes the domestic resolvers, the fake-IP exclusions that
 match the domestic names, the bootstrap addresses, and the `blockQuic`
 default. Unset `janus.dns.bootstrap` follows §4 (D-0040). There is no
-build-time lookup and no refresh timer. The routing list changes only
-when the configuration writes it.
+build-time lookup and no refresh timer. The latency probe pins
+`dns.alidns.com` to `223.5.5.5` and `223.6.6.6`, and
+`common.dot.dns.yandex.net` to `77.88.8.8` and `77.88.8.1`. Any other
+bootstrap address is `https://<address>/dns-query` with no pin. Iran has
+no bootstrap, so that connection is not opened (T-0192). The routing list
+changes only when the configuration writes it.
 
 ## 4. Presets
 

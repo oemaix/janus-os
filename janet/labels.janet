@@ -1168,26 +1168,215 @@
       (put copy :transport transport-copy)))
   copy)
 
-# An address is already dialable. A name is looked up through the same
-# bootstrap address the engine uses, before TCP and before the request
-# timeout. resolv.conf has no WAN DNS (T-0083).
-(defn resolve-server [host bootstrap]
-  (cond
-    (not (string? host)) nil
-    (= host "") nil
-    (ip-literal? host) host
-    (let [dig (or (os/getenv "JANUS_DIG") "dig")
-          ask (fn [qtype]
-                (def argv @[dig "+short" "+time=2" "+tries=1"])
-                (when bootstrap (array/push argv (string "@" bootstrap)))
-                (array/push argv host qtype)
-                (def res (command-out argv))
-                (when (= (get res :exit) 0) (first-ip (get res :out))))]
-      (or (ask "A") (ask "AAAA")))))
+# An address is already dialable. Every name in a pass is resolved
+# before any probe tunnel opens. One curl process reuses one DoH
+# connection. The preset addresses pin the certificate name, so the
+# handshake goes to that IP and the name matches the certificate.
+# --fail-early stops the process on the first failed transfer.
+# A name with no address is then dig, still before any tunnel.
+# A name is not looked up again inside the worker.
+# resolv.conf has no WAN DNS (T-0083, T-0192).
+(def doh-mark "\n--JANUS-DOH--\n")
+(def doh-write "\\n--JANUS-DOH--\\n")
 
-(defn exchange-node [engine node url timeout-ms port bootstrap]
+# docs/21 §4. The certificate is for the name, not the address.
+(def doh-pins
+  {"223.5.5.5" "dns.alidns.com"
+   "223.6.6.6" "dns.alidns.com"
+   "77.88.8.8" "common.dot.dns.yandex.net"
+   "77.88.8.1" "common.dot.dns.yandex.net"})
+
+(defn doh-pin [bootstrap]
+  (when (string? bootstrap) (get doh-pins bootstrap)))
+
+(defn doh-base [bootstrap]
+  (def pin (doh-pin bootstrap))
+  (cond
+    pin (string "https://" pin "/dns-query")
+    (string/find ":" bootstrap) (string "https://[" bootstrap "]/dns-query")
+    (string "https://" bootstrap "/dns-query")))
+
+(defn doh-url [bootstrap host qtype]
+  (string (doh-base bootstrap) "?name=" host "&type=" qtype))
+
+(defn doh-resolve [bootstrap]
+  (def pin (doh-pin bootstrap))
+  (when pin (string pin ":443:" bootstrap)))
+
+# --next keeps one process, so curl reuses the connection. --parallel
+# would open more handshakes on the same radio. --fail-early is global:
+# the first failed transfer ends the process, and --next does not clear
+# it. It is set once (T-0192).
+(defn doh-argv [bootstrap hosts]
+  (def curl (or (os/getenv "JANUS_CURL") "curl"))
+  (def pinned (doh-resolve bootstrap))
+  (def argv @[curl "--fail-early"])
+  (var i 0)
+  (each host hosts
+    (each qtype ["A" "AAAA"]
+      (when (> i 0)
+        (array/push argv "--next"))
+      (set i (+ i 1))
+      (array/push argv "--http2" "--silent" "--connect-timeout" "5")
+      (when pinned
+        (array/push argv "--resolve" pinned))
+      (array/push argv "--max-time" "5")
+      (array/push argv "-H" "accept: application/dns-json")
+      (array/push argv "-w" doh-write)
+      (array/push argv (doh-url bootstrap host qtype))))
+  argv)
+
+# command-out drops stderr. A certificate failure has to stay visible (T-0192).
+(defn doh-command [argv]
+  (def outf (file/temp))
+  (def errf (file/temp))
+  (def proc
+    (try
+      (os/spawn argv :p {:out outf :err errf})
+      ([_] nil)))
+  (if (nil? proc)
+    (do
+      (file/close outf)
+      (file/close errf)
+      @{:exit 127 :out "" :err "resolver did not start"})
+    (do
+      (def code (os/proc-wait proc))
+      (os/proc-close proc)
+      (file/seek outf :set 0)
+      (file/seek errf :set 0)
+      (def out (file/read outf :all))
+      (def err (file/read errf :all))
+      (file/close outf)
+      (file/close errf)
+      @{:exit (if (number? code) code 1)
+        :out (if out (string out) "")
+        :err (if err (string err) "")})))
+
+(defn doh-exchange [argv]
+  (def hook (dyn :doh-exchange))
+  (if hook
+    (hook argv)
+    (doh-command argv)))
+
+(defn decode-doh [text]
+  (def body (string/trim (string text)))
+  (if (= body "")
+    nil
+    (try (json-decode body) ([_] nil))))
+
+(defn doh-doc? [doc]
+  (and (dictionary? doc) (number? (get doc "Status"))))
+
+(defn doh-address [doc]
+  (when (and (doh-doc? doc) (= (get doc "Status") 0))
+    (var v4 nil)
+    (var v6 nil)
+    (each ans (or (get doc "Answer") @[])
+      (when (dictionary? ans)
+        (def data (get ans "data"))
+        (def typ (get ans "type"))
+        (cond
+          (and (nil? v4) (= typ 1) (ipv4-int data)) (set v4 data)
+          (and (nil? v6) (= typ 28) (ipv6-bytes data)) (set v6 data))))
+    (or v4 v6)))
+
+(defn parse-doh [hosts text]
+  (def parts (string/split doh-mark (string text)))
+  (def answers @{})
+  (var i 0)
+  (each host hosts
+    (each _ ["A" "AAAA"]
+      (def part (if (< i (length parts)) (in parts i) ""))
+      (def doc (decode-doh part))
+      (def ip (when doc (doh-address doc)))
+      (when (and ip (nil? (get answers host)))
+        (put answers host ip))
+      (++ i)))
+  answers)
+
+(defn doh-note [res]
+  (when (not= (or (get res :exit) 0) 0)
+    (def err (string/trim (string (or (get res :err) ""))))
+    (when (not= err "")
+      (def flat (string/replace-all "\n" " " err))
+      (def shown (if (> (length flat) 240) (string (string/slice flat 0 240) "...") flat))
+      (eprint (string "janus: probe " shown)))))
+
+(defn doh-lookup [hosts bootstrap]
+  (if (or (empty? hosts) (nil? bootstrap) (= bootstrap ""))
+    @{}
+    (let [res (doh-exchange (doh-argv bootstrap hosts))]
+      (doh-note res)
+      (parse-doh hosts (or (get res :out) "")))))
+
+(defn udp-one [dig host qtype bootstrap]
+  (def argv @[dig "+short" "+time=2" "+tries=1"])
+  (when (and bootstrap (not= bootstrap ""))
+    (array/push argv (string "@" bootstrap)))
+  (array/push argv host qtype)
+  (def res (command-out argv))
+  (when (= (get res :exit) 0) (first-ip (get res :out))))
+
+(defn udp-lookup-dig [hosts bootstrap]
+  (def dig (or (os/getenv "JANUS_DIG") "dig"))
+  (def out @{})
+  (each host hosts
+    (def ip (or (udp-one dig host "A" bootstrap) (udp-one dig host "AAAA" bootstrap)))
+    (when ip (put out host ip)))
+  out)
+
+(defn udp-lookup [hosts bootstrap]
+  (def hook (dyn :udp-lookup))
+  (if hook
+    (hook hosts bootstrap)
+    (udp-lookup-dig hosts bootstrap)))
+
+(defn unique-hosts [hosts]
+  (def out @[])
+  (def seen @{})
+  (each host hosts
+    (when (and (string? host) (not= host "") (not (get seen host)))
+      (put seen host true)
+      (array/push out host)))
+  out)
+
+(defn resolve-probe-hosts [hosts bootstrap]
+  (def out @{})
+  (def names @[])
+  (def plain @[])
+  (each host (unique-hosts hosts)
+    (cond
+      (ip-literal? host) (put out host host)
+      (dns-name? host) (array/push names host)
+      (array/push plain host)))
+  (when (> (length names) 0)
+    # An address from DoH is kept. Every other name is dig, including an
+    # empty body and a Status other than 0. One answered name does not
+    # settle the rest (T-0192).
+    (def answers
+      (if (and bootstrap (not= bootstrap ""))
+        (doh-lookup names bootstrap)
+        @{}))
+    (eachk k answers
+      (when (get answers k) (put out k (get answers k))))
+    (def missed @[])
+    (each host names
+      (unless (get out host) (array/push missed host)))
+    (when (> (length missed) 0)
+      (def extra (udp-lookup missed bootstrap))
+      (eachk k extra
+        (when (get extra k) (put out k (get extra k))))))
+  (when (> (length plain) 0)
+    (def extra (udp-lookup plain bootstrap))
+    (eachk k extra
+      (when (get extra k) (put out k (get extra k)))))
+  out)
+
+(defn resolve-server [host bootstrap]
+  (get (resolve-probe-hosts [host] bootstrap) host))
+
+(defn exchange-node [engine node url timeout-ms port bootstrap dial]
   (def host (or (at node :server) ""))
-  (def dial (resolve-server host bootstrap))
   (if (nil? dial)
     @{:kind :harness :detail (string "resolver " (or bootstrap "system") " returned no address for " host)}
     (http-exchange engine (node-with-server node dial engine) url timeout-ms port bootstrap)))
@@ -1259,8 +1448,9 @@
   (put row name (and (number? status) (>= status 200) (<= status 299)))
   row)
 
-# Sixteen in flight. One node at a time holds the engine lock for the
-# whole list. Every node at once opens that many engines (D-0079, T-0082).
+# Default in flight. One node at a time holds the engine lock for the
+# whole list. Every node at once opens that many engines. The option
+# janus.proxy.probe.workers replaces this, from 1 to 64 (D-0079, T-0082).
 (def probe-workers 16)
 
 (defn next-port [port]
@@ -1290,11 +1480,19 @@
       (put state :i (+ i 1))
       (in (state :jobs) i))))
 
+(defn probe-worker-count [model]
+  (def n (get model "probeWorkers"))
+  (if (and (number? n) (>= n 1) (<= n 64))
+    (math/floor n)
+    probe-workers))
+
 # os/execute would stall every fiber (T-0016). Spawn and proc-wait yield.
-(defn run-workers [jobs f]
+# cap is janus.proxy.probe.workers. Unset is 16 (D-0079, T-0082).
+(defn run-workers [jobs f &opt cap]
+  (default cap probe-workers)
   (def count (length jobs))
   (when (> count 0)
-    (def width (min probe-workers count))
+    (def width (min cap count))
     (def state @{:i 0 :jobs jobs :err nil})
     (def done (ev/chan))
     (for k 0 width
@@ -1316,14 +1514,36 @@
   (when (and ex (= (get ex :kind) :probe) (get ex :detail))
     (probe-note name (get ex :detail))))
 
-(defn probe-latency-job [engine timeout latency bootstrap job]
+(defn node-host [node]
+  (def host (at node :server))
+  (if (string? host) host ""))
+
+# Names are filled before run-workers. A second pass reuses dials (T-0192).
+(defn fill-dials [dials tried jobs bootstrap]
+  (def need @[])
+  (each job jobs
+    (def host (node-host (in job 0)))
+    (unless (get tried host)
+      (put tried host true)
+      (array/push need host)))
+  (when (> (length need) 0)
+    (def found (resolve-probe-hosts need bootstrap))
+    (each host need
+      (def ip (get found host))
+      (when ip (put dials host ip)))))
+
+(defn resolve-then [dials tried jobs bootstrap cap f]
+  (fill-dials dials tried jobs bootstrap)
+  (run-workers jobs (fn [job] (f job dials)) cap))
+
+(defn probe-latency-job [engine timeout latency bootstrap dials job]
   (def node (in job 0))
   (def port (in job 1))
   (def name (tag-of node))
-  (def host (or (at node :server) ""))
-  # TCP uses the bootstrap address, not the system resolver (T-0083).
+  (def host (node-host node))
+  # TCP uses the address resolved before this tunnel (T-0083, T-0192).
   # A miss still stores the timeout (ADR-0030, T-0078).
-  (def dial (resolve-server host bootstrap))
+  (def dial (get dials host))
   (if (nil? dial)
     (do
       (probe-note name (string "resolver " (or bootstrap "system") " returned no address for " host))
@@ -1345,9 +1565,9 @@
     (record-http row name status))
   row)
 
-(defn probe-http-job [engine url timeout row bootstrap job]
+(defn probe-http-job [engine url timeout row bootstrap dials job]
   (def node (in job 0))
-  (def ex (exchange-node engine node url timeout (in job 1) bootstrap))
+  (def ex (exchange-node engine node url timeout (in job 1) bootstrap (get dials (node-host node))))
   (note-exchange (tag-of node) ex)
   (finish-http row (tag-of node) ex))
 
@@ -1404,6 +1624,9 @@
   (def prev-lat (or (read-json-file latency-path) @{}))
   (def latency (keep-current prev-lat names))
   (def bootstrap (probe-bootstrap model))
+  (def dials @{})
+  (def tried @{})
+  (def cap (probe-worker-count model))
   (var port (random-port))
   (when (get want "latency")
     (def full (full-probe? force (stamp-due? (get stamps "latency") now (duration-ms (get (get defs "latency") "interval") 1500000))))
@@ -1411,7 +1634,7 @@
     (ensure-probe-dir)
     (def assigned (assign-ports nodes port (fn [node] (probe-node? full latency (tag-of node) stored-number?))))
     (set port (in assigned 1))
-    (run-workers (in assigned 0) (fn [job] (probe-latency-job engine timeout latency bootstrap job)))
+    (resolve-then dials tried (in assigned 0) bootstrap cap (fn [job dials] (probe-latency-job engine timeout latency bootstrap dials job)))
     # The timer measures from the end of the run (T-0080). A gap fill
     # does not move this stamp (T-0081).
     (when full (put stamps "latency" now)))
@@ -1431,7 +1654,7 @@
       (ensure-probe-dir)
       (def assigned (assign-ports nodes port (fn [node] (probe-node? full row (tag-of node) stored-entry?))))
       (set port (in assigned 1))
-      (run-workers (in assigned 0) (fn [job] (probe-http-job engine url timeout row bootstrap job)))
+      (resolve-then dials tried (in assigned 0) bootstrap cap (fn [job dials] (probe-http-job engine url timeout row bootstrap dials job)))
       (when full (put http-stamps name now))
       (put probes name row)))
   (put stamps "http" http-stamps)
@@ -1445,20 +1668,161 @@
 # This stays its own function. label-self-check has more than 255 slots,
 # and Janet's upvalue index is one byte, so a closure there reads the
 # wrong local (T-0102).
-(defn check-probe-workers []
+(defn count-workers [jobs cap]
   (var inflight 0)
   (var peak 0)
   (def seen @{})
-  (run-workers (seq [i :range [0 20]] [i])
+  (run-workers jobs
     (fn [job]
       (++ inflight)
       (when (> inflight peak) (set peak inflight))
       (command-out ["sleep" "0.05"])
       (-- inflight)
-      (put seen (in job 0) true)))
-  (label-expect (= (length seen) 20) "workers cover every job")
-  (label-expect (<= peak probe-workers) "workers stay at the cap")
-  (label-expect (> peak 1) "workers overlap"))
+      (put seen (in job 0) true))
+    cap)
+  @{:peak peak :seen seen})
+
+(defn check-probe-workers []
+  (def wide (count-workers (seq [i :range [0 20]] [i]) probe-workers))
+  (label-expect (= (length (wide :seen)) 20) "workers cover every job")
+  (label-expect (<= (wide :peak) probe-workers) "workers stay at the cap")
+  (label-expect (> (wide :peak) 1) "workers overlap")
+  (def narrow (count-workers (seq [i :range [0 6]] [i]) 2))
+  (label-expect (= (length (narrow :seen)) 6) "a lower cap still covers every job")
+  (label-expect (<= (narrow :peak) 2) "the option lowers the cap")
+  (label-expect (> (narrow :peak) 1) "a cap of two still overlaps"))
+
+(defn check-probe-resolve []
+  (label-expect (= (probe-worker-count @{}) 16) "unset workers stay 16")
+  (label-expect (= (probe-worker-count @{"probeWorkers" 4}) 4) "the option sets the cap")
+  (label-expect (= (probe-worker-count @{"probeWorkers" 0}) 16) "zero stays the default")
+  (label-expect (= (probe-worker-count @{"probeWorkers" 65}) 16) "a cap above 64 stays the default")
+  (label-expect (= (doh-url "223.5.5.5" "a.example" "A") "https://dns.alidns.com/dns-query?name=a.example&type=A") "doh uses the certificate name")
+  (label-expect (= (doh-url "223.6.6.6" "a.example" "A") "https://dns.alidns.com/dns-query?name=a.example&type=A") "the second china address uses the same name")
+  (label-expect (= (doh-url "77.88.8.8" "a.example" "A") "https://common.dot.dns.yandex.net/dns-query?name=a.example&type=A") "doh uses the russia certificate name")
+  (label-expect (= (doh-url "77.88.8.1" "a.example" "AAAA") "https://common.dot.dns.yandex.net/dns-query?name=a.example&type=AAAA") "the second russia address uses the same name")
+  (label-expect (= (doh-url "198.51.100.1" "a.example" "A") "https://198.51.100.1/dns-query?name=a.example&type=A") "an unknown bootstrap uses its address")
+  (label-expect (= (doh-url "2001:db8::53" "a.example" "AAAA") "https://[2001:db8::53]/dns-query?name=a.example&type=AAAA") "an ipv6 bootstrap is bracketed")
+  (var calls 0)
+  (def literal
+    (with-dyns [:doh-exchange (fn [_] (++ calls) @{:exit 0 :out ""})]
+      (resolve-server "203.0.113.10" "223.5.5.5")))
+  (label-expect (= literal "203.0.113.10") "an address skips the resolver")
+  (label-expect (= calls 0) "an address does not open DoH")
+  (def mark doh-mark)
+  (def body
+    (string
+      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark
+      "{\"Status\":0}" mark
+      "{\"Status\":3}" mark
+      "{\"Status\":0,\"Answer\":[{\"type\":28,\"data\":\"2001:db8::10\"}]}" mark))
+  (var argv nil)
+  (var udp-n 0)
+  (def log @[])
+  (def jobs @[
+    [@{:server "a.example" :name "a"} 20000]
+    [@{:server "b.example" :name "b"} 20001]
+    [@{:server "203.0.113.9" :name "ip"} 20002]])
+  (def dials @{})
+  (def tried @{})
+  (with-dyns [:doh-exchange (fn [args]
+                              (set argv args)
+                              (array/push log :doh)
+                              @{:exit 0 :out body})
+              :udp-lookup (fn [_hosts _bootstrap]
+                            (++ udp-n)
+                            @{})]
+    (resolve-then dials tried jobs "223.5.5.5" 2
+      (fn [job got]
+        (array/push log :tunnel)
+        (when (= (node-host (in job 0)) "a.example")
+          (label-expect (= (get got "a.example") "203.0.113.10") "the tunnel dials the DoH address"))))
+    (resolve-then dials tried jobs "223.5.5.5" 2
+      (fn [_job _got] (array/push log :again))))
+  (label-expect (= udp-n 0) "a DoH answer does not also query dig")
+  (label-expect (= (get log 0) :doh) "names resolve before the tunnels")
+  (label-expect (= (length (filter |(= $ :tunnel) log)) 3) "each job opens after the lookup")
+  (label-expect (= (length (filter |(= $ :doh) log)) 1) "one DoH exchange covers the pass")
+  (label-expect (= (length (filter |(= $ :again) log)) 3) "a second pass reuses the lookup")
+  (label-expect (= (get dials "b.example") "2001:db8::10") "aaaa fills a name with no A")
+  (label-expect (= (get dials "203.0.113.9") "203.0.113.9") "a literal is not queried")
+  (label-expect (nil? (find |(= $ "--parallel") argv)) "doh does not open one handshake per name")
+  (label-expect (nil? (find |(= $ "--insecure") argv)) "doh checks the certificate")
+  (label-expect (nil? (find |(= $ "-k") argv)) "doh does not skip certificate checks")
+  (label-expect (not (nil? (find |(= $ "--http2") argv))) "doh asks for http2")
+  (label-expect (= (length (filter |(= $ "--next") argv)) 3) "one process carries every query")
+  (label-expect (= (length (filter |(= $ "--fail-early") argv)) 1) "a failed transfer stops the process")
+  (label-expect (= (length (filter |(= $ "--resolve") argv)) 4) "every query keeps the pinned address")
+  (label-expect (not (nil? (find |(= $ "dns.alidns.com:443:223.5.5.5") argv))) "doh connects to the bootstrap address")
+  (label-expect (not (nil? (find |(= $ "https://dns.alidns.com/dns-query?name=a.example&type=A") argv))) "the first query is A")
+  (label-expect (not (nil? (find |(= $ "https://dns.alidns.com/dns-query?name=b.example&type=AAAA") argv))) "the last query is AAAA")
+  (label-expect (nil? (find |(number? (string/find "https://223.5.5.5/" (string $))) argv)) "the certificate name is not the bare address")
+  (label-expect (nil? (find |(number? (string/find "203.0.113.9" (string $))) argv)) "the literal is not a query")
+  (var url-at nil)
+  (var next-at nil)
+  (var fail-at nil)
+  (var argi 0)
+  (each item argv
+    (when (and (nil? url-at) (number? (string/find "/dns-query?" item))) (set url-at argi))
+    (when (and (nil? next-at) (= item "--next")) (set next-at argi))
+    (when (and (nil? fail-at) (= item "--fail-early")) (set fail-at argi))
+    (++ argi))
+  (label-expect (and url-at next-at (< url-at next-at)) "the first query is before --next")
+  (label-expect (and fail-at url-at (< fail-at url-at)) "a failed transfer is armed before the first query")
+  (def bare (doh-argv "198.51.100.1" ["a.example"]))
+  (label-expect (not (nil? (find |(= $ "--fail-early") bare))) "an unknown bootstrap still stops on the first failure")
+  (label-expect (nil? (find |(= $ "--resolve") bare)) "an unknown bootstrap has no pinned name")
+  (label-expect (not (nil? (find |(= $ "https://198.51.100.1/dns-query?name=a.example&type=A") bare))) "an unknown bootstrap queries its address")
+  (var udp-hosts nil)
+  (def missed
+    (with-dyns [:doh-exchange (fn [_] @{:exit 60 :out ""})
+                :udp-lookup (fn [hosts _bootstrap]
+                              (set udp-hosts hosts)
+                              @{"a.example" "203.0.113.8"})]
+      (resolve-probe-hosts ["a.example" "203.0.113.9"] "223.5.5.5")))
+  (label-expect (= (get missed "a.example") "203.0.113.8") "a failed DoH exchange uses dig before the tunnels")
+  (label-expect (= (get missed "203.0.113.9") "203.0.113.9") "a failed DoH exchange still keeps a literal")
+  (label-expect (and udp-hosts (= (length udp-hosts) 1) (= (in udp-hosts 0) "a.example")) "dig is only the names DoH did not answer")
+  (var saw :missing)
+  (def via
+    (with-dyns [:doh-exchange (fn [_] (set saw :doh) @{:exit 0 :out ""})
+                :udp-lookup (fn [_hosts bootstrap]
+                              (set saw bootstrap)
+                              @{"a.example" "203.0.113.7"})]
+      (resolve-probe-hosts ["a.example"] nil)))
+  (label-expect (= saw nil) "no bootstrap does not invent a DoH server")
+  (label-expect (= (get via "a.example") "203.0.113.7") "no bootstrap still resolves before the tunnels")
+  (def mark2 doh-mark)
+  (def cut
+    (string
+      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark2
+      "{\"Status\":0}" mark2))
+  (var cut-udp nil)
+  (def cut-out
+    (with-dyns [:doh-exchange (fn [_] @{:exit 28 :out cut :err "curl: (28) Operation timed out"})
+                :udp-lookup (fn [hosts _bootstrap]
+                              (set cut-udp hosts)
+                              @{"b.example" "203.0.113.11"})]
+      (resolve-probe-hosts ["a.example" "b.example"] "223.5.5.5")))
+  (label-expect (= (get cut-out "a.example") "203.0.113.10") "a partial exchange keeps the address it got")
+  (label-expect (= (get cut-out "b.example") "203.0.113.11") "a name with no body is digged")
+  (label-expect (and cut-udp (= (length cut-udp) 1) (= (in cut-udp 0) "b.example")) "dig skips a name that already has an address")
+  (def denied
+    (string
+      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark2
+      "{\"Status\":0}" mark2
+      "{\"Status\":3}" mark2
+      "{\"Status\":2}" mark2))
+  (var denied-udp nil)
+  (def denied-out
+    (with-dyns [:doh-exchange (fn [_] @{:exit 0 :out denied})
+                :udp-lookup (fn [hosts _bootstrap]
+                              (set denied-udp hosts)
+                              @{"b.example" "203.0.113.12"})]
+      (resolve-probe-hosts ["a.example" "b.example"] "223.5.5.5")))
+  (label-expect (= (get denied-out "a.example") "203.0.113.10") "status 0 with an address is kept")
+  (label-expect (= (get denied-out "b.example") "203.0.113.12") "a status other than 0 is digged")
+  (label-expect (and denied-udp (= (length denied-udp) 1) (= (in denied-udp 0) "b.example")) "dig is that name only"))
 
 (defn unhex [s]
   (def b (buffer/new (div (length s) 2)))
@@ -1752,6 +2116,7 @@
   (label-expect (= (in (in (in assigned 0) 1) 1) 32767) "second port steps")
   (label-expect (= (in assigned 1) 20000) "the next port wraps")
   (check-probe-workers)
+  (check-probe-resolve)
   (label-expect (full-probe? true false) "force is a full run")
   (label-expect (not (full-probe? false false)) "a fresh stamp is not a full run")
   (label-expect (full-probe? false true) "a due stamp is a full run")

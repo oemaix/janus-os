@@ -93,7 +93,9 @@ in {
       description = ''
         Zones where a Spotify Connect client may find this router.
         UDP 5353 is accepted there and dropped elsewhere.
-        wan fails evaluation. guest and iot only when the firewall defines them.
+        wan is legal when the list names it, and it is not the default.
+        guest and iot only when the firewall defines them.
+        D-0094.
       '';
     };
   };
@@ -128,10 +130,6 @@ in {
         message = "janus.soloist.zones needs at least one zone.";
       }
       {
-        assertion = lib.all (zone: zone != "wan") cfg.zones;
-        message = "janus.soloist.zones must not include wan.";
-      }
-      {
         assertion = lib.all (zone: zones ? ${zone}) cfg.zones;
         message = ''
           janus.soloist.zones names a zone this firewall does not define.
@@ -142,7 +140,7 @@ in {
 
     janus.firmware.extraUnfree = ["soloist"];
 
-    # mDNS. confine drops UDP 5353 outside these zones, including wan.
+    # mDNS. confine drops UDP 5353 outside these zones.
     janus.firewall.services.soloist = {
       zones = cfg.zones;
       port = 5353;

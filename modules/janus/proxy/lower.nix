@@ -173,6 +173,7 @@
     lans = lanViews;
     subscriptionNames = lib.attrNames enabledSubscriptions;
     engineSettings = cfg.engineSettings;
+    probeWorkers = cfg.probe.workers;
     dns = {
       carrierResolvers = dns.carrierResolvers;
       encryption = dns.encryption;
@@ -495,6 +496,8 @@
         # Janet reads this from the environment. An assignment stays in this shell (T-0046).
         # dig is the dnsutils output. The server output has named and mdig, and no dig (T-0047).
         export JANUS_DIG=${pkgs.bind.dnsutils}/bin/dig
+        # One DoH exchange for the probe, before any tunnel (T-0192).
+        export JANUS_CURL=${pkgs.curl}/bin/curl
         # spit-atomic runs this binary. An assignment stays in this shell (T-0046).
         export JANUS_SYNC=${pkgs.coreutils}/bin/sync
         JANUS_FAIL_MODE=${cfg.failMode}

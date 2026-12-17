@@ -561,6 +561,16 @@ in {
       default = {};
       description = "Raw engine settings merged last. Unsupported.";
     };
+    probe.workers = mkOption {
+      type = types.ints.between 1 64;
+      default = 16;
+      description = ''
+        How many latency and HTTP label probes are in flight.
+        Unset is 16. The value is an integer from 1 to 64.
+        Names are resolved before these tunnels open.
+        docs/07 §11.4, D-0079, T-0192.
+      '';
+    };
   };
 
   config = {
@@ -584,6 +594,12 @@ in {
       })
       cfg.subscriptions
       ++ [
+        # Reading the value here is what makes an out-of-range setting
+        # fail toplevel.type. The type check itself stays lazy (T-0133).
+        {
+          assertion = cfg.probe.workers >= 1 && cfg.probe.workers <= 64;
+          message = "janus.proxy.probe.workers is an integer from 1 to 64.";
+        }
         (let
           err = schedule.scheduleError cfg.geodata.refresh;
         in {
