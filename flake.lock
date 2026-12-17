@@ -225,7 +225,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-ZAm+AArjeowh+al0YAX6klVyx10gUlXe6TQWREdIUuc=",
+        "narHash": "sha256-0Ko9ycnfTB5yIG17GrFpSAwIyZJox3R0L0X07WPYLyg=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz"
       },
@@ -238,7 +238,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-TvcOgXkd/lkp5OMHT5WzbVfM/ywJxhGtEEkkPFyT7T0=",
+        "narHash": "sha256-cpHCxPoOOIrUc4byGhXhLw7v3ftfN/mmq0LFS16qaT0=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm32.tar.gz"
       },
@@ -251,7 +251,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-Mwrr2nfWkW7bwBZZANFEWa930ye8PxhHR0ayB1kmP+A=",
+        "narHash": "sha256-ZgQUGkfbKKvRkMR0VlsLZX9r4Un1SHZQAXIBlzeIA/E=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz"
       },
