@@ -24,7 +24,7 @@ body:
     id: hardware
     attributes:
       label: Board or peripheral
-      description: Profile id when it is listed (`nanopi-r4s`, `rpi4`, `rpi3`, `rpi-zero-2w`, `le-potato`, `visionfive2`, `rpi2`, `yanyu-stx-r19f`). Otherwise the board name, SoC, and a USB id or PCI id.
+      description: Profile id when it is listed (`nanopi-r4s`, `rpi4`, `rpi3`, `rpi-zero-2w`, `le-potato`, `visionfive2`, `rpi2`, `rpi1`, `yanyu-stx-r19f`). Otherwise the board name, SoC, and a USB id or PCI id.
     validations:
       required: true
   - type: input

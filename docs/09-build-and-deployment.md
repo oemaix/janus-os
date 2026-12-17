@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 
 ## 1. Principles
 
@@ -79,7 +79,7 @@ Snake case is not the NixOS file convention, and a prefix does not help
 the flake find the module.
 
 `mkRouter` reads `janus.hardware.board` from the modules to pick the system
-(`aarch64-linux`, `x86_64-linux`, `armv7l-linux`, `riscv64-linux`) and the
+(`aarch64-linux`, `x86_64-linux`, `armv6l-linux`, `armv7l-linux`, `riscv64-linux`) and the
 board profile. Splitting one router's `configuration.nix` into further
 files is supported (FR-CFG-006, FR-CFG-011). Those files stay under that
 host's directory, or under `common/` when every host imports them.
@@ -145,13 +145,19 @@ router go through hot overrides instead.
 |-------|--------|--------------|------------------------|
 | RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato, Bestv R3300-L, Jiesai S65, Khadas VIM1 | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
 | RPi 2 (BCM2836) | `armv7l-linux` | none (community only) | cross-compilation required; expect long builds; Tier 3 |
+| RPi 1 Model B (BCM2835) | `armv6l-linux` | none | cross-compilation; the host platform is `armv6kz` with VFPv2 (D-0095). After 1.0. The image has not been booted. |
 | VisionFive 2 | `riscv64-linux` | none | cross-compilation; Tier 3 |
 | Yanyu STX-R19F and the test target | `x86_64-linux` | yes | native on the build host. The STX-R19F image boots with Limine on legacy BIOS, not UEFI. |
 | Intel NUC D54250WYK | `x86_64-linux` | yes | native on the build host. The image installs Limine for legacy BIOS and for UEFI (D-0092). Secure Boot must be off. |
 
-`mkRouter` selects `crossSystem` when `janus.build.strategy = "cross"`,
-defaulting to `"emulated"` for aarch64 and `"cross"` for the others. Users
-with an aarch64 machine set `"native"`.
+`mkRouter` sets `nixpkgs.hostPlatform` to the board and
+`nixpkgs.buildPlatform` to the build machine when
+`janus.build.strategy` is `"cross"`. The default is `"emulated"` for
+aarch64 and x86_64 and `"cross"` for armv6l, armv7l, and riscv64.
+Every Pi 1 build sets `nixpkgs.hostPlatform` to `armv6kz` with VFPv2,
+including `"emulated"` and `"native"` (D-0095). A bare `armv6l-linux`
+string leaves those flags unset. Users with an aarch64 machine set
+`"native"`.
 
 A cross image does not build nixpkgs' `cronet-go`. That package's
 `build-naive` passes the host triple to the build platform's wrapped

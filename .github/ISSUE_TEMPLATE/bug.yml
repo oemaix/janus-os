@@ -36,6 +36,7 @@ body:
         - le-potato
         - visionfive2
         - rpi2
+        - rpi1
         - yanyu-stx-r19f
         - x86_64-test
         - Build host only

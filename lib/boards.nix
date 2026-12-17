@@ -11,6 +11,9 @@
 {
   rpi-zero-2w = "aarch64-linux";
   rpi2 = "armv7l-linux";
+  # BCM2835 is ARM1176. armv7l does not boot. Every strategy uses
+  # lib.systems.examples.raspberryPi (armv6kz, vfpv2). D-0095, T-0194.
+  rpi1 = "armv6l-linux";
   rpi3 = "aarch64-linux";
   rpi4 = "aarch64-linux";
   nanopi-r4s = "aarch64-linux";

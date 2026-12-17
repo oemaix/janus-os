@@ -16,6 +16,7 @@
     ./rpi3.nix
     ./rpi4.nix
     ./rpi2.nix
+    ./rpi1.nix
     ./visionfive2.nix
   ];
 

@@ -25,7 +25,9 @@
   # and does not choose a bootloader or a device tree (FR-STB-008).
   # intel-nuc-d54250wyk installs Limine for legacy BIOS and UEFI
   # (FR-HW-013, D-0092). khadas-vim1 installs the khadas-vim FIP
-  # (FR-HW-014, D-0091).
+  # (FR-HW-014, D-0091). rpi1 is the Raspberry Pi 1 Model B. Every
+  # strategy uses the raspberryPi platform, armv6kz with VFPv2, not
+  # armv7l (FR-HW-016, D-0095, T-0194).
   implemented = [
     "x86_64-test"
     "yanyu-stx-r19f"
@@ -41,6 +43,7 @@
     "rpi3"
     "rpi4"
     "rpi2"
+    "rpi1"
     "visionfive2"
   ];
 
@@ -66,9 +69,17 @@
 
   nixos = let
     # docs/09 §4. aarch64 and x86_64 stay on the target's own pkgs
-    # (emulated or native). armv7l and riscv64 default to cross.
+    # (emulated or native). armv6l, armv7l, and riscv64 default to cross.
+    # Every Pi 1 strategy sets hostPlatform to examples.raspberryPi
+    # (armv6kz, VFPv2). A bare armv6l triple does not set that arch
+    # (D-0095, T-0194). Passing that triple as `system` would replace it.
     strategy = peek.config.janus.build.strategy;
     cross = strategy == "cross" && buildSystem != system;
+    pi1 = system == "armv6l-linux";
+    hostPlatform =
+      if pi1
+      then nixpkgs.lib.systems.examples.raspberryPi
+      else system;
   in
     nixpkgs.lib.nixosSystem (
       {
@@ -137,8 +148,10 @@
             janus.system.hostName = lib.mkDefault name;
             janus.access.deploy.address = lib.mkDefault name;
           }
+          ++ lib.optional (pi1 || cross) {
+            nixpkgs.hostPlatform = hostPlatform;
+          }
           ++ lib.optional cross {
-            nixpkgs.hostPlatform = system;
             nixpkgs.buildPlatform = buildSystem;
             # T-0131. nixpkgs builds cronet-go with the build platform's
             # wrapped clang and the host triple. Drop this overlay when
@@ -153,14 +166,14 @@
             ];
           };
       }
-      // lib.optionalAttrs (!cross) {inherit system;}
+      // lib.optionalAttrs (!cross && !pi1) {inherit system;}
     );
 in
   if !lib.elem boardName implemented
   then
     throw ''
       The board profile '${boardName}' is not implemented.
-      Implemented boards are x86_64-test, yanyu-stx-r19f, intel-nuc-d54250wyk, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, toybrick-tb-rk3399prod, khadas-vim1, rpi-zero-2w, rpi3, rpi4, rpi2, and visionfive2
+      Implemented boards are x86_64-test, yanyu-stx-r19f, intel-nuc-d54250wyk, nanopi-r4s, rockpi-4c, le-potato, bestv-r3300-l, jiesai-s65, toybrick-tb-rk3399prod, khadas-vim1, rpi-zero-2w, rpi3, rpi4, rpi2, rpi1, and visionfive2
       (docs/13-roadmap.md, docs/10-hardware-support.md).
     ''
   else nixos

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 
 ## 1. Objectives
 
@@ -40,9 +40,9 @@ Notes:
   (type `EF02`) in the 1 MiB before `JANUS_BOOT`. Limine stage 2 is
   written there. It is not mounted. The NUC image also writes
   `EFI/BOOT/BOOTX64.EFI` on `JANUS_BOOT` (FR-HW-013, D-0092).
-* Partition table is GPT by default. The Raspberry Pi 2, Pi 3, Zero 2 W,
-  and Pi 4 profiles write a hybrid MBR so the boot ROM or EEPROM finds
-  the GPT boot partition.
+* Partition table is GPT by default. The Raspberry Pi 1 Model B, Pi 2,
+  Pi 3, Zero 2 W, and Pi 4 profiles write a hybrid MBR so the boot ROM
+  or EEPROM finds the GPT boot partition.
 * The Le Potato image, the Bestv R3300-L / Jiesai S65 image, and the
   Khadas VIM1 image are not a plain GPT disk (D-0055, D-0088, D-0091,
   *10* §3.6, *10* §3.9, *10* §3.13). Sector 1 is the U-Boot FIP.

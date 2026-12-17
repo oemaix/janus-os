@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-17 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -206,7 +206,9 @@ The function builds catalogs of drivers the architecture defconfig
 turns on. A keeper is removed from the catalog and then forced to `m`
 or `y`. Everything else in the catalog is optional `n`. A symbol this
 architecture does not ask is a warning, so one catalog can cover
-aarch64, armv7, riscv64, and x86_64.
+aarch64, armv6, armv7, riscv64, and x86_64. The Pi 1 reuses the
+armv7 platform list. A name that catalog does not ask is optional
+`n` (T-0194).
 
 The board implies the architecture. ARM and RISC-V platform symbols
 are not emitted for the Yanyu or for `x86_64-test`.
@@ -219,7 +221,7 @@ name `CLK_RK*`.
 
 | Boards | Kept |
 |--------|------|
-| Raspberry Pi Zero 2 W, Pi 2, Pi 3, Pi 4 | `ARCH_BCM`, `ARCH_BCM2835` |
+| Raspberry Pi 1 Model B, Zero 2 W, Pi 2, Pi 3, Pi 4 | `ARCH_BCM`, `ARCH_BCM2835` |
 | NanoPi R4S, ROCK Pi 4C | `ARCH_ROCKCHIP` |
 | Le Potato, Bestv R3300-L, Jiesai S65, Khadas VIM1 | `ARCH_MESON` |
 | VisionFive 2 | `SOC_STARFIVE` |
@@ -290,7 +292,14 @@ on Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1, `MMC_BCM28
 `MMC_SDHCI_IPROC` on the Pi 4. The Arasan host on the Zero 2 W and
 the Pi 3 is the radio SDIO and is `m` only when that radio is
 declared. The Pi 2 lists both hosts in the initrd, so both are
-modules (T-0005, T-0007). The Pi 4 USB 3 controller sits behind
+modules (T-0005, T-0007). The Pi 1 keeps `MMC_BCM2835`, `USB_DWC2`,
+and `USB_NET_SMSC95XX` built in. The initrd lists `mmc_block` only.
+`MMC_SDHCI_IPROC` is `n`: that symbol is the Arasan host, and the
+card is `sdhost`. The closure accepts a built-in name, so listing
+`bcm2835`, `dwc2`, or `smsc95xx` does not fail the image. `matched`
+must not turn those three into modules (T-0194).
+
+The Pi 4 USB 3 controller sits behind
 `PCIE_BRCMSTB`. That symbol defaults to `ARCH_BRCMSTB`, which this
 profile turns off. The initrd lists `pcie_brcmstb`, so the driver is
 `m` on the Pi 4 and `n` on the other boards (T-0043).

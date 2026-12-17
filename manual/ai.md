@@ -260,6 +260,20 @@ Read this file before answering a question about using Janus OS.
   <https://docs.u-boot.org/en/v2026.04/board/starfive/jh7110_common.html>.
   The FAT partition holds `u-boot-spl.bin.normal.out` and `u-boot.itb`
   for that procedure. This U-Boot tries eMMC, then the SD card, then NVMe.
+- Raspberry Pi 1 Model B (`rpi1`, D-0095, docs/10 §3.14) is after 1.0.
+  Rev 1 and rev 2 share one image. Model A, A+, B+, Zero, and Compute
+  Module 1 do not. The system is `armv6l-linux`. Every strategy sets
+  `nixpkgs.hostPlatform` to `lib.systems.examples.raspberryPi`:
+  `-march=armv6kz` and `-mfpu=vfpv2`, including `emulated` and `native`.
+  `janus.build.strategy` defaults to `cross`. The FAT partition carries
+  `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` and does not set
+  `device_tree=` or `arm_64bit`. The console is `ttyAMA0`. The SD card
+  is `sdhost`. `MMC_BCM2835`, `USB_DWC2`, and `USB_NET_SMSC95XX` stay
+  built in. The initrd lists `mmc_block` only. `MMC_SDHCI_IPROC` stays
+  `n`. The profile names `eth0`
+  and does not set `mem=`. The header is 26-pin, so heartbeat fails.
+  `match.onboard` fails. Speech fails. The player fails. The image has
+  not been booted.
 - Raspberry Pi 2 v1.1 (`rpi2`) and StarFive VisionFive 2 are Tier 3.
   `janus.build.strategy` defaults to `cross` for them. `lib.mkRouter`
   takes `buildSystem`. Pure evaluation defaults it to `x86_64-linux`.
@@ -382,11 +396,11 @@ Read this file before answering a question about using Janus OS.
   `whisper.cpp` and the multilingual `base` weights. Synthesis is a
   released Piper from https://github.com/OHF-Voice/piper1-gpl.
   `tts.voice` is a locked id `ll_CC-name-quality`. `asr.language` is
-  unset or a language id of that `base` model. Recognition fails on
-  `rpi-zero-2w`, `rpi2`, `rpi3`, `le-potato`, `visionfive2`,
+  unset or a language id of that `base` model.   Recognition fails on
+  `rpi-zero-2w`, `rpi1`, `rpi2`, `rpi3`, `le-potato`, `visionfive2`,
   `bestv-r3300-l`, `jiesai-s65`, `intel-nuc-d54250wyk`, and
   `khadas-vim1`.
-  Synthesis fails on `rpi-zero-2w`, `visionfive2`, and
+  Synthesis fails on `rpi-zero-2w`, `rpi1`, `visionfive2`, and
   `intel-nuc-d54250wyk`. The Pi 2, the Pi 3,
   Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1
   may enable synthesis only. `toybrick-tb-rk3399prod` may enable either. The lab unit leaves

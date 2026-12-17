@@ -503,6 +503,16 @@ in {
     rpi = one "rpi3";
     rpi4 = one "rpi4";
     rpi2 = one "rpi2";
+    rpi1 = one "rpi1";
+    # emulated and native share the non-cross path. This locks the Pi 1
+    # host platform there (D-0095, T-0194).
+    rpi1Emu = mk [
+      {
+        janus.hardware.board = "rpi1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.build.strategy = "emulated";
+      }
+    ];
     vf2 = one "visionfive2";
     plain = mk [base];
     # The boot scripts name store paths. Drop that context so the check
@@ -698,6 +708,11 @@ in {
         else "no"
       } = yes
       test ${
+        if (lib.findFirst (p: p.name == "janus-rpi-zero-2w-usb-host") null rpi1.config.boot.kernelPatches) == null
+        then "yes"
+        else "no"
+      } = yes
+      test ${
         if (lib.findFirst (p: p.name == "janus-rpi-zero-2w-usb-host") null rpi4.config.boot.kernelPatches) == null
         then "yes"
         else "no"
@@ -784,6 +799,79 @@ in {
       echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q 'device_tree=bcm2836-rpi-2-b.dtb'
       if echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q arm_64bit; then
         echo "rpi2 config.txt enables aarch64" >&2
+        exit 1
+      fi
+      test ${lib.escapeShellArg rpi1.config.janus.build.strategy} = cross
+      test ${lib.escapeShellArg rpi1.config.nixpkgs.hostPlatform.system} = armv6l-linux
+      test ${lib.escapeShellArg rpi1.config.nixpkgs.hostPlatform.gcc.arch} = armv6kz
+      test ${lib.escapeShellArg rpi1.config.nixpkgs.hostPlatform.gcc.fpu} = vfpv2
+      test ${lib.escapeShellArg rpi1.config.nixpkgs.buildPlatform.system} = ${lib.escapeShellArg pkgs.stdenv.hostPlatform.system}
+      test ${lib.escapeShellArg rpi1Emu.config.janus.build.strategy} = emulated
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.hostPlatform.system} = armv6l-linux
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.hostPlatform.gcc.arch} = armv6kz
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.hostPlatform.gcc.fpu} = vfpv2
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.buildPlatform.system} = armv6l-linux
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.buildPlatform.gcc.arch} = armv6kz
+      test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.buildPlatform.gcc.fpu} = vfpv2
+      test ${lib.escapeShellArg (lib.head (lib.attrNames rpi1.config.janus.network.ports))} = eth0
+      test ${toString rpi1.config.janus.storage.firmwareOffsetMiB} = 0
+      test ${
+        if rpi1.config.system.build.janusImage.hybridFatMbr or false
+        then "yes"
+        else "no"
+      } = yes
+      echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2835-rpi-b.dtb
+      echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2835-rpi-b-rev2.dtb
+      if echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q 'device_tree='; then
+        echo "rpi1 config.txt pins one device tree" >&2
+        exit 1
+      fi
+      if echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q 'bcm2835-rpi-b-plus\|bcm2835-rpi-zero\|arm_64bit'; then
+        echo "rpi1 boot files name another Pi" >&2
+        exit 1
+      fi
+      echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.initrd.availableKernelModules)} | grep -qw mmc_block
+      if echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.initrd.availableKernelModules)} | grep -Eq '(^| )(bcm2835|dwc2|smsc95xx|sdhci_iproc)( |$)'; then
+        echo "rpi1 initrd lists a built-in driver" >&2
+        exit 1
+      fi
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .MMC_SDHCI_IPROC
+        .content
+        .tristate
+      } = n
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .MMC_BCM2835
+        .content
+        .tristate
+      } = y
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .USB_DWC2
+        .content
+        .tristate
+      } = y
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .USB_NET_SMSC95XX
+        .content
+        .tristate
+      } = y
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .MMC_BLOCK
+        .content
+        .tristate
+      } = m
+      if echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.kernelParams)} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
+        echo "rpi1 sets a RAM size" >&2
         exit 1
       fi
       test ${lib.escapeShellArg vf2.config.janus.build.strategy} = cross
@@ -11096,6 +11184,13 @@ in {
       echo ok > "$out"
     '';
 
+  eval-heartbeat-rpi1 = fail "eval-heartbeat-rpi1" [
+    {
+      janus.hardware.board = "rpi1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.hardware.heartbeat.enable = true;
+    }
+  ];
   eval-heartbeat-yanyu = fail "eval-heartbeat-yanyu" [
     {
       janus.hardware.board = "yanyu-stx-r19f";
@@ -11938,6 +12033,27 @@ in {
   ];
   # FR-HW-013 and FR-HW-014. Recognition stays off both boards.
   # NUC synthesis stays off. VIM1 synthesis is allowed.
+  eval-speech-asr-rpi1 = fail "eval-speech-asr-rpi1" [
+    {
+      janus.hardware.board = "rpi1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.asr.enable = true;
+    }
+  ];
+  eval-speech-tts-rpi1 = fail "eval-speech-tts-rpi1" [
+    {
+      janus.hardware.board = "rpi1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.edge.api.enable = true;
+      janus.edge.api.tokenSecret = "edge-api-router";
+      janus.edge.api.sopsFile = ./fixtures/sops-placeholder;
+      janus.edge.speech.tts.enable = true;
+      janus.edge.speech.tts.voice = "en_US-lessac-medium";
+    }
+  ];
   eval-speech-asr-nuc = fail "eval-speech-asr-nuc" [
     {
       janus.hardware.board = "intel-nuc-d54250wyk";
@@ -12986,6 +13102,15 @@ in {
       } = no
       echo ok > "$out"
     '';
+  eval-player-rpi1 = fail "eval-player-rpi1" [
+    {
+      janus.hardware.board = "rpi1";
+      janus.access.ssh.authorizedKeys = [key];
+      janus.video.enable = true;
+      janus.video.output = "hdmi";
+      janus.setTop.player.enable = true;
+    }
+  ];
   eval-player-zero = fail "eval-player-zero" [
     {
       janus.hardware.board = "rpi-zero-2w";

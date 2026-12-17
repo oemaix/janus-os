@@ -37,6 +37,7 @@ this bench has tried is *24*.
 | **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
+| **Raspberry Pi 1 Model B** (`rpi1`) | BCM2835 · armv6l | 1× 100 MbE (LAN9512) | — | After 1.0 (§3.14, D-0095). The unit is in the lab. Rev 1 and rev 2 share one image. Model A, A+, B+, Zero, and CM1 are not this profile. The image has not been booted. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
 | **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
 | **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
@@ -57,6 +58,8 @@ Each board profile (`modules/boards/<board>.nix`) provides:
 * thermal/fan hooks if any; onboard status LEDs when the board has them
   (§3.2 for the NanoPi R4S).
 
+`rpi1` copies `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` and
+does not pin `device_tree=` (FR-HW-016, D-0095, §3.14).
 `bestv-r3300-l` and `jiesai-s65` install one GXL FIP and one device
 tree (FR-STB-007, D-0088, §3.9). `khadas-vim1` installs the
 `khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb` (FR-HW-014,
@@ -262,11 +265,12 @@ to `11`, `12`, `13`, `15`, or `16`. Any other value fails the type.
 With the switch on, a pin this board does not wire as a GPIO fails
 evaluation.
 
-The header boards are `rockpi-4c`, `rpi2`, `rpi3`, `rpi4`,
+The 40-pin header boards are `rockpi-4c`, `rpi2`, `rpi3`, `rpi4`,
 `rpi-zero-2w`, `le-potato`, `khadas-vim1`, and `visionfive2`.
 `nanopi-r4s`, `yanyu-stx-r19f`, `intel-nuc-d54250wyk`, and
-`x86_64-test` have no such header. Enabling the switch on one of those
-fails evaluation.
+`x86_64-test` have no header this switch can use. The Pi 1 Model B
+header is 26-pin, so `rpi1` is not in that list. Enabling the switch
+on one of those boards, including `rpi1`, fails evaluation.
 
 | Board | 7 | 11 | 12 | 13 | 15 | 16 |
 |-------|---|----|----|----|----|----|
@@ -443,6 +447,7 @@ No carrier address is configured (Q-0089).
 | Raspberry Pi 4 / CM4 (`rpi4`) | `hdmi0` or `hdmi1`. On the Pi 4, `hdmi0` is the micro-HDMI next to the USB-C power inlet, and `hdmi1` is the other one. A CM4 needs a carrier that wires the named port. | yes | `kodi-gbm-request`. The chip's H.264 block is stateful. HEVC is `rpivid` through that package. |
 | Raspberry Pi 3 / 3+ (`rpi3`) | `hdmi` | yes | `kodi-gbm-request`. The hardware decoder is H.264 only. A Pi 2 v1.2 uses this profile. Software decode remains the fallback. |
 | Raspberry Pi 2 v1.1 (`rpi2`) | `hdmi` | yes | `kodi-gbm-request`, same codec limit as the Pi 3, on a slower CPU. |
+| Raspberry Pi 1 Model B (`rpi1`) | The plug is full-size HDMI. The name would be `hdmi`. Composite is not a name. | no | 256 MiB or 512 MiB. The player fails evaluation. |
 | Yanyu STX-R19F (`yanyu-stx-r19f`) | `vga`. The DB15 port. It has no audio jack. | yes | `kodi-gbm-vaapi`. VAAPI H.264 is in that FFmpeg, through i915. Bay Trail has no HEVC decoder. The VGA port has no HDMI PCM. Sound needs a Bluetooth dongle through `janus.audio`. With no dongle the picture is silent. Kodi does not attach that dongle. |
 | Bestv R3300-L (`bestv-r3300-l`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L has no VP9 block. `meson-vdec` and the GXL firmware are enabled. That firmware's VP9 blob does not make this chip decode VP9. |
 | Jiesai S65 (`jiesai-s65`) | `hdmi` | yes | `kodi-gbm-amlogic`. Hardware H.264, not 4K HEVC. S905L-B has no VP9 block. Same driver and firmware as the Bestv row. |
@@ -627,6 +632,57 @@ HS200 advertisement stays. The p212 50 MHz cap is not this tree
 `kodi-gbm-amlogic`. HDMI playback is allowed. Recognition fails
 evaluation. Synthesis may be enabled. Heartbeat pins 13, 15, and 16
 are GPIOs. Pins 7, 11, and 12 are not (T-0178).
+
+### 3.14 Raspberry Pi 1 Model B
+
+This board is after 1.0 (D-0095, FR-HW-016). It is not Tier 1, Tier 2,
+or Tier 3, so 1.0 does not include it (D-0046). The profile is in the
+tree and `lib.mkRouter` accepts the board id `rpi1`. The unit is in
+the lab. The Janus image has not been booted on it (*24*). `rpi2` stays
+the BCM2836 board. A Pi 2 v1.2 stays `rpi3`.
+
+The Model B is the 2012 board: BCM2835, one ARM1176JZF-S, one SMSC
+LAN9512 (two USB ports and 100 MbE), a full-size SD card, full-size
+HDMI, and a 26-pin header. Rev 1 has 256 MiB. Rev 2 has 256 MiB or
+512 MiB and a different GPIO map. The profile does not choose the
+revision or the RAM size. Model A, A+, B+, Zero, and Compute Module 1
+are other boards (Q-0101). The B+ has four USB ports, a 40-pin header,
+microSD, and `bcm2835-rpi-b-plus.dtb`.
+
+The system is `armv6l-linux`. Every build sets
+`nixpkgs.hostPlatform` to the nixpkgs `raspberryPi` platform:
+`-march=armv6kz` and `-mfpu=vfpv2`, including `emulated` and
+`native`. A bare `armv6l-linux` string leaves those flags unset.
+An `armv7l` image does not boot (T-0194). Nixpkgs starts that kernel from `bcm2835_defconfig`. `preferBuiltin`
+is true on ARM, so a defconfig `y` stays built in. The cut stays on that NixOS kernel
+(D-0051). There is no vendor `linux-rpi` tree in this image.
+
+The boot ROM reads `bootcode.bin` from a FAT partition. The image is
+GPT and writes a hybrid MBR, the same way the other Raspberry Pi
+profiles do. `firmwareOffsetMiB` is 0. `config.txt` sets
+`enable_uart=1`, `kernel=vmlinuz`, and `initramfs initrd followkernel`.
+It does not set `arm_64bit` and it does not set `device_tree=`. The
+FAT partition carries `bcm2835-rpi-b.dtb` and
+`bcm2835-rpi-b-rev2.dtb`. The GPU loader picks one from the board
+revision. Both trees contain a 256 MiB memory node. The loader
+rewrites that node. The profile does not set `mem=`.
+
+The console is `ttyAMA0` at 115200. The SD card is `sdhost`
+(`MMC_BCM2835`). `bcm2835_defconfig` builds that host, `USB_DWC2`, and
+`USB_NET_SMSC95XX` in, and `preferBuiltin` on ARM keeps a defconfig
+`y`. The initrd lists `mmc_block` only. The closure accepts a built-in
+name, so listing `bcm2835`, `dwc2`, or `smsc95xx` does not fail the
+image. Those three stay off the list, and `matched` must not turn
+them into modules (T-0194). `MMC_SDHCI_IPROC` stays
+`n`. That symbol is the Arasan host, and this board has no radio on
+it. The USB controller is `dwc2` in host mode. The Ethernet driver is
+`smsc95xx`. The profile names one `eth0` and does not choose a WAN.
+
+There is no onboard radio, so `match.onboard` fails. The header is
+26-pin, so the 40-pin heartbeat switch fails (§3.8). Speech fails
+evaluation: RAM is not one size, and 512 MiB is the Zero 2 W cutoff.
+`janus.video` does not list a connector. The player fails evaluation.
+Composite video is not a name (FR-HW-012).
 
 ## 4. Peripherals
 
@@ -1110,7 +1166,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 | Item | Bus | Status |
 |------|-----|--------|
 | Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
-| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
+| CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | USB printer | USB | After 1.0. Class `printer`. The allowlist is §4.15. `janus.print` publishes a queue that names the peripheral (D-0093). The module is in the tree. The bench has not printed (*24*). |
@@ -1373,6 +1429,7 @@ to the LaserJet 1018. The loader for the P1007 matches `03f0:4817`.
 | Yanyu STX-R19F | untested; four native GbE ports | untested | J1900 has no AES-NI; expect ChaCha to beat AES |
 | Intel NUC D54250WYK | untested; one native GbE | untested | The image has not been booted. |
 | Khadas VIM1 | untested; one 100 MbE | untested | The image has not been booted. Original and V14 share the 768 MHz FIP. |
+| Raspberry Pi 1 Model B | untested; one 100 MbE | untested | The image has not been booted. ARM1176, 256 MiB or 512 MiB. |
 
 Figures are targets to validate on the bench, not guarantees.
 

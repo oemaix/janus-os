@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Compact kernel config, merged by generate-config.pl. The eval check only
 # reads the Nix list. This one builds the .config for every board system.
-# Cross keeps aarch64, armv7, and riscv on the x86_64 build host.
+# Cross keeps aarch64, armv6, armv7, and riscv on the x86_64 build host.
 {
   pkgs,
   self,
@@ -63,6 +63,7 @@ in
     x86 = configOf "x86_64-test";
     arm64 = configOf "nanopi-r4s";
     armv7 = configOf "rpi2";
+    armv6 = configOf "rpi1";
     riscv = configOf "visionfive2";
     matchedX86 = matched "x86_64-test" {};
     matchedR4s = matched "nanopi-r4s" {};
@@ -102,6 +103,26 @@ in
         match.onboard = true;
       };
     };
+    matchedPi1 = matched "rpi1" {};
+    standardPi1 =
+      (self.lib.mkRouter {
+        modules = [
+          {
+            janus.hardware.board = "rpi1";
+            janus.access.ssh.authorizedKeys = [key];
+            janus.system.kernelProfile = "standard";
+            janus.build.strategy = "cross";
+          }
+        ];
+        buildSystem = "x86_64-linux";
+        source = self;
+        configRevision = self.rev or "unknown";
+        name = "kernel-config-standard";
+      }).config
+      .boot
+      .kernelPackages
+      .kernel
+      .configfile;
     matchedPi2 = matched "rpi2" {};
     matchedPi3 = matched "rpi3" {};
     matchedPi4 = matched "rpi4" {};
@@ -284,6 +305,25 @@ in
     exact aarch64 MMC_BCM2835 y "$matchedZeroRadio"
     exact aarch64 MMC_SDHCI_IPROC m "$matchedZeroRadio"
     exact aarch64 BRCMFMAC m "$matchedZeroRadio"
+    exact armv6 MMC_BCM2835 y "$armv6"
+    exact armv6 MMC_SDHCI_IPROC n "$armv6"
+    exact armv6 USB_DWC2 y "$armv6"
+    exact armv6 USB_NET_SMSC95XX y "$armv6"
+    exact armv6 MMC_BLOCK m "$armv6"
+    exact armv6 MMC_BCM2835 y "$standardPi1"
+    exact armv6 MMC_SDHCI_IPROC n "$standardPi1"
+    exact armv6 USB_DWC2 y "$standardPi1"
+    exact armv6 USB_NET_SMSC95XX y "$standardPi1"
+    exact armv6 USB_USBNET y "$standardPi1"
+    exact armv6 MMC_BLOCK m "$standardPi1"
+    exact armv6 MMC_BCM2835 y "$matchedPi1"
+    exact armv6 MMC_SDHCI_IPROC n "$matchedPi1"
+    exact armv6 USB_DWC2 y "$matchedPi1"
+    exact armv6 USB_NET_SMSC95XX y "$matchedPi1"
+    exact armv6 USB_USBNET y "$matchedPi1"
+    exact armv6 MMC_BLOCK m "$matchedPi1"
+    each armv6 "$matchedPi1" on ARCH_BCM ARCH_BCM2835
+    each armv6 "$matchedPi1" off ARCH_ROCKCHIP ARCH_MESON ARCH_QCOM ARCH_MXC DRM
     exact armv7 MMC_BCM2835 m "$matchedPi2"
     exact armv7 MMC_SDHCI_IPROC m "$matchedPi2"
     exact armv7 USB_NET_SMSC95XX m "$matchedPi2"

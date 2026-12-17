@@ -14,9 +14,11 @@ NixOS است. خود برد نرم‌افزار را نمی‌سازد و Nix ر
 Raspberry Pi Zero 2 W، Raspberry Pi 3 / 3+، Raspberry Pi 4 و
 Compute Module 4، Raspberry Pi 2 v1.1،
 StarFive VisionFive 2 و Yanyu STX-R19F (Limine روی legacy BIOS) ساخته
-می‌شود. نمایه برای Intel NUC D54250WYK و Khadas VIM1 هم هست. تصویر NUC
-Limine را برای legacy BIOS و برای UEFI نصب می‌کند. تصویر VIM1 سفت‌افزار
-Khadas VIM1 را نصب می‌کند. این میز هیچ‌کدام از این دو برد را بوت نکرده است. `janus` و `janus-build` فرمان‌های فاز ۱ و
+می‌شود. نمایه برای Intel NUC D54250WYK، Khadas VIM1 و Raspberry Pi 1
+Model B هم هست. تصویر NUC Limine را برای legacy BIOS و برای UEFI نصب
+می‌کند. تصویر VIM1 سفت‌افزار Khadas VIM1 را نصب می‌کند. تصویر Pi 1
+معماری armv6l است. بازنگری ۱ و ۲ از همین تصویر استفاده می‌کنند. این میز
+این سه برد را بوت نکرده است. `janus` و `janus-build` فرمان‌های فاز ۱ و
 همچنین proxy، DNS، fleet، status، backup، deploy و گزارش اتصال را پیاده
 می‌کنند. `janus --help` و `janus-build --help`
 این فهرست فرمان‌ها را چاپ می‌کنند. `--usage` همان متن را چاپ می‌کند.
@@ -200,9 +202,9 @@ Soloist بلوتوث و PipeWire را روشن می‌کند، روی بلندگ
 ۱٫۰ آن‌ها را راه نمی‌اندازد (D-0062). توکن یک خط در
 `secrets/edge-api/<host>.yaml` است. تشخیص، whisper.cpp با وزن‌های چندزبانهٔ base است. سنتز
 Piper است. بردی که برنامهٔ روشن‌شده را نکشد، ارزیابی را ناموفق می‌کند.
-Zero 2 W، Pi 2، Pi 3، Le Potato، VisionFive 2، Bestv R3300-L،
+Zero 2 W، Pi 1، Pi 2، Pi 3، Le Potato، VisionFive 2، Bestv R3300-L،
 Jiesai S65، Intel NUC D54250WYK و Khadas VIM1 تشخیص را نمی‌کشند.
-Zero 2 W، VisionFive 2 و Intel NUC D54250WYK سنتز را
+Zero 2 W، Pi 1، VisionFive 2 و Intel NUC D54250WYK سنتز را
 نمی‌کشند. Pi 2، Pi 3، Le Potato، Bestv R3300-L، Jiesai S65 و Khadas VIM1
 می‌توانند فقط سنتز را روشن کنند.
 
@@ -438,7 +440,8 @@ KEY1 فرمان `janus proxy refresh` را اجرا می‌کند. نگه داش
 آن پین را به‌صورت GPIO بیرون آورده باشد. پین ۱۱ در Le Potato، وقتی این
 کلید روشن باشد، رد می‌شود.
 NanoPi R4S، Yanyu، Intel NUC D54250WYK و ماشین آزمایشی این سربرگ را
-ندارند و روشن کردن آنجا رد می‌شود. در Khadas VIM1 پین‌های ۷، ۱۱ و ۱۲
+ندارند و روشن کردن آنجا رد می‌شود. سربرگ Raspberry Pi 1 Model B
+۲۶پین است و روشن کردن آنجا رد می‌شود. در Khadas VIM1 پین‌های ۷، ۱۱ و ۱۲
 GPIO نیستند، پس پین پیش‌فرض ۷ رد می‌شود. پین‌های ۱۳، ۱۵ و ۱۶ پذیرفته
 می‌شوند.
 
@@ -539,6 +542,21 @@ DOS را روی کارتی با هر اندازه، از جمله بزرگ‌ت�
 پین‌های ۷، ۱۱ و ۱۲ GPIO نیستند. نام تصویر `hdmi` است. این میز تصویر را
 بوت نکرده است.
 
+## Raspberry Pi 1 Model B
+
+نمایه Raspberry Pi 1 Model B (`rpi1`) پس از ۱٫۰ است. بازنگری ۱ و ۲ از یک
+تصویر استفاده می‌کنند. Model A، A+، B+، Zero و Compute Module 1 بردهای
+دیگری هستند. سامانه armv6l است. هر ساخت، از جمله emulated و native، از
+`-march=armv6kz` و VFPv2 استفاده می‌کند. تصویر armv7l این برد را بوت نمی‌کند. پارتیشن بوت همان
+پرونده‌سیستم FAT است که سفت‌افزار GPU می‌خواند. تصویر یک MBR ترکیبی
+می‌نویسد. `config.txt` یک درخت دستگاه را سنجاق نمی‌کند. بارگذار
+`bcm2835-rpi-b.dtb` یا `bcm2835-rpi-b-rev2.dtb` را برمی‌گزیند. هر دو
+درخت ۲۵۶ مبی‌بایت می‌گویند. بارگذار آن گره را بازنویسی می‌کند. نمایه
+اندازهٔ RAM را تنظیم نمی‌کند. کنسول `ttyAMA0` با سرعت ۱۱۵۲۰۰ است. یک جک
+اترنت، `eth0`. نمایه WAN را انتخاب نمی‌کند. سربرگ ۲۶پین است، پس کلید
+heartbeat رد می‌شود. رادیوی روی برد نیست. گفتار و پخش‌کننده ارزیابی را
+ناموفق می‌کنند. این میز تصویر را بوت نکرده است.
+
 ## بردهای سطح ۳
 
 Raspberry Pi 2 v1.1 (BCM2836) و StarFive VisionFive 2 نمایه‌های سطح ۳
@@ -553,7 +571,7 @@ Raspberry Pi 2 v1.1 (BCM2836) و StarFive VisionFive 2 نمایه‌های سط�
 را اجرا کند.
 
 تصویر Pi 2 سی‌ودو بیتی است. پارتیشن بوت همان پرونده‌سیستم FAT است که
-سفت‌افزار برد می‌خواند. تصویرهای Raspberry Pi 2، Pi 3، Zero 2 W و Pi 4
+سفت‌افزار برد می‌خواند. تصویرهای Raspberry Pi 1 Model B، Pi 2، Pi 3، Zero 2 W و Pi 4
 یک MBR ترکیبی می‌نویسند تا سفت‌افزار همان پارتیشن FAT را پیدا کند.
 
 تصویر دیسک VisionFive 2 برای کارت SD، eMMC و NVMe یکی است. وقتی بوت

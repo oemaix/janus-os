@@ -22,7 +22,7 @@
   hasUsb = id: lib.any (p: usbOf p == id) ps;
   hasClass = class: lib.any (p: p.class == class) ps;
   onboardWifi = lib.any (p: p.class == "wifi" && (p.match.onboard or false)) ps;
-  pi = lib.elem board ["rpi-zero-2w" "rpi2" "rpi3" "rpi4"];
+  pi = lib.elem board ["rpi-zero-2w" "rpi1" "rpi2" "rpi3" "rpi4"];
   # S905X, S905L, and S905L-B. The television boards do not take the
   # Le Potato boot recipe. docs/10 §3.9.
   meson = lib.elem board ["le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
@@ -332,7 +332,7 @@
     ++ (lib.optional (board == "nanopi-r4s") "NET_VENDOR_REALTEK")
     ++ (lib.optional (board == "rpi4") "NET_VENDOR_BROADCOM")
     ++ (lib.optionals (lib.elem board ["nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1" "visionfive2"]) ["NET_VENDOR_STMICRO"])
-    ++ (lib.optional wantUsbNet "USB_NET_DRIVERS")
+    ++ (lib.optional (wantUsbNet || board == "rpi1") "USB_NET_DRIVERS")
     ++ (lib.optional wantWifi "WLAN")
     ++ (lib.optionals onboardWifi ["WLAN_VENDOR_BROADCOM" "BRCMFMAC_SDIO"])
     ++ (lib.optional (hasUsb "0e8d:7612" || hasUsb "0e8d:7961") "WLAN_VENDOR_MEDIATEK")
@@ -342,12 +342,14 @@
     ++ (lib.optional wantNvme "NVME_MULTIPATH");
 
   # Built in. The initrd does not list the module, so m cannot mount the root.
-  # Le Potato: meson-gx-mmc. Zero 2 W, Pi 3, and Pi 3+: sdhost. The Pi 4
+  # Le Potato: meson-gx-mmc. Zero 2 W, Pi 3, Pi 3+, and the Pi 1: sdhost.
+  # The Pi 1 also keeps dwc2 and smsc95xx built in (T-0194). The Pi 4
   # card is the Arasan host, so that symbol stays y on every image.
-  # docs/10 §3, §4.7, and §4.12. T-0005.
+  # docs/10 §3, §3.14, §4.7, and §4.12. T-0005.
   keepBuiltin =
     (lib.optional meson "MMC_MESON_GX")
-    ++ (lib.optionals (lib.elem board ["rpi-zero-2w" "rpi3"]) ["MMC_BCM2835"])
+    ++ (lib.optionals (lib.elem board ["rpi-zero-2w" "rpi1" "rpi3"]) ["MMC_BCM2835"])
+    ++ (lib.optionals (board == "rpi1") ["USB_DWC2" "USB_USBNET" "USB_NET_SMSC95XX"])
     ++ (lib.optional (board == "rpi4") "MMC_SDHCI_IPROC");
 
   # Nixpkgs sets these as required answers. Once the parent menu is n they
@@ -601,7 +603,10 @@
   # symbols are not named. ARCH_STARFIVE follows SOC_STARFIVE.
   # ARCH_MICROCHIP on arm64, and ARCH_BCM_IPROC and ARCH_BCM_MOBILE on
   # armv7, have no prompt. D-0052, T-0041, T-0042.
+  # The Pi 1 is armv6. Its platform menu is the V6 cut of the same
+  # Broadcom symbol. Optional n ignores a V7-only name. T-0194.
   aarch64 = lib.elem board ["rpi-zero-2w" "rpi3" "rpi4" "nanopi-r4s" "rockpi-4c" "toybrick-tb-rk3399prod" "le-potato" "bestv-r3300-l" "jiesai-s65" "khadas-vim1"];
+  armv6 = board == "rpi1";
   armv7 = board == "rpi2";
   riscv = board == "visionfive2";
   keepPlatform =
@@ -748,7 +753,7 @@
   platformCatalog =
     if aarch64
     then arm64Platforms
-    else if armv7
+    else if armv7 || armv6
     then armv7Platforms
     else if riscv
     then riscvPlatforms
@@ -758,7 +763,7 @@
   # SPMI covers the Apple, Qualcomm, MediaTek, and HiSilicon controllers.
   # T-0042.
   survivorOff =
-    lib.optionals (aarch64 || armv7 || riscv) [
+    lib.optionals (aarch64 || armv6 || armv7 || riscv) [
       "IMX_SCMI_BBM_EXT"
       "IMX_SCMI_CPU_EXT"
       "IMX_SCMI_LMM_EXT"
@@ -769,7 +774,7 @@
       "SPMI"
     ]
     ++ lib.optionals aarch64 ["APPLE_AIC" "PCI_HOST_THUNDER_PEM" "FSL_MC_UAPI_SUPPORT"]
-    ++ lib.optionals (aarch64 || armv7) ["SUN8I_DE2_CCU"]
+    ++ lib.optionals (aarch64 || armv6 || armv7) ["SUN8I_DE2_CCU"]
     # common-config sets these required. DRM n hides the questions. T-0003.
     ++ lib.optionals (board != "x86_64-test") (
       [

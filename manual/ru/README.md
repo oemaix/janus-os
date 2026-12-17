@@ -13,9 +13,10 @@ Janus OS не поставляет готовую систему маршрут�
 Образ маршрутизатора загружается в виртуальной машине. Образы есть для
 NanoPi R4S, ROCK Pi 4C, Le Potato, Raspberry Pi Zero 2 W, Raspberry Pi 3 / 3+,
 Raspberry Pi 4 и Compute Module 4, Raspberry Pi 2 v1.1, StarFive VisionFive 2 и Yanyu STX-R19F (Limine на
-legacy BIOS). Профили также есть для Intel NUC D54250WYK и Khadas VIM1.
-Образ NUC ставит Limine для legacy BIOS и для UEFI. Образ VIM1 ставит
-прошивку Khadas VIM1. Стенд ни одну из этих плат не загружал. `janus` и `janus-build`
+legacy BIOS). Профили также есть для Intel NUC D54250WYK, Khadas VIM1 и Raspberry Pi 1
+Model B. Образ NUC ставит Limine для legacy BIOS и для UEFI. Образ VIM1
+ставит прошивку Khadas VIM1. Образ Pi 1 — armv6l. Ревизии 1 и 2
+используют его вместе. Стенд эти три платы не загружал. `janus` и `janus-build`
 реализуют команды фазы 1, а также proxy, DNS, fleet, status, backup,
 deploy и журнал соединений. `janus --help` и `janus-build --help`
 печатают этот список команд. `--usage` печатает тот же текст.
@@ -201,9 +202,9 @@ USB-интерфейс — это `"usb"`. HDMI-выход — это `"hdmi"`. 
 поэтому образ 1.0 их не запускает (D-0062). Токен — одна строка в
 `secrets/edge-api/<host>.yaml`. Распознавание — whisper.cpp с
 многоязычными весами base. Синтез — Piper. Плата, которая не тянет
-включённую программу, не проходит проверку. Zero 2 W, Pi 2, Pi 3,
+включённую программу, не проходит проверку. Zero 2 W, Pi 1, Pi 2, Pi 3,
 Le Potato, VisionFive 2, Bestv R3300-L, Jiesai S65, Intel NUC D54250WYK
-и Khadas VIM1 не тянут распознавание. Zero 2 W, VisionFive 2 и
+и Khadas VIM1 не тянут распознавание. Zero 2 W, Pi 1, VisionFive 2 и
 Intel NUC D54250WYK не тянут синтез. Pi 2, Pi 3,
 Le Potato, Bestv R3300-L, Jiesai S65 и Khadas VIM1 могут включить только синтез.
 
@@ -445,6 +446,7 @@ janus.hardware.peripherals.panel = {
 этот пин как GPIO. Пин 11 на Le Potato отвергается, когда включение
 задано. У NanoPi R4S, Yanyu, Intel NUC D54250WYK
 и тестовой ВМ такого разъёма нет, и включение там отвергается.
+У Raspberry Pi 1 Model B разъём 26-контактный, и включение там отвергается.
 У Khadas VIM1 пины 7, 11 и 12 не GPIO, поэтому пин 7 по умолчанию
 отвергается. Пины 13, 15 и 16 принимаются.
 
@@ -548,6 +550,22 @@ GPT. В командной строке ядра есть `gpt`. При перв
 в этом дереве. USB-адаптер Wi-Fi — периферия. Светодиод heartbeat принимает пины 13, 15 и 16. Пины 7, 11
 и 12 не GPIO. Имя картинки — `hdmi`. Стенд этот образ не загружал.
 
+## Raspberry Pi 1 Model B
+
+Профиль Raspberry Pi 1 Model B (`rpi1`) идёт после 1.0. Ревизии 1 и 2
+используют один образ. Model A, A+, B+, Zero и Compute Module 1 —
+другие платы. Система — armv6l. Каждая сборка использует
+`-march=armv6kz` и VFPv2, включая emulated и native. Образ armv7l эту плату не загружает.
+Загрузочный раздел — файловая система FAT, которую читает прошивка GPU.
+Образ записывает гибридный MBR. `config.txt` не закрепляет одно дерево
+устройств. Загрузчик выбирает `bcm2835-rpi-b.dtb` или
+`bcm2835-rpi-b-rev2.dtb`. Оба дерева называют 256 МиБ. Загрузчик
+переписывает этот узел. Профиль не задаёт размер ОЗУ. Консоль —
+`ttyAMA0` на скорости 115200. Один разъём Ethernet, `eth0`. Профиль не
+назначает WAN. Разъём 26-контактный, поэтому переключатель heartbeat
+отвергается. Встроенного радио нет. Речь и плеер не проходят проверку.
+Стенд этот образ не загружал.
+
 ## Платы третьего уровня
 
 Raspberry Pi 2 v1.1 (BCM2836) и StarFive VisionFive 2 — профили третьего
@@ -562,7 +580,7 @@ Raspberry Pi 3. Эти два образа собираются кросс-ко�
 умеет выполнять эту архитектуру.
 
 Образ Pi 2 — 32-битный. Загрузочный раздел — файловая система FAT,
-которую читает прошивка платы. Образы Raspberry Pi 2, Pi 3, Zero 2 W и
+которую читает прошивка платы. Образы Raspberry Pi 1 Model B, Pi 2, Pi 3, Zero 2 W и
 Pi 4 записывают гибридный MBR, чтобы прошивка нашла тот же раздел FAT.
 
 Образ диска VisionFive 2 один и тот же для SD-карты, eMMC и NVMe. Он

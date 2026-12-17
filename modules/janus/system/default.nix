@@ -163,12 +163,13 @@ in {
     default = let
       target = (import ../../../lib/boards.nix).${config.janus.hardware.board} or "";
     in
-      if target == "armv7l-linux" || target == "riscv64-linux"
+      if target == "armv6l-linux" || target == "armv7l-linux" || target == "riscv64-linux"
       then "cross"
       else "emulated";
     description = ''
       How mkRouter builds a foreign system. aarch64 and x86_64 default to emulated.
-      armv7l and riscv64 default to cross. An aarch64 build host sets native.
+      armv6l, armv7l, and riscv64 default to cross. The Pi 1 host platform is
+      armv6kz with VFPv2 on every strategy. An aarch64 build host sets native.
       docs/09 §4.
     '';
   };

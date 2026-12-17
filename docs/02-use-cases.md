@@ -323,10 +323,10 @@ requirements it drives (see *03 — Requirements*).
      is set.
   3. A board that cannot run the enabled program fails evaluation, so
      the image is not built. Recognition fails on the Zero 2 W, the
-     Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L,
-     the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1.
-     Synthesis fails on the Zero 2 W, the VisionFive 2, and the Intel
-     NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
+     Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv
+     R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas
+     VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2,
+     and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L,
      the Jiesai S65, and the Khadas VIM1 may enable synthesis only.
      The Toybrick TB-RK3399ProD may enable either. The lab unit leaves
      4 GiB usable, and the profile does not name that SKU.

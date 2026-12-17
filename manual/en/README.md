@@ -15,9 +15,10 @@ the ROCK Pi 4C, the Le Potato, the Raspberry Pi Zero 2 W, the Raspberry Pi 3 / 3
 Raspberry Pi 4 and Compute Module 4, the Raspberry Pi 2 v1.1, the
 StarFive VisionFive 2, and the Yanyu STX-R19F
 (Limine on legacy BIOS). Profiles also exist for the Intel NUC
-D54250WYK and the Khadas VIM1. The NUC image installs Limine for
-legacy BIOS and for UEFI. The VIM1 image installs the Khadas VIM1
-firmware. This bench has not booted either board. `janus` and `janus-build`
+D54250WYK, the Khadas VIM1, and the Raspberry Pi 1 Model B. The NUC
+image installs Limine for legacy BIOS and for UEFI. The VIM1 image
+installs the Khadas VIM1 firmware. The Pi 1 image is armv6l. Rev 1
+and rev 2 share it. This bench has not booted those three boards. `janus` and `janus-build`
 implement the phase 1 commands, plus proxy, DNS, fleet, status, backup,
 deploy, and the connection audit. `janus --help` and `janus-build --help`
 print that command list. `--usage` prints the same text.
@@ -205,10 +206,11 @@ The token is one line in `secrets/edge-api/<host>.yaml`.
 Recognition is
 whisper.cpp with the multilingual base weights. Synthesis is Piper.
 A board that cannot run the program that is switched on fails the
-check. The Zero 2 W, the Pi 2, the Pi 3, Le Potato, the VisionFive
-2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and
-the Khadas VIM1 cannot run recognition. The Zero 2 W, the VisionFive
-2, and the Intel NUC D54250WYK cannot run synthesis.
+check. The Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the
+VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC
+D54250WYK, and the Khadas VIM1 cannot run recognition. The Zero 2 W,
+the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK cannot run
+synthesis.
 The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65,
 and the Khadas VIM1 can run synthesis alone.
 
@@ -446,7 +448,8 @@ The default pin is 7 on the 40-pin header. Pin 1 on that header is
 board wires the pin as a GPIO. Le Potato pin 11 is rejected when
 the switch is on. The NanoPi R4S, the Yanyu, the Intel NUC D54250WYK,
 and the test VM have no such header, and turning the switch on there
-is rejected. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so
+is rejected. The Raspberry Pi 1 Model B header is 26-pin, and turning
+the switch on there is rejected. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so
 the default pin 7 is rejected. Pins 13, 15, and 16 are accepted.
 
 ```
@@ -553,6 +556,23 @@ tree names. A USB Wi-Fi stick is a peripheral. The heartbeat LED accepts header 
 15, and 16. Pins 7, 11, and 12 are not GPIOs. The picture name is
 `hdmi`. This bench has not booted the image.
 
+## Raspberry Pi 1 Model B
+
+The Raspberry Pi 1 Model B (`rpi1`) profile is after 1.0. Rev 1 and
+rev 2 share one image. Model A, A+, B+, Zero, and Compute Module 1
+are other boards. The system is armv6l. Every build uses
+`-march=armv6kz` and VFPv2, including an emulated build and a native
+build. An armv7l image does not boot this board.
+The boot partition is the FAT filesystem the GPU firmware reads. The
+image writes a hybrid MBR. `config.txt` does not pin one device tree.
+The loader picks `bcm2835-rpi-b.dtb` or `bcm2835-rpi-b-rev2.dtb`.
+Both trees say 256 MiB. The loader rewrites that node. The profile
+does not set a RAM size. The console is `ttyAMA0` at 115200. There is
+one Ethernet jack, `eth0`. The profile does not choose a WAN. The
+header is 26-pin, so the heartbeat switch is rejected. There is no
+onboard radio. Speech and the player fail the check. This bench has
+not booted the image.
+
 ## Tier 3 boards
 
 The Raspberry Pi 2 v1.1 (BCM2836) and the StarFive VisionFive 2 are Tier
@@ -567,7 +587,7 @@ somewhere else. Set `emulated` only when the build machine can run that
 architecture.
 
 The Pi 2 image is 32-bit. Its boot partition is the FAT filesystem the
-board firmware reads. The Raspberry Pi 2, Pi 3, Zero 2 W, and Pi 4
+board firmware reads. The Raspberry Pi 1 Model B, Pi 2, Pi 3, Zero 2 W, and Pi 4
 images write a hybrid MBR so that firmware finds the same FAT partition.
 
 The VisionFive 2 disk image is the same file for the SD card, eMMC, and
