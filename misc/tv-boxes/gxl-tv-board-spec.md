@@ -13,7 +13,7 @@ images those measurements justify is
 suite. It adds no requirement. The profile installs the boot recipe in
 *10* §3.9 and D-0088, and it edits the p212 tree before boot (T-0134).
 It still chooses no RAM size and no CMA size.
-*24* stays "not tested" until a Janus userspace has booted. Writing the
+*24* records that flash as "won't work" until a Janus userspace has booted. Writing the
 image this tree builds to the soldered eMMC bricks the unit (D-0089,
 T-0175). The later bootloader is
 <https://github.com/oemaix/gxl-tv-boot>, once the faults still open
@@ -389,7 +389,7 @@ at 50 MHz, leaves `VDDIO_BOOT` at 1.8 V, and deletes `linux,cma`
 (T-0134). The vendor node measured above stays size `0x2000`. `JANUS_BOOT` starts
 at 4 MiB. The slot layout is checked against 7456 MiB. The Le Potato
 FIP and `meson-gxl-s905x-libretech-cc.dtb` stay on that board. *24*
-stays "not tested". The
+records that flash as "won't work". The
 lab write procedure for a later image is
 `misc/tv-boxes/gxl-tv-flash.md`.
 

@@ -381,7 +381,7 @@ has to fit the measured user area, 7456 MiB. Evaluation checks the
 configured sizes. The image build measures the Nix partition and
 refuses a layout over 7456 MiB. The image is written to the eMMC user
 area. It does not write `boot0`, `boot1`, or RPMB, and it does not
-keep the stock unify-key area. *24* stays "not tested" until one of
+keep the stock unify-key area. *24* records that flash as "won't work" until one of
 these units has booted a Janus userspace. A `p212` BL2 that does not
 train DDR on one unit is that boot, not a second profile. The image
 this tree builds is that BL2, and writing it bricks the unit (D-0089,
@@ -872,7 +872,8 @@ and does not set `supports_concurrent`. The profile is an access point
 or a station, 2.4 GHz. On the measured station the interface came up
 HT20. The Le Potato access point on this stick works (*24*). A FAST
 FW150US without the mark 免驱版 2.0 is RTL8188EUS (`0bda:8179`). That
-stick is a station and does not use this eject.
+stick is a station and does not use this eject. The lab NanoPi R4S
+has used that stick as a station (*24*).
 
 RTL8188CUS is a station. The same driver sets `supports_ap` for that
 family, and the measured access-point rate was about 4 Mbit/s. Janus
@@ -1113,7 +1114,8 @@ RTL8192EU (`0bda:818b`), RTL8188FU (`0bda:f179`), and RTL8188GU
 (`0bda:b711`) are an access point or a station (§4.4). The RTL8188GU
 configuration names `b711`. The image ejects the cold-plug id
 `0bda:1a2b` (D-0074). The lab Le Potato uses RTL8188CUS as
-`role = "backup"` and RTL8188GU as the LAN access point (*24*). Both radios
+`role = "backup"` and RTL8188GU as the LAN access point (*24*). The lab
+NanoPi R4S uses RTL8188EUS as a station (*24*). These radios
 are 2.4 GHz HT20. The access point keeps its configured channel.
 Unset, that is 6. The expected load is a few clients. With a lease
 on the Ethernet WAN, that WAN keeps the default route (D-0036).

@@ -13,7 +13,7 @@ area of either lab unit. It is not part of the definition suite. It
 adds no requirement. The image is the D-0088 disk: p212
 `u-boot.gxl.sd.bin` at sector 1, `JANUS_BOOT` at 4 MiB, and a slot
 layout that has to fit 7456 MiB (*10* §3.9, FR-STB-007). The flash
-steps stay in this file. *24* stays "not tested" until a Janus image
+steps stay in this file. *24* records that flash as "won't work" until a Janus image
 has booted.
 
 No step below has been run as a flash. The commands and the disk map

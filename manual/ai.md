@@ -323,12 +323,16 @@ Read this file before answering a question about using Janus OS.
 - `docs/24-lab-reference.md` is what the lab bench has tried.
   A board profile, a supported peripheral in `docs/10-hardware-support.md`,
   and an item marked done in `docs/13-roadmap.md` are not that record.
-  `works` has been seen succeeding. `partial` came up with a limit
-  written in the row. `not tested` means this bench has no result, even
-  when the image contains the feature. When someone asks what has been
+  `works` has been seen succeeding. `partial` works in part, or only
+  part of it was tried, and the row names the limit. `won't work` is a
+  failure this bench has seen. Do not try that again. `not tested`
+  means this bench has no result yet, even
+  when the image contains the feature. The Mark column is that same
+  word: `✅`, `⚠️`, `❌`, and `➖`. When someone asks what has been
   tried, use that file. A FAST FW150US marked 免驱版 2.0 is RTL8188GU
   (`0bda:b711`). The same name without that mark is RTL8188EUS
-  (`0bda:8179`). See Q-0074.
+  (`0bda:8179`), a station. The lab NanoPi R4S has used that stick.
+  See Q-0074 and *24*.
 - `docs/13-roadmap.md` says what the repository can already
   do. A placeholder module is not a finished feature.
   The NXP Ara240 runtime and the Hailo-10H runtime are future work in

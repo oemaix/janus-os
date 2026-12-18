@@ -12,8 +12,8 @@ This file decides how many Janus images and profile ids these two units
 take. The profile now installs the boot recipe in D-0088: one p212 FIP
 at sector 1, `meson-gxl-s905x-p212.dtb`, the D-0055 disk layout, and a
 7456 MiB slot check. It still chooses no RAM size and no CMA size. It
-is not part of the definition suite. It adds no requirement. *24* stays
-"not tested" until a Janus userspace has booted. The published `p212`
+is not part of the definition suite. It adds no requirement. *24* records that flash as
+"won't work" until a Janus userspace has booted. The published `p212`
 BL2 does not train DDR on these units. Writing the image this tree
 builds to the soldered eMMC bricks the unit (D-0089, T-0175). The later
 bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults
@@ -125,7 +125,7 @@ sizes of these printed names exist, so the profile keeps `mem=` and
 ## 4. Gap between this image and both units
 
 The profile gap above is closed for both ids by one recipe (D-0088).
-What remains is a boot. *24* stays "not tested" until that boot happens.
+What remains is a boot. *24* records that flash as "won't work" until that boot happens.
 
 | Topic | On both units | In the current image | Still open |
 |-------|---------------|----------------------|------------|
@@ -141,7 +141,7 @@ What remains is a boot. *24* stays "not tested" until that boot happens.
 | Wi-Fi | SD slot matches when a card is inserted. SDIO is an RTL8188F only on the Bestv unit, and `8189fs` registers `wlan0` there. The S65 SDIO host times out. | The out-of-tree module is not added. | No boot gap. The image stays independent of the radio and of the SD slot. |
 | HDMI | `hpd_state=0`. CVBS `576cvbs` is on the stock command line. | `janus.video.output` is `hdmi`. CVBS is not an output name. The picture is off unless the operator enables it. | Serial boot does not need HDMI. The picture is untested on both units. |
 | Root filesystem | ramfs, `init=/init`, `/system` ext4. | f2fs, read-only root and store. The initrd lists `f2fs` and `vfat`. U-Boot loads the kernel from the FAT and does not mount f2fs. | The kernel has not mounted the root on these units. |
-| Lab result | Stock Android boots to `root@p201_iptv`. | No Janus boot on either unit. | *24* stays "not tested". |
+| Lab result | Stock Android boots to `root@p201_iptv`. | No Janus boot on either unit. | *24* records that flash as "won't work". |
 
 ## 5. What would force a second image later
 
@@ -169,7 +169,7 @@ both lab units and does not pretend to be every SKU of the name.
 ## 6. What this file leaves in place
 
 `modules/boards/amlogic-tv.nix` installs the recipe in D-0088.
-*24* stays "not tested". A boot that rejects the p212 BL2 on one unit
+*24* records that flash as "won't work". A boot that rejects the p212 BL2 on one unit
 is the next measurement. It is not a second profile. The lab write steps for a
 later raw image are `misc/tv-boxes/gxl-tv-flash.md`. They add no
 requirement.
