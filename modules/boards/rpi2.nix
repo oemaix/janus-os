@@ -32,7 +32,6 @@ in {
     boot.loader.grub.enable = false;
     boot.loader.systemd-boot.enable = false;
     boot.loader.generic-extlinux-compatible.enable = false;
-    hardware.enableRedistributableFirmware = lib.mkDefault true;
     networking.useNetworkd = lib.mkDefault true;
     networking.useDHCP = lib.mkDefault false;
     system.build.janusBoardImage = {

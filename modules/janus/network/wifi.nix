@@ -347,6 +347,8 @@ in {
         }
       ];
       # docs/10 §4.4 and §4.8. The stick is declared on whichever board the config names.
+      # wireless-regdb is a few kilobytes. Naming it here keeps
+      # hardware.enableRedistributableFirmware off (T-0203).
       hardware.firmware = lib.mkMerge [
         (lib.mkIf (lib.elem "0e8d:7612" declaredUsbIds) [mt7612uFirmware])
         (lib.mkIf (lib.elem "0e8d:7961" declaredUsbIds) [mt7921auFirmware])
@@ -355,6 +357,7 @@ in {
         (lib.mkIf (hasUsb "0bda:818b") [rtl8192euFirmware])
         (lib.mkIf (hasUsb "0bda:f179") [rtl8188fuFirmware])
         (lib.mkIf (hasUsb "0bda:b711") [rtl8710buFirmware])
+        (lib.mkIf (apNames != [] || staUplinks != []) [pkgs.wireless-regdb])
       ];
       # One driver. rtl8192cu still lists 0bda:8176, so that id keeps it
       # from autoloading. Do not blacklist rtl8xxxu. Do not rebind (T-0040).

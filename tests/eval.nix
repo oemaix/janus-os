@@ -536,6 +536,25 @@ in {
       ignoreCollisions = true;
     };
     # Initrd TPM2 stays off. The Pi 1 kernel cannot build tpm_crb. T-0202.
+    fwNames = os:
+      lib.concatMapStringsSep " " (p: p.name) (
+        lib.filter (p: lib.isAttrs p && lib.isDerivation p) (
+          lib.flatten os.options.hardware.firmware.definitions
+        )
+      );
+    # The redistributable collection stays out. T-0203.
+    collectionOff = name: os: ''
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      test ${yesno os.config.hardware.enableAllFirmware} = no
+      test ${yesno os.config.hardware.wirelessRegulatoryDatabase} = no
+      names=${lib.escapeShellArg (fwNames os)}
+      for bad in linux-firmware sof-firmware alsa-firmware libreelec-dvb-firmware rtl8192su-firmware rt5677-firmware rtl8761b-firmware ipw2200-firmware zd1211fw broadcom-bt-firmware raspberrypi-wireless-firmware wireless-regdb; do
+        if printf '%s\n' "$names" | grep -F -q "$bad"; then
+          echo ${lib.escapeShellArg name} "still installs $bad (T-0203)" >&2
+          exit 1
+        fi
+      done
+    '';
     tpmOff = name: os: ''
       test ${
         if os.config.boot.initrd.systemd.tpm2.enable
@@ -925,6 +944,12 @@ in {
       ${tpmOff "rpi2" rpi2}
       ${tpmOff "vf2" vf2}
       ${tpmOff "x86_64-test" plain}
+      ${collectionOff "rpi1" rpi1}
+      ${collectionOff "rpi2" rpi2}
+      ${collectionOff "rpi3" rpi}
+      ${collectionOff "rpi4" rpi4}
+      ${collectionOff "zero" zero}
+      ${collectionOff "rock" rock}
       if echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.kernelParams)} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
         echo "rpi1 sets a RAM size" >&2
         exit 1
@@ -2460,6 +2485,12 @@ in {
         exit 1
       fi
       grep -q rtl8192cu-firmware names
+      grep -q wireless-regdb names
+      if grep -q linux-firmware names; then
+        echo "station image still ships linux-firmware (T-0203)" >&2
+        exit 1
+      fi
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
       echo ok > "$out"
     '';
   eval-wifi-sta-ap = fail "eval-wifi-sta-ap" [
@@ -3329,6 +3360,13 @@ in {
       test ${lib.escapeShellArg patch.structuredExtraConfig.BRCMFMAC_SDIO.tristate} = y
       echo ${lib.escapeShellArg firmwareNames} | grep -q raspberrypi-wireless-firmware
       echo ${lib.escapeShellArg firmwareNames} | grep -q brcmfmac43436s-clm
+      echo ${lib.escapeShellArg firmwareNames} | grep -q wireless-regdb
+      if echo ${lib.escapeShellArg firmwareNames} | grep -q linux-firmware; then
+        echo "onboard access point still ships linux-firmware (T-0203)" >&2
+        exit 1
+      fi
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      test ${yesno os.config.hardware.wirelessRegulatoryDatabase} = no
       grep -q 'ht_capab=\[HT20\]\[SHORT-GI-20\]' ${script}
       grep -q wmm_enabled=1 ${script}
       grep -q 'set type __ap' ${script}
@@ -3886,6 +3924,11 @@ in {
       patch = lib.findFirst (p: p.name == "janus-rpi-onboard-wifi") null os.config.boot.kernelPatches;
       sdPatch = lib.findFirst (p: p.name == "janus-rpi4-sdhci") null os.config.boot.kernelPatches;
       fw = firmwarePkgs os;
+      allNames = lib.concatMapStringsSep " " (p: p.name) (
+        lib.filter (p: lib.isAttrs p && lib.isDerivation p) (
+          lib.flatten os.options.hardware.firmware.definitions
+        )
+      );
       hwMode =
         if band == "5g"
         then "a"
@@ -3897,6 +3940,15 @@ in {
     in ''
       echo ${lib.escapeShellArg "onboard ${board}"}
       test ${toString (lib.length fw)} -ge 1
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      test ${yesno os.config.hardware.wirelessRegulatoryDatabase} = no
+      echo ${lib.escapeShellArg allNames} | grep -q wireless-regdb
+      for bad in linux-firmware sof-firmware alsa-firmware libreelec-dvb-firmware; do
+        if echo ${lib.escapeShellArg allNames} | grep -F -q "$bad"; then
+          echo ${lib.escapeShellArg board} "access point still installs $bad (T-0203)" >&2
+          exit 1
+        fi
+      done
       test ${lib.escapeShellArg link.linkConfig.Name} = wifi-home
       test ${lib.escapeShellArg link.matchConfig.Driver} = ${lib.escapeShellArg row.driver}
       test ${
@@ -10540,6 +10592,108 @@ in {
         then "yes"
         else "no"
       } = yes
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      btnames=${lib.escapeShellArg (
+        lib.concatMapStringsSep " " (p: p.name) (
+          lib.filter (p: lib.isAttrs p && lib.isDerivation p) (
+            lib.flatten os.options.hardware.firmware.definitions
+          )
+        )
+      )}
+      if printf '%s\n' "$btnames" | grep -q linux-firmware; then
+        echo "CSR dongle still installs linux-firmware (T-0203)" >&2
+        exit 1
+      fi
+      if printf '%s\n' "$btnames" | grep -q janus-bt-; then
+        echo "CSR dongle installed a Broadcom patch file (T-0203)" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  # Onboard Bluetooth copies the chip files. A CSR dongle on a board
+  # without that controller copies none. T-0203.
+  eval-bt-hcd = let
+    onboard = board:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.audio.enable = true;
+          janus.audio.playback.output = "bluetooth";
+        }
+      ];
+    dongle = board:
+      mk [
+        {
+          janus.hardware.board = board;
+          janus.access.ssh.authorizedKeys = [key];
+          janus.audio.enable = true;
+          janus.audio.playback.output = "bluetooth";
+          janus.hardware.peripherals.speaker = {
+            class = "bluetooth";
+            match.usbVendorProduct = "0a12:0001";
+          };
+        }
+      ];
+    namesOf = os:
+      lib.concatMapStringsSep " " (p: p.name) (
+        lib.filter (p: lib.isAttrs p && lib.isDerivation p) (
+          lib.flatten os.options.hardware.firmware.definitions
+        )
+      );
+    pkgOf = os:
+      lib.findFirst (
+        p: lib.isAttrs p && lib.isDerivation p && lib.hasInfix "janus-bt-" (p.name or "")
+      ) (throw "missing onboard Bluetooth firmware") (
+        lib.flatten os.options.hardware.firmware.definitions
+      );
+    chip = board: files: count: let
+      os = onboard board;
+      pkg = pkgOf os;
+    in ''
+      echo ${lib.escapeShellArg board}
+      test ${yesno os.config.hardware.bluetooth.enable} = yes
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      test ${yesno os.config.hardware.enableAllFirmware} = no
+      names=${lib.escapeShellArg (namesOf os)}
+      printf '%s\n' "$names" | grep -q ${lib.escapeShellArg (pkg.name)}
+      if printf '%s\n' "$names" | grep -q linux-firmware; then
+        echo ${lib.escapeShellArg "${board} bluetooth still installs linux-firmware"} >&2
+        exit 1
+      fi
+      n=$(find ${pkg}/lib/firmware -type f | wc -l)
+      test "$((n + 0))" = ${toString count}
+      ${lib.concatMapStrings (file: ''
+          test -s ${pkg}/lib/firmware/brcm/${file}
+        '')
+        files}
+    '';
+    csr = board: let
+      os = dongle board;
+    in ''
+      echo ${lib.escapeShellArg "csr ${board}"}
+      test ${yesno os.config.hardware.bluetooth.enable} = yes
+      test ${yesno os.config.hardware.enableRedistributableFirmware} = no
+      names=${lib.escapeShellArg (namesOf os)}
+      if printf '%s\n' "$names" | grep -q linux-firmware; then
+        echo ${lib.escapeShellArg "${board} CSR dongle still installs linux-firmware"} >&2
+        exit 1
+      fi
+      if printf '%s\n' "$names" | grep -q janus-bt-; then
+        echo ${lib.escapeShellArg "${board} CSR dongle installed a Broadcom patch file"} >&2
+        exit 1
+      fi
+    '';
+  in
+    pkgs.runCommand "eval-bt-hcd" {} ''
+      set -eu
+      ${chip "rpi-zero-2w" ["BCM43430A1.hcd" "BCM43430B0.hcd"] 2}
+      ${chip "rpi3" ["BCM43430A1.hcd" "BCM4345C0.hcd"] 2}
+      ${chip "rpi4" ["BCM4345C0.hcd" "BCM4345C5.hcd"] 2}
+      ${chip "rockpi-4c" ["BCM4345C5.hcd"] 1}
+      ${csr "rpi1"}
+      ${csr "rpi2"}
+      ${csr "le-potato"}
       echo ok > "$out"
     '';
   speech-janet =

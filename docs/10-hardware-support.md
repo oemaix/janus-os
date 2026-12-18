@@ -33,7 +33,7 @@ this bench has tried is *24*.
 | **ROCK Pi 4C** (`rockpi-4c`) | RK3399 · aarch64 | 1× 1 GbE (RTL8211E). A second port is a USB peripheral. M.2 is NVMe. Wi-Fi 5 onboard. | 1 | Lab unit is v1.2 (D-0016, D-0053). Mainline U-Boot at sector 64; GPT. SPI NOR is tried first and this image does not program it (§3.5). One `eth0`; the profile does not choose a WAN. The onboard radio is a WPA2 access point when `match.onboard` is set (§4.10). ROCK 4C+ is not this profile. |
 | **Raspberry Pi 4 / CM4** (`rpi4`) | BCM2711 · aarch64 | Pi 4: 1× 1 GbE. CM4: that port on the official IO board. USB 3 NICs are peripherals. Wi-Fi 5 onboard when the chip is fitted. | 2 | Tier 2 (D-0016). EEPROM firmware, FAT `config.txt`, hybrid MBR so the bootloader finds the GPT boot partition. One `eth0`; the profile does not choose a WAN. The onboard radio is a WPA2 access point, 2.4 GHz or 5 GHz, when `match.onboard` is set (§4.12, D-0064). A Compute Module 4 without the wireless chip leaves that unset. The Pi 400 is not a board: it has no Ethernet jack (D-0032). |
 | **Raspberry Pi 3 / 3+** (`rpi3`) | BCM2837 · aarch64 | 1× 100 MbE (USB 2 shared). Onboard Wi-Fi on the Pi 3 and Pi 3+. | 2 | Low throughput; fine for tunnel-only use behind another router. FAT `config.txt`, hybrid MBR so the boot ROM finds the GPT boot partition. The SD card is built-in `sdhost`. The boot files are `bcm2837-rpi-3-b.dtb` and `bcm2837-rpi-3-b-plus.dtb`. The onboard radio is a 2.4 GHz WPA2 access point when `match.onboard` is set (§4.12, D-0064). A Pi 2 v1.2 uses this profile and leaves that unset. |
-| **Raspberry Pi Zero 2 W** | BCM2710A1 · aarch64 | Wi-Fi 4 + Bluetooth, no Ethernet | 1 | Owner's lab. 512 MiB RAM. Needs a USB Ethernet peripheral for a wired WAN or LAN. The micro-USB port is a host (§3.7, D-0072). FAT `config.txt`, hybrid MBR. The onboard radio is a 2.4 GHz WPA2 access point (§4.7, D-0043). Bluetooth is present and unused. Later audio output is *13*. Not a 500-node target. INA219 UPS overlay is part of this board's lab setup (FR-HW-008). |
+| **Raspberry Pi Zero 2 W** | BCM2710A1 · aarch64 | Wi-Fi 4 + Bluetooth, no Ethernet | 1 | Owner's lab. 512 MiB RAM. Needs a USB Ethernet peripheral for a wired WAN or LAN. The micro-USB port is a host (§3.7, D-0072). FAT `config.txt`, hybrid MBR. The onboard radio is a 2.4 GHz WPA2 access point (§4.7, D-0043). Bluetooth stays off until `janus.audio.playback.output` is `bluetooth`, which copies `brcm/BCM43430A1.hcd` and `brcm/BCM43430B0.hcd` (§4.7, D-0061). Not a 500-node target. INA219 UPS overlay is part of this board's lab setup (FR-HW-008). |
 | **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. The boot file is `bcm2836-rpi-2-b.dtb` from the flat `dtbs/` directory (T-0199). |
@@ -695,7 +695,10 @@ built kernel has no `tpm_crb.ko`. The initrd leaves systemd TPM2 off
 and does not list `tpm-crb` or `tpm-tis` (T-0202). The profile names
 one `eth0` and does not choose a WAN.
 
-There is no onboard radio, so `match.onboard` fails. The header is
+There is no onboard radio, so `match.onboard` fails. The Pi 1 and the
+Pi 2 leave `hardware.enableRedistributableFirmware` off. Neither board
+has a radio, and `smsc95xx` requests no file from that collection
+(T-0203). The header is
 26-pin, so the 40-pin heartbeat switch fails (§3.8). Speech fails
 evaluation: RAM is not one size, and 512 MiB is the Zero 2 W cutoff.
 `janus.video` does not list a connector. The player fails evaluation.
@@ -708,7 +711,7 @@ Composite video is not a name (FR-HW-012).
 | Class | Purpose | Backing software |
 |-------|---------|------------------|
 | `nic` | Additional Ethernet port (USB 3 GbE, USB 2.5 GbE) | kernel drivers (`r8152`, `ax88179`, `aqc111`); udev naming |
-| `wifi` | Access point for a LAN, or a WPA2 station uplink when the profile lists `sta` (*06* §11, D-0063) | `hostapd` or `wpa_supplicant`, mac80211; firmware from `linux-firmware` |
+| `wifi` | Access point for a LAN, or a WPA2 station uplink when the profile lists `sta` (*06* §11, D-0063) | `hostapd` or `wpa_supplicant`, mac80211; the firmware files that radio requests |
 | `wwan` | 4G/5G uplink | `usb_modeswitch`, kernel `cdc_ether`/`cdc_ncm`/`huawei_cdc_ncm`/`rndis_host`/`qmi_wwan`/`cdc_mbim`/`cdc_acm`/`qcserial`; `qmicli` / `mbimcli` for QMI and MBIM (ADR-0015); `AT+CGDCONT` and `AT*ENAP` for the Ericsson MBM row (ADR-0038) |
 | `bluetooth` | Allowlisted. No routing feature. BlueZ starts when `janus.audio.playback.output` or `janus.audio.recording.input` is `bluetooth`, without Soloist (D-0061, FR-HW-009). `recording.input = bluetooth` still fails while HFP and HSP stay off. | BlueZ |
 | `hmi` | Small LCD/OLED/e-ink status display, optional buttons | `janus-hmi` daemon (framebuffer/SPI drivers), `gpio-keys` |
@@ -1010,9 +1013,11 @@ The driver is in-tree `brcmfmac` (D-0010). Firmware is the
 redistributable `raspberrypiWirelessFirmware` package (FR-HW-006): the
 board-specific files `brcmfmac43430b0-sdio.raspberrypi,model-zero-2-w.*`,
 `brcmfmac43436-sdio.raspberrypi,model-zero-2-w.*`, and
-`brcmfmac43436s-sdio.raspberrypi,model-zero-2-w.*`. The image enables
-`hardware.enableRedistributableFirmware` and adds that package when an
-access point uses this radio.
+`brcmfmac43436s-sdio.raspberrypi,model-zero-2-w.*`. An access point on
+this radio adds that package. Bluetooth playback copies
+`brcm/BCM43430A1.hcd` and `brcm/BCM43430B0.hcd` from it. The controller
+subversion picks one. The image leaves
+`hardware.enableRedistributableFirmware` off (T-0203).
 
 The 43436s chip asks for `brcmfmac43436s-sdio.clm_blob` and
 `brcmfmac43436s-sdio.raspberrypi,model-zero-2-w.clm_blob`. The package
@@ -1080,8 +1085,10 @@ and installs the NVRAM under both names. The NVRAM text is
 `AP6256_NVRAM_V1.1_08252017`. It has no `ccode`. The June 2020
 schematic names an AP6255. That chip asks for `brcmfmac43455-sdio`,
 which this image does not ship. Bluetooth playback uses `hci_uart` when
-`janus.audio.enable` is true and `janus.audio.playback.output` is `bluetooth` (D-0053, D-0061). Until
-then `hci_uart` stays blacklisted.
+`janus.audio.enable` is true and `janus.audio.playback.output` is `bluetooth` (D-0053, D-0061). The
+patch file is `brcm/BCM4345C5.hcd`, copied from
+`raspberrypiWirelessFirmware`. Until then `hci_uart` stays blacklisted.
+The redistributable collection stays out (T-0203).
 
 The SDIO host is `dw_mmc-rockchip`, which the arm64 defconfig builds
 in. Declaring the access point does not add a kernel patch.
@@ -1095,7 +1102,11 @@ A peripheral whose profile lists `sta` is a WAN with `mode = "wifi"`
 networkd takes DHCP, and the interface joins the `wan` zone. The
 dongle keeps its permanent MAC. The interface name is `wifi-<uplink>`.
 udev renames the kernel's `wlan*` device. The rule matches the USB id
-and, when set, `match.usbPath` or `match.mac` (§4.4).
+and, when set, `match.usbPath` or `match.mac` (§4.4). An access point
+or a station uplink also installs `wireless-regdb` on
+`hardware.firmware`. `hostapd` and `wpa_supplicant` set the country
+from `janus.network.wifiCountry`. The image leaves
+`hardware.enableRedistributableFirmware` off (T-0203).
 
 RTL8188CUS (`0bda:8176`) and RTL8188EUS (`0bda:8179`) are stations.
 RTL8192EU (`0bda:818b`), RTL8188FU (`0bda:f179`), and RTL8188GU
@@ -1124,7 +1135,16 @@ router without a rebuild, and captive-portal completion are after 1.0
 The Pi 3, the Pi 3+, and the Pi 4 have a soldered radio. Declare it
 the same way as §4.7: `match.onboard = true`, one access point, and a
 LAN member of that name. `hostapd` uses the same `nl80211` shape.
-Firmware is `raspberrypiWirelessFirmware`. Bluetooth stays unused.
+Firmware is `raspberrypiWirelessFirmware`, and only when this access
+point is declared. Bluetooth stays unused until
+`janus.audio.playback.output` is `bluetooth`. That path copies
+`brcm/BCM43430A1.hcd` and `brcm/BCM4345C0.hcd` on the Pi 3 profile, and
+`brcm/BCM4345C0.hcd` and `brcm/BCM4345C5.hcd` on the Pi 4 profile.
+`btbcm` requests `brcm/<chip>.hcd` from the controller subversion. The
+Pi 3 profile covers the Pi 3 and the Pi 3+. The Pi 4 profile covers
+the Pi 4 (CYW43455) and a Compute Module 4 with CYW43455 or CYW43456.
+The CSR dongle `0a12:0001` requests no file. The image leaves
+`hardware.enableRedistributableFirmware` off (T-0203).
 
 The `rpi3` profile is also the Pi 2 v1.2 (BCM2837, no radio). The
 `rpi4` profile is also a Compute Module 4, and that module's wireless
@@ -1182,7 +1202,7 @@ These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in t
 
 | Item | Bus | Status |
 |------|-----|--------|
-| Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). |
+| Bluetooth audio output | onboard HCI or CSR `0a12:0001` | `janus.audio.enable` and `playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (UC-23, FR-HW-009, D-0059, D-0061). Board audio, a USB interface, and an HDMI sink still need `playback.node`. `hdmi` does not need `janus.video.enable` (Q-0084). `compact` drops kernel sound; A2DP does not use it. `matched` includes an embedded, USB, or HDMI driver only when `janus.audio.enable` selects that device (D-0057, D-0061). Onboard Bluetooth copies the `brcm/*.hcd` files that controller can request. The CSR dongle requests none. `hardware.enableRedistributableFirmware` stays off (T-0203). |
 | CPU speech | host CPU | After 1.0. `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. Recognition is `whisper.cpp` `base`. Synthesis is Piper. They share `janus.edge.api` (UC-25, FR-SVC-004, D-0062). Recognition fails evaluation on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The accelerator does not run them. |
 | NXP Ara240 DNPU | PCIe or USB | After 1.0. No USB or PCI ID is recorded. No peripheral class. Other devices call `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-010, FR-SVC-002, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |
 | Hailo-10H | PCIe, M.2 | After 1.0. No PCI ID is recorded. No peripheral class. Hailo-8 and Hailo-8L are not this row. Other devices call HailoRT GenAI on `janus.edge.api` for an LLM of 0.5B to 3B parameters (UC-24, FR-HW-011, FR-SVC-003, D-0060, D-0062). Vision models are out. Speech stays on the CPU. `compact` drops compute accelerators (D-0057). |

@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Shared recording and playback. Soloist and speech are the consumers.
 # BlueZ starts here when playback or recording is bluetooth. D-0061.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  janusBuildPkgs ? pkgs,
+  ...
+}:
 let
   inherit (lib) mkOption types;
   cfg = config.janus.audio;
@@ -86,6 +92,41 @@ let
     && recording == null
     && cfg.playback.node == null
     && cfg.recording.node == null;
+  # btbcm tries brcm/<chip>.<board>.hcd, then brcm/<chip>.hcd, then
+  # brcm/BCM.<board>.hcd, then brcm/BCM.hcd, and keeps the first hit.
+  # The Raspberry Pi package has the chip files and no board suffix, so
+  # brcm/<chip>.hcd is the file that loads. The profile cannot read the
+  # subversion, so each board ships the chips it may be. CSR 0a12:0001
+  # requests no file. T-0203.
+  btHcdNames =
+    if board == "rpi-zero-2w"
+    then ["BCM43430A1.hcd" "BCM43430B0.hcd"]
+    else if board == "rpi3"
+    then ["BCM43430A1.hcd" "BCM4345C0.hcd"]
+    else if board == "rpi4"
+    then ["BCM4345C0.hcd" "BCM4345C5.hcd"]
+    else if board == "rockpi-4c"
+    then ["BCM4345C5.hcd"]
+    else [];
+  btHcd = janusBuildPkgs.runCommand "janus-bt-${lib.concatMapStringsSep "-" (lib.removeSuffix ".hcd") btHcdNames}" {
+    preferLocalBuild = true;
+    meta = {
+      description = "Broadcom Bluetooth patch the onboard controller requests";
+      license = lib.licenses.unfreeRedistributableFirmware;
+      sourceProvenance = with lib.sourceTypes; [binaryFirmware];
+    };
+  } ''
+    mkdir -p "$out/lib/firmware/brcm"
+    src=${pkgs.raspberrypiWirelessFirmware}/lib/firmware/brcm
+    ${lib.concatMapStrings (name: ''
+      if [ ! -e "$src/${name}" ]; then
+        echo "raspberrypi-wireless-firmware has no ${name}" >&2
+        exit 1
+      fi
+      cp -L "$src/${name}" "$out/lib/firmware/brcm/${name}"
+    '')
+    btHcdNames}
+  '';
 in {
   options.janus.audio = {
     enable = mkOption {
@@ -285,7 +326,8 @@ in {
       };
     };
   };
-  config.hardware.enableRedistributableFirmware = lib.mkIf bluetooth true;
+  # The whole redistributable collection stays out. T-0203.
+  config.hardware.firmware = lib.mkIf (bluetooth && btHcdNames != []) [btHcd];
   config.janus.board.configTxt = lib.mkIf (bluetooth && lib.elem board btBoards && board != "rockpi-4c") ''
     dtparam=krnbt=on
   '';
