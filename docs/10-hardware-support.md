@@ -683,7 +683,11 @@ image. Those three stay off the list, and `matched` must not turn
 them into modules (T-0194). `MMC_SDHCI_IPROC` stays
 `n`. That symbol is the Arasan host, and this board has no radio on
 it. The USB controller is `dwc2` in host mode. The Ethernet driver is
-`smsc95xx`. The profile names one `eth0` and does not choose a WAN.
+`smsc95xx`. `bcm2835_defconfig` leaves `MISC_FILESYSTEMS` off, so
+`EROFS_FS` is never asked. The profile turns that menu on and builds
+`EROFS_FS` as a module. The initrd mounts the `/etc` metadata image
+as erofs. That file is not a Janus partition. f2fs and vfat stay the
+partition types (T-0201). The profile names one `eth0` and does not choose a WAN.
 
 There is no onboard radio, so `match.onboard` fails. The header is
 26-pin, so the 40-pin heartbeat switch fails (§3.8). Speech fails

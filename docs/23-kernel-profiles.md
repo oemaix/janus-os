@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-18 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -297,7 +297,10 @@ and `USB_NET_SMSC95XX` built in. The initrd lists `mmc_block` only.
 `MMC_SDHCI_IPROC` is `n`: that symbol is the Arasan host, and the
 card is `sdhost`. The closure accepts a built-in name, so listing
 `bcm2835`, `dwc2`, or `smsc95xx` does not fail the image. `matched`
-must not turn those three into modules (T-0194).
+must not turn those three into modules (T-0194). The Pi 1 also turns
+`MISC_FILESYSTEMS` on and sets `EROFS_FS` to `m`. `bcm2835_defconfig`
+leaves that menu off, and the symbol is then absent. The initrd needs
+`erofs.ko` for the `/etc` metadata image (T-0201).
 
 The Pi 4 USB 3 controller sits behind
 `PCIE_BRCMSTB`. That symbol defaults to `ARCH_BRCMSTB`, which this

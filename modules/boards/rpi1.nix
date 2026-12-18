@@ -40,6 +40,11 @@ in {
           USB_DWC2 = lib.mkForce lib.kernel.yes;
           USB_USBNET = lib.mkForce lib.kernel.yes;
           USB_NET_SMSC95XX = lib.mkForce lib.kernel.yes;
+          # bcm2835_defconfig leaves this menu off, so EROFS_FS is never
+          # asked and the initrd cannot copy erofs.ko (T-0201). The /etc
+          # metadata image is erofs. The partitions stay f2fs and vfat.
+          MISC_FILESYSTEMS = lib.mkForce lib.kernel.yes;
+          EROFS_FS = lib.mkForce lib.kernel.module;
         };
       }
     ];

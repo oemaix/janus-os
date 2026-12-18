@@ -887,6 +887,20 @@ in {
         .content
         .tristate
       } = m
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .MISC_FILESYSTEMS
+        .content
+        .tristate
+      } = y
+      test ${
+        (lib.findFirst (p: p.name == "janus-rpi1-sdhci") (throw "missing rpi1 sdhci pin") rpi1.config.boot.kernelPatches)
+        .structuredExtraConfig
+        .EROFS_FS
+        .content
+        .tristate
+      } = m
       if echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.kernelParams)} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
         echo "rpi1 sets a RAM size" >&2
         exit 1
