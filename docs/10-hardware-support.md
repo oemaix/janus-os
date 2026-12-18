@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-18 |
 
 ## 1. Terminology
 
@@ -36,7 +36,7 @@ this bench has tried is *24*.
 | **Raspberry Pi Zero 2 W** | BCM2710A1 · aarch64 | Wi-Fi 4 + Bluetooth, no Ethernet | 1 | Owner's lab. 512 MiB RAM. Needs a USB Ethernet peripheral for a wired WAN or LAN. The micro-USB port is a host (§3.7, D-0072). FAT `config.txt`, hybrid MBR. The onboard radio is a 2.4 GHz WPA2 access point (§4.7, D-0043). Bluetooth is present and unused. Later audio output is *13*. Not a 500-node target. INA219 UPS overlay is part of this board's lab setup (FR-HW-008). |
 | **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
-| **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. |
+| **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. The boot file is `bcm2836-rpi-2-b.dtb` from the flat `dtbs/` directory (T-0199). |
 | **Raspberry Pi 1 Model B** (`rpi1`) | BCM2835 · armv6l | 1× 100 MbE (LAN9512) | — | After 1.0 (§3.14, D-0095). The unit is in the lab. Rev 1 and rev 2 share one image. Model A, A+, B+, Zero, and CM1 are not this profile. The image has not been booted. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
 | **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
@@ -58,8 +58,13 @@ Each board profile (`modules/boards/<board>.nix`) provides:
 * thermal/fan hooks if any; onboard status LEDs when the board has them
   (§3.2 for the NanoPi R4S).
 
-`rpi1` copies `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` and
-does not pin `device_tree=` (FR-HW-016, D-0095, §3.14).
+`rpi1` copies `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` from
+the flat `dtbs/` directory and does not pin `device_tree=`
+(FR-HW-016, D-0095, T-0199, §3.14). `rpi2` copies
+`bcm2836-rpi-2-b.dtb` from that same directory and sets
+`device_tree=` to that file. `arch/arm` strips the vendor directory
+on install. aarch64 and riscv64 keep it: `dtbs/broadcom/`,
+`dtbs/amlogic/`, `dtbs/rockchip/`, and `dtbs/starfive/`.
 `bestv-r3300-l` and `jiesai-s65` install one GXL FIP and one device
 tree (FR-STB-007, D-0088, §3.9). `khadas-vim1` installs the
 `khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb` (FR-HW-014,
@@ -663,7 +668,9 @@ profiles do. `firmwareOffsetMiB` is 0. `config.txt` sets
 `enable_uart=1`, `kernel=vmlinuz`, and `initramfs initrd followkernel`.
 It does not set `arm_64bit` and it does not set `device_tree=`. The
 FAT partition carries `bcm2835-rpi-b.dtb` and
-`bcm2835-rpi-b-rev2.dtb`. The GPU loader picks one from the board
+`bcm2835-rpi-b-rev2.dtb`, copied from the kernel's flat `dtbs/`
+directory. `dtbs/broadcom/` is not the armv6l install path (T-0199).
+The GPU loader picks one from the board
 revision. Both trees contain a 256 MiB memory node. The loader
 rewrites that node. The profile does not set `mem=`.
 

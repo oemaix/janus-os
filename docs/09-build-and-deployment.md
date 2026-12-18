@@ -192,6 +192,17 @@ because `pkgs.bash` is the board's `bashInteractive`. `armv6l`,
 `armv7l`, and `riscv64` take that path by default. An aarch64 board
 takes it when `janus.build.strategy` is `cross` (T-0198).
 
+A cross stdenv sets `strictDeps`. The cc wrapper and the pkg-config
+wrapper export `$CC` and `$PKG_CONFIG` as the prefixed tools and do
+not put `cc` or `pkg-config` on `PATH`. A build phase that calls the
+bare names exits 127. `janus-usb-one` and `janus-bt-agent` call `$CC`
+and `$PKG_CONFIG`. `janus-hmi-panel` and `janus-gpt-fix` already call
+`$CC`. An emulated or native build still has the unprefixed names,
+and `$CC` is that compiler. `armv6l`, `armv7l`, and `riscv64` take
+the prefixed names by default. An aarch64 board takes them when
+`janus.build.strategy` is `cross`. A Bluetooth dongle on a 32-bit or
+riscv64 board builds `janus-bt-agent` on that same path (T-0200).
+
 `lib.mkRouter` takes `buildSystem`, the machine that runs the compiler.
 Pure flake evaluation has no `builtins.currentSystem`, so the default is
 `x86_64-linux`. `janus-build` on any other machine evaluates the fleet

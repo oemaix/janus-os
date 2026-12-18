@@ -129,6 +129,8 @@ in {
       else map (n: "br-${n}") (lib.filter (n: net.lans.${n}.zone == z) (lib.attrNames net.lans));
     shareIfaces = lib.unique (["lo"] ++ lib.concatLists (map zoneIfaces shareZones));
     # LD_PRELOAD so the stock CUPS backend opens one sysfs port (T-0188).
+    # A cross stdenv exports $CC and $PKG_CONFIG and does not put the bare
+    # names on PATH (T-0200).
     usbOne = pkgs.stdenv.mkDerivation {
       pname = "janus-usb-one";
       version = "0";
@@ -136,7 +138,7 @@ in {
       buildInputs = [pkgs.libusb1];
       dontUnpack = true;
       buildPhase = ''
-        cc -shared -fPIC -O2 -o libjanus-usb-one.so ${./print/usb-one.c} $(pkg-config --cflags --libs libusb-1.0) -ldl
+        $CC -shared -fPIC -O2 -o libjanus-usb-one.so ${./print/usb-one.c} $($PKG_CONFIG --cflags --libs libusb-1.0) -ldl
       '';
       installPhase = ''
         mkdir -p $out/lib
@@ -856,6 +858,8 @@ in {
         '';
       })
       queues;
+
+    system.build.janusUsbOne = usbOne;
 
     # cups-browsed follows avahi unless this stays off (T-0186).
     # The NixOS printing module also puts Ghostscript on the filter path.

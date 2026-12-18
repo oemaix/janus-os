@@ -644,6 +644,9 @@ in {
         exit 1
       fi
       echo ${text rock.config.system.build.janusBoardImage.dtbName} | grep -q rk3399-rock-pi-4c.dtb
+      echo ${text rock.config.system.build.janusBoardImage.dtbSource} | grep -q /dtbs/rockchip/rk3399-rock-pi-4c.dtb
+      echo ${text r4s.config.system.build.janusBoardImage.dtbSource} | grep -q /dtbs/rockchip/rk3399-nanopi-r4s.dtb
+      echo ${text potato.config.system.build.janusBoardImage.dtbSource} | grep -q /dtbs/amlogic/meson-gxl-s905x-libretech-cc.dtb
       echo ${lib.escapeShellArg (lib.concatStringsSep " " rock.config.boot.kernelParams)} | grep -q 'console=ttyS2,1500000n8'
       echo ${lib.escapeShellArg (lib.concatStringsSep " " rock.config.boot.initrd.availableKernelModules)} | grep -q dw_mmc-rockchip
       echo ${lib.escapeShellArg (lib.concatStringsSep " " rock.config.boot.initrd.availableKernelModules)} | grep -q sdhci-of-arasan
@@ -687,6 +690,7 @@ in {
       test ${toString (lib.length (lib.attrNames zero.config.janus.network.ports))} = 0
       echo ${text zero.config.system.build.janusBoardImage.bootExtra} | grep -q config.txt
       echo ${text zero.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2837-rpi-zero-2-w.dtb
+      echo ${text zero.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/broadcom/bcm2837-rpi-zero-2-w.dtb
       test ${
         if zero.config.system.build.janusImage.hybridFatMbr or false
         then "yes"
@@ -720,6 +724,8 @@ in {
       test ${lib.escapeShellArg (lib.head (lib.attrNames rpi.config.janus.network.ports))} = eth0
       echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2837-rpi-3-b.dtb
       echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2837-rpi-3-b-plus.dtb
+      echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/broadcom/bcm2837-rpi-3-b.dtb
+      echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/broadcom/bcm2837-rpi-3-b-plus.dtb
       echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q '\[pi3\]'
       echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q '\[pi3+\]'
       if echo ${text rpi.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2710-rpi-3; then
@@ -796,7 +802,12 @@ in {
         else "no"
       } = yes
       echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2836-rpi-2-b.dtb
+      echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/bcm2836-rpi-2-b.dtb
       echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q 'device_tree=bcm2836-rpi-2-b.dtb'
+      if echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/broadcom/; then
+        echo "rpi2 copies the arm64 DTB directory (T-0199)" >&2
+        exit 1
+      fi
       if echo ${text rpi2.config.system.build.janusBoardImage.bootExtra} | grep -q arm_64bit; then
         echo "rpi2 config.txt enables aarch64" >&2
         exit 1
@@ -822,6 +833,12 @@ in {
       } = yes
       echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2835-rpi-b.dtb
       echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q bcm2835-rpi-b-rev2.dtb
+      echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/bcm2835-rpi-b.dtb
+      echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/bcm2835-rpi-b-rev2.dtb
+      if echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/broadcom/; then
+        echo "rpi1 copies the arm64 DTB directory (T-0199)" >&2
+        exit 1
+      fi
       if echo ${text rpi1.config.system.build.janusBoardImage.bootExtra} | grep -q 'device_tree='; then
         echo "rpi1 config.txt pins one device tree" >&2
         exit 1
@@ -886,6 +903,8 @@ in {
       echo ${text vf2.config.system.build.janusBoardImage.bootExtra} | grep -q 0xf00000
       echo ${text vf2.config.system.build.janusBoardImage.bootExtra} | grep -q jh7110-starfive-visionfive-2-v1.2a.dtb
       echo ${text vf2.config.system.build.janusBoardImage.bootExtra} | grep -q jh7110-starfive-visionfive-2-v1.3b.dtb
+      echo ${text vf2.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/starfive/jh7110-starfive-visionfive-2-v1.2a.dtb
+      echo ${text vf2.config.system.build.janusBoardImage.bootExtra} | grep -q /dtbs/starfive/jh7110-starfive-visionfive-2-v1.3b.dtb
       test ${lib.escapeShellArg plain.config.janus.build.strategy} = emulated
       test ${lib.escapeShellArg plain.config.sops.age.keyFile} = /var/lib/janus/secrets/age.key
       echo ok > "$out"
@@ -11544,6 +11563,7 @@ in {
         } = yes
         test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.access.ssh.zones)} = lan,mgmt
         test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-p212.dtb
+        printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext (toString image.dtbSource))} | grep -q /dtbs/amlogic/meson-gxl-s905x-p212.dtb
         fw=${lib.escapeShellArg (builtins.unsafeDiscardStringContext (image.firmwareInstall or ""))}
         printf '%s\n' "$fw" | grep -q u-boot.gxl.sd.bin
         printf '%s\n' "$fw" | grep -q p212_defconfig
@@ -11939,6 +11959,7 @@ in {
       test ${lib.escapeShellArg wan.matchConfig.Name} = eth0
       test ${lib.escapeShellArg wan.networkConfig.DHCP} = ipv4
       test ${lib.escapeShellArg (image.dtbName or "")} = meson-gxl-s905x-khadas-vim.dtb
+      printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext (toString image.dtbSource))} | grep -q /dtbs/amlogic/meson-gxl-s905x-khadas-vim.dtb
       test -n ${lib.escapeShellArg (image.firmwareInstall or "")}
       test ${
         if image.amlogicSd or false
@@ -13285,6 +13306,80 @@ in {
       if "export PATH=" not in firmware:
           sys.exit("firmware check has no PATH")
       PY
+      echo ok > "$out"
+    '';
+  # T-0200. The cross wrapper exports $CC and $PKG_CONFIG. Bare cc and
+  # pkg-config are absent. armv6l, armv7l, and riscv64 default to cross.
+  # aarch64 does so when strategy is cross. The native build uses the
+  # same two variables. A Bluetooth dongle builds janus-bt-agent there.
+  eval-cross-cc = let
+    drv = pkg: builtins.unsafeDiscardOutputDependency pkg.drvPath;
+    printer = {
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2320d";
+      };
+      janus.hardware.peripherals.speaker = {
+        class = "bluetooth";
+        match.usbVendorProduct = "0a12:0001";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["wan"];
+        printers.study.peripheral = "study";
+      };
+      janus.audio.enable = true;
+      janus.audio.playback.output = "bluetooth";
+    };
+    host = board: extra:
+      mk [
+        {janus.hardware.board = board;}
+        {janus.access.ssh.authorizedKeys = [key];}
+        printer
+        extra
+      ];
+    rpi1 = host "rpi1" {};
+    rpi2 = host "rpi2" {};
+    rpi4 = host "rpi4" {janus.build.strategy = "cross";};
+    vf2 = host "visionfive2" {};
+    x86 = host "x86_64-test" {};
+    check = label: pkg: triple: ''
+      drv="${drv pkg}"
+      case "$drv" in
+        *${triple}*) ;;
+        *) echo "${label} drv is not ${triple}: $drv" >&2; exit 1 ;;
+      esac
+      phase=$(sed -n 's/.*("buildPhase","\([^"]*\)").*/\1/p' "$drv")
+      test -n "$phase"
+      case "$phase" in
+        *'$CC '*) ;;
+        *) echo "${label} buildPhase does not call \$CC (T-0200)" >&2; exit 1 ;;
+      esac
+      case "$phase" in
+        *'$PKG_CONFIG '*) ;;
+        *) echo "${label} buildPhase does not call \$PKG_CONFIG (T-0200)" >&2; exit 1 ;;
+      esac
+      bare=$(printf '%s\n' "$phase" | sed 's/\$CC//g; s/\$PKG_CONFIG//g')
+      case "$bare" in
+        *'cc '*|*'pkg-config'*)
+          echo "${label} buildPhase calls a bare compiler tool (T-0200)" >&2
+          exit 1
+          ;;
+      esac
+    '';
+  in
+    pkgs.runCommand "eval-cross-cc" {} ''
+      set -eu
+      ${check "rpi1 usb" rpi1.config.system.build.janusUsbOne "janus-usb-one-armv6l-unknown-linux-gnueabihf"}
+      ${check "rpi1 bt" rpi1.config.system.build.janusBtAgent "janus-bt-agent-armv6l-unknown-linux-gnueabihf"}
+      ${check "rpi2 usb" rpi2.config.system.build.janusUsbOne "janus-usb-one-armv7l-unknown-linux-gnueabihf"}
+      ${check "rpi2 bt" rpi2.config.system.build.janusBtAgent "janus-bt-agent-armv7l-unknown-linux-gnueabihf"}
+      ${check "rpi4 usb" rpi4.config.system.build.janusUsbOne "janus-usb-one-aarch64-unknown-linux-gnu"}
+      ${check "rpi4 bt" rpi4.config.system.build.janusBtAgent "janus-bt-agent-aarch64-unknown-linux-gnu"}
+      ${check "vf2 usb" vf2.config.system.build.janusUsbOne "janus-usb-one-riscv64-unknown-linux-gnu"}
+      ${check "vf2 bt" vf2.config.system.build.janusBtAgent "janus-bt-agent-riscv64-unknown-linux-gnu"}
+      ${check "x86 usb" x86.config.system.build.janusUsbOne "janus-usb-one-0.drv"}
+      ${check "x86 bt" x86.config.system.build.janusBtAgent "janus-bt-agent-0.drv"}
       echo ok > "$out"
     '';
   # T-0131. The cross drv must not name cronet-go. The emulated drv must.

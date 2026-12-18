@@ -24,13 +24,23 @@ let
   ];
   nonBlank = value: value != null && builtins.match "[ \t]*" value == null;
   bluetooth = cfg.enable && (playback == "bluetooth" || recording == "bluetooth");
-  btAgent = pkgs.runCommandCC "janus-bt-agent" {
+  # A cross stdenv exports $CC and $PKG_CONFIG and does not put the bare
+  # names on PATH (T-0200). A Bluetooth dongle on armv6l, armv7l, or
+  # riscv64 takes that path. aarch64 takes it when strategy is cross.
+  btAgent = pkgs.stdenv.mkDerivation {
+    pname = "janus-bt-agent";
+    version = "0";
     nativeBuildInputs = [pkgs.pkg-config];
     buildInputs = [pkgs.dbus];
-  } ''
-    mkdir -p "$out/bin"
-    cc -O2 -Wall -Wextra -o "$out/bin/janus-bt-agent" ${../../pkgs/janus-bt-agent.c} $(pkg-config --cflags --libs dbus-1)
-  '';
+    dontUnpack = true;
+    buildPhase = ''
+      $CC -O2 -Wall -Wextra -o janus-bt-agent ${../../pkgs/janus-bt-agent.c} $($PKG_CONFIG --cflags --libs dbus-1)
+    '';
+    installPhase = ''
+      mkdir -p "$out/bin"
+      install -m 0755 janus-bt-agent "$out/bin/janus-bt-agent"
+    '';
+  };
   btCmd = pkgs.writeShellApplication {
     name = "janus-bluetooth";
     runtimeInputs = [
@@ -279,6 +289,7 @@ in {
   config.janus.board.configTxt = lib.mkIf (bluetooth && lib.elem board btBoards && board != "rockpi-4c") ''
     dtparam=krnbt=on
   '';
+  config.system.build.janusBtAgent = lib.mkIf bluetooth btAgent;
   config.environment.etc."janus/bin/janus-bluetooth" = lib.mkIf bluetooth {
     source = "${btCmd}/bin/janus-bluetooth";
   };

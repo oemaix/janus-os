@@ -10,7 +10,8 @@
   ...
 }: let
   fw = "${pkgs.raspberrypifw}/share/raspberrypi/boot";
-  dtb = "${config.boot.kernelPackages.kernel}/dtbs/broadcom/bcm2836-rpi-2-b.dtb";
+  # arch/arm installs DTBs with the vendor directory stripped (T-0199).
+  dtb = "${config.boot.kernelPackages.kernel}/dtbs/bcm2836-rpi-2-b.dtb";
 in {
   config = lib.mkIf (config.janus.hardware.board == "rpi2") {
     janus.storage.firmwareOffsetMiB = lib.mkDefault 0;
