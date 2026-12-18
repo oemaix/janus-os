@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-18 |
+| Last updated | 2026-12-19 |
 
 ## 1. Terminology
 
@@ -83,6 +83,8 @@ that board profile lists, plus `f2fs`, `vfat`, `nls_cp437`, and
 profile and the Intel NUC D54250WYK profile list `ahci`, and those
 boards build `SATA_AHCI` as a module.
 `boot.initrd.allowMissingModules` stays false (T-0005, T-0027).
+`boot.initrd.systemd.tpm2.enable` stays false (T-0202). The initrd does
+not list `tpm-crb` or `tpm-tis`.
 
 ### 3.1 Yanyu STX-R19F
 
@@ -687,7 +689,11 @@ it. The USB controller is `dwc2` in host mode. The Ethernet driver is
 `EROFS_FS` is never asked. The profile turns that menu on and builds
 `EROFS_FS` as a module. The initrd mounts the `/etc` metadata image
 as erofs. That file is not a Janus partition. f2fs and vfat stay the
-partition types (T-0201). The profile names one `eth0` and does not choose a WAN.
+partition types (T-0201). NixOS would also list `tpm-crb` on this
+platform. `TCG_CRB` depends on ACPI, and `arch/arm` has none, so the
+built kernel has no `tpm_crb.ko`. The initrd leaves systemd TPM2 off
+and does not list `tpm-crb` or `tpm-tis` (T-0202). The profile names
+one `eth0` and does not choose a WAN.
 
 There is no onboard radio, so `match.onboard` fails. The header is
 26-pin, so the 40-pin heartbeat switch fails (§3.8). Speech fails

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-18 |
+| Last updated | 2026-12-19 |
 
 This document explains how `janus.system.kernelProfile` is built.
 The principles of the `matched` cut are §2.
@@ -300,7 +300,10 @@ card is `sdhost`. The closure accepts a built-in name, so listing
 must not turn those three into modules (T-0194). The Pi 1 also turns
 `MISC_FILESYSTEMS` on and sets `EROFS_FS` to `m`. `bcm2835_defconfig`
 leaves that menu off, and the symbol is then absent. The initrd needs
-`erofs.ko` for the `/etc` metadata image (T-0201).
+`erofs.ko` for the `/etc` metadata image (T-0201). The same initrd does
+not list `tpm-crb` or `tpm-tis`. `TCG_CRB` depends on ACPI, which this
+kernel does not have. Leave `boot.initrd.systemd.tpm2.enable` false.
+Do not answer `TCG_CRB` (T-0202).
 
 The Pi 4 USB 3 controller sits behind
 `PCIE_BRCMSTB`. That symbol defaults to `ARCH_BRCMSTB`, which this

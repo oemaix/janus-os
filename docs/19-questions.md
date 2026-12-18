@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -115,3 +115,4 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0099 | Why is the Epson ME 30 not a printer row? | It is a 2009 color inkjet. Gutenprint 5.3.5 names ME 300 and does not name ME 30. Epson's Linux package from that year is PIPS, a closed per-distribution installer, not a firmware file. The allowlist stays *10* §4.15 until a lab page prints. See D-0093. |
 | Q-0100 | Why is a printer both a peripheral and a `janus.print` queue? | The peripheral is the USB device, the same way a Wi-Fi stick is a peripheral and the access point names it. `janus.print` chooses which of those devices are queues, the paper, the dialog name, and the zones. A device that is only plugged in is not a queue. Two of one model, or two whose rows share a device-id text, are two peripherals. Each sets a USB port or a serial. `lenovo-m7605d` shares `MDL:DCP-7080;` with `brother-dcp-7080`. A unit that reports a different string does not match when both are omitted. See D-0093 and D-0071. |
 | Q-0101 | Why do Model B rev 1 and rev 2 share `rpi1`, and why is the B+ absent? | Both revisions are the Model B: one SMSC LAN9512, two USB ports, a full-size SD card, and a 26-pin header. Rev 2 changes the GPIO map and may have 512 MiB instead of 256 MiB. The GPU loader picks `bcm2835-rpi-b.dtb` or `bcm2835-rpi-b-rev2.dtb` from the board revision and rewrites the memory node. Pinning `device_tree=` would boot the wrong revision. The Model B+ is a different board: four USB ports, a 40-pin header, microSD, and `bcm2835-rpi-b-plus.dtb`. Model A, A+, Zero, and Compute Module 1 are not this profile either. See D-0095 and *10* §3.14. |
+| Q-0102 | Why does the initrd not load a TPM driver? | NixOS turns initrd TPM2 on when the systemd package ships those units. The pinned nixpkgs treats ARM version 6 as EFI, so the Pi 1 package does, and the initrd then requires `tpm-crb`. `TCG_CRB` depends on ACPI. The Pi 1 kernel boots from the device tree and has no ACPI, so `tpm_crb.ko` does not exist and the image build stops. Turning ACPI on is not a boot path for this firmware. The image leaves `boot.initrd.systemd.tpm2.enable` false on every board. There is no disk encryption. See D-0095, T-0202, *10* §3, and *11* §5. |

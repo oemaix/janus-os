@@ -464,6 +464,12 @@ in {
     # that is neither built in nor a .ko. Each board profile lists the
     # modules this initrd loads. allowMissingModules stays false. T-0005, T-0027.
     boot.initrd.includeDefaultModules = false;
+    # NixOS turns initrd TPM2 on when the systemd package ships those
+    # units. nixpkgs treats armv6 as EFI, so the Pi 1 package does, and
+    # the initrd then requires tpm-crb. TCG_CRB depends on ACPI. The Pi 1
+    # kernel has none, so modules-shrunk stops. Leave the switch off on
+    # every board. Do not enable CONFIG_TCG_CRB. T-0202.
+    boot.initrd.systemd.tpm2.enable = false;
     boot.initrd.supportedFilesystems = ["f2fs" "vfat"];
     boot.initrd.availableKernelModules = ["f2fs" "vfat" "nls_cp437" "nls_iso8859_1"];
 

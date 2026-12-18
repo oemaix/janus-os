@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 ## 1. Assets
 
@@ -210,7 +210,8 @@ not document two first-class paths.
 * Anyone with the SD card can read that router's age private key and every
   secret encrypted to it, including shared subscription and node files
   (no disk encryption). Mitigation: physical control; future LUKS with
-  TPM/OTP is not realistic on these boards. Another router's per-host
+  TPM/OTP is not realistic on these boards. The initrd does not load
+  TPM modules (T-0202). Another router's per-host
   secrets stay ciphertext.
 * A backup archive from `janus backup` contains the age private key.
   Leaving that archive on the build host restores decrypt capability for

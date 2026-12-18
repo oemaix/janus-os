@@ -535,6 +535,18 @@ in {
       pathsToLink = ["/lib/firmware"];
       ignoreCollisions = true;
     };
+    # Initrd TPM2 stays off. The Pi 1 kernel cannot build tpm_crb. T-0202.
+    tpmOff = name: os: ''
+      test ${
+        if os.config.boot.initrd.systemd.tpm2.enable
+        then "yes"
+        else "no"
+      } = no
+      if echo ${lib.escapeShellArg (lib.concatStringsSep " " os.config.boot.initrd.availableKernelModules)} | grep -Eq '(^| )tpm-(crb|tis)( |$)'; then
+        echo ${lib.escapeShellArg "${name} initrd lists a TPM module (T-0202)"} >&2
+        exit 1
+      fi
+    '';
   in
     pkgs.runCommand "eval-boards" {} ''
       test ${lib.escapeShellArg yanyu.config.systemd.network.links."10-port-lan1".matchConfig.Path} = pci-0000:01:00.0
@@ -901,6 +913,18 @@ in {
         .content
         .tristate
       } = m
+      ${tpmOff "rpi1" rpi1}
+      ${tpmOff "rpi1-emulated" rpi1Emu}
+      ${tpmOff "yanyu" yanyu}
+      ${tpmOff "r4s" r4s}
+      ${tpmOff "rock" rock}
+      ${tpmOff "potato" potato}
+      ${tpmOff "zero" zero}
+      ${tpmOff "rpi3" rpi}
+      ${tpmOff "rpi4" rpi4}
+      ${tpmOff "rpi2" rpi2}
+      ${tpmOff "vf2" vf2}
+      ${tpmOff "x86_64-test" plain}
       if echo ${lib.escapeShellArg (lib.concatStringsSep " " rpi1.config.boot.kernelParams)} | grep -Eq '(^|[^A-Za-z])(cma|mem)='; then
         echo "rpi1 sets a RAM size" >&2
         exit 1
