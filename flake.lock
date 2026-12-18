@@ -3,11 +3,11 @@
     "iran-sing-box-rules": {
       "flake": false,
       "locked": {
-        "lastModified": 1796745597,
-        "narHash": "sha256-SXfScTaTa4tK4T2u8XdGrm+qAOeAkWLqe/wedTE7Uvg=",
+        "lastModified": 1797591015,
+        "narHash": "sha256-CKV4jf2gUB47wMXpQ5nbtRky3/sxCaRie9DMwMCGeZw=",
         "owner": "Chocolate4U",
         "repo": "Iran-sing-box-rules",
-        "rev": "646a3c4f79748e7194a4ec786b5df33efe75a11e",
+        "rev": "b12a972cf23e4dbde39a6e071a14bdcb21a60960",
         "type": "github"
       },
       "original": {
@@ -190,11 +190,11 @@
     "sing-geoip": {
       "flake": false,
       "locked": {
-        "lastModified": 1794501517,
-        "narHash": "sha256-zxpoBbejOpKnTJ1gJVkXrzbJcbuoEk/2+zpnc3t8KNU=",
+        "lastModified": 1797119156,
+        "narHash": "sha256-sgT5LywkDf8s2JgMtelD837rVcggBPJWLnLu0h1/JR8=",
         "owner": "SagerNet",
         "repo": "sing-geoip",
-        "rev": "66c864fcfe1535549e0658569cb514dbd35756ba",
+        "rev": "c948ee42f8a031c96bda72b172dc97a9906083d5",
         "type": "github"
       },
       "original": {
@@ -207,11 +207,11 @@
     "sing-geosite": {
       "flake": false,
       "locked": {
-        "lastModified": 1796453547,
-        "narHash": "sha256-W3UxgH8p+1/CGYaL5tahSHjHB3eTtbV1Ogw0cxWoAl0=",
+        "lastModified": 1797568854,
+        "narHash": "sha256-4TfXCu+bfRT/bATcuOC5i3+Ldw0rxVGs+ZVTcGhT8+I=",
         "owner": "SagerNet",
         "repo": "sing-geosite",
-        "rev": "2e7430fc56a8e24d8311220dd891af95fe91dd9b",
+        "rev": "e84d8dfb9b64a0163b939ad941d003449e069c05",
         "type": "github"
       },
       "original": {
