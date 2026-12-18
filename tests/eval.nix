@@ -13199,6 +13199,94 @@ in {
         grep -q 'if(ASO AND FALSE)' CMakeLists.txt
         echo ok > "$out"
       '';
+  # T-0198. The cross build script runs buildPackages. The image links
+  # stay the board bash and coreutils. The firmware check does too.
+  # riscv64 defaults to cross. aarch64 does so only when strategy is cross.
+  eval-cross-build-tools = let
+    drv = pkg: builtins.unsafeDiscardOutputDependency pkg.drvPath;
+    rpi2 = mk [
+      {
+        janus.hardware.board = "rpi2";
+        janus.access.ssh.authorizedKeys = [key];
+      }
+    ];
+    rpi2Slots = mk [
+      {
+        janus.hardware.board = "rpi2";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.storage.slots.enable = true;
+      }
+    ];
+    rpi1 = mk [
+      {
+        janus.hardware.board = "rpi1";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.hardware.peripherals.desk = {
+          class = "printer";
+          model = "hp-laserjet-p1007";
+          firmware.file = ./fixtures/sihpP1005.dl;
+        };
+      }
+    ];
+    rpi4Cross = mk [
+      {
+        janus.hardware.board = "rpi4";
+        janus.access.ssh.authorizedKeys = [key];
+        janus.build.strategy = "cross";
+      }
+    ];
+    vf2 = mk [
+      {
+        janus.hardware.board = "visionfive2";
+        janus.access.ssh.authorizedKeys = [key];
+      }
+    ];
+    x86 = mk [base];
+    fw = builtins.head rpi1.config.system.build.janusPrinterFirmware;
+  in
+    pkgs.runCommand "eval-cross-build-tools" {
+      nativeBuildInputs = [pkgs.python3];
+    } ''
+      python3 - <<'PY'
+      import pathlib, sys
+      def body(path):
+          return pathlib.Path(path).read_text().replace("\\n", "\n").replace('\\"', '"')
+      def line_with(text, needle):
+          hits = [line for line in text.splitlines() if needle in line]
+          if not hits:
+              sys.exit("missing " + needle)
+          return hits[0]
+      def check_image(label, path, triple):
+          text = body(path)
+          path_line = line_with(text, "export PATH=")
+          if triple in path_line:
+              sys.exit(label + " PATH runs a target binary (T-0198)")
+          for needle in ("rootfs/bin/sh", "rootfs/usr/bin/env"):
+              link = line_with(text, needle)
+              if triple not in link:
+                  sys.exit(label + " image link is not the board binary: " + needle)
+      def check_native(label, path):
+          text = body(path)
+          path_line = line_with(text, "export PATH=")
+          link = line_with(text, "rootfs/usr/bin/env")
+          foreign = ("armv6l", "armv7l", "aarch64-unknown", "riscv64-unknown")
+          for name in foreign:
+              if name in path_line or name in link:
+                  sys.exit(label + " image names a foreign binary (T-0198)")
+      check_image("rpi2", "${drv rpi2.config.system.build.janusImage}", "armv7l-unknown-linux-gnueabihf")
+      check_image("rpi2 slots", "${drv rpi2Slots.config.system.build.janusSlotImages}", "armv7l-unknown-linux-gnueabihf")
+      check_image("rpi1", "${drv rpi1.config.system.build.janusImage}", "armv6l-unknown-linux-gnueabihf")
+      check_image("rpi4 cross", "${drv rpi4Cross.config.system.build.janusImage}", "aarch64-unknown-linux-gnu")
+      check_image("visionfive2", "${drv vf2.config.system.build.janusImage}", "riscv64-unknown-linux-gnu")
+      check_native("x86_64", "${drv x86.config.system.build.janusImage}")
+      firmware = body("${drv fw}")
+      if "bash-interactive-arm" in firmware or "coreutils-arm" in firmware:
+          sys.exit("firmware check runs a target binary (T-0198)")
+      if "export PATH=" not in firmware:
+          sys.exit("firmware check has no PATH")
+      PY
+      echo ok > "$out"
+    '';
   # T-0131. The cross drv must not name cronet-go. The emulated drv must.
   # Discard the output dependency so the check reads the .drv and does not
   # build sing-box (T-0025).

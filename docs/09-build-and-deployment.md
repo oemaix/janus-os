@@ -181,6 +181,17 @@ libmad through roc-toolkit and SoX, so an rpi2 image with Soloist or
 local speech needs the patch. Drop the overlay once the pin's
 `pkgs/by-name/li/libmad/package.nix` fetches commit `9dd96b40` (T-0197).
 
+A path written into a build script is the package `callPackage` passed.
+On a cross package set that is the board ELF. `nativeBuildInputs`
+splices through `__spliced.buildHost`. The string does not, and an
+explicit `PATH` hides the spliced tools. `mktemp` then exits 126.
+`pkgs/image.nix` and `pkgs/slot-images.nix` take build tools from
+`buildPackages`. The `/bin/sh` and `/usr/bin/env` links stay the board
+`bash` and `coreutils`. The arm2hpdl check starts `buildPackages.bash`,
+because `pkgs.bash` is the board's `bashInteractive`. `armv6l`,
+`armv7l`, and `riscv64` take that path by default. An aarch64 board
+takes it when `janus.build.strategy` is `cross` (T-0198).
+
 `lib.mkRouter` takes `buildSystem`, the machine that runs the compiler.
 Pure flake evaluation has no `builtins.currentSystem`, so the default is
 `x86_64-linux`. `janus-build` on any other machine evaluates the fleet

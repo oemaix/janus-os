@@ -4,14 +4,8 @@
 {
   lib,
   stdenvNoCC,
-  nix,
-  f2fs-tools,
-  dosfstools,
-  mtools,
-  gptfdisk,
-  fakeroot,
-  zstd,
-  jq,
+  buildPackages,
+  # Board binaries. The image links these. A cross build must not run them.
   bash,
   coreutils,
   limine,
@@ -66,23 +60,25 @@
     if emmcLimitMiB == null
     then ""
     else toString emmcLimitMiB;
+  # T-0198. String context does not splice. These run on the build machine.
+  buildTools = [
+    buildPackages.nix
+    buildPackages.f2fs-tools
+    buildPackages.dosfstools
+    buildPackages.mtools
+    buildPackages.gptfdisk
+    buildPackages.fakeroot
+    buildPackages.zstd
+    buildPackages.jq
+    buildPackages.bash
+    buildPackages.coreutils
+  ];
 in
   stdenvNoCC.mkDerivation {
     name = "janus-${hostName}-image";
     __structuredAttrs = false;
 
-    nativeBuildInputs = [
-      nix
-      f2fs-tools
-      dosfstools
-      mtools
-      gptfdisk
-      fakeroot
-      zstd
-      jq
-      bash
-      coreutils
-    ];
+    nativeBuildInputs = buildTools;
 
     inherit
       toplevel
@@ -128,18 +124,7 @@ in
         echo "janus: Le Potato SD layout and a hybrid MBR cannot share one image" >&2
         exit 1
       ''}
-      export PATH="${lib.makeBinPath [
-        nix
-        f2fs-tools
-        dosfstools
-        mtools
-        gptfdisk
-        fakeroot
-        zstd
-        jq
-        bash
-        coreutils
-      ]}:$PATH"
+      export PATH="${lib.makeBinPath buildTools}:$PATH"
 
       work=$(mktemp -d)
       cd "$work"
