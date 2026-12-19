@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 ## 1. Assets
 
@@ -98,6 +98,14 @@
 * No telemetry: engines' and tools' reporting features are compiled out or
   disabled (FR-SEC-011); NTP and Geo/subscription refresh are the only
   router-initiated outbound connections besides user tunnels.
+* Soloist, when `janus.soloist.enable` is set (D-0094): UDP 5353 and the
+  live Connect TCP port on `janus.soloist.zones` only. The default list
+  is `lan`. `wan` is open only when that list names it. The TCP port is
+  the non-loopback listener, written into `janus_soloist_port` after
+  Soloist starts and after nftables reloads (T-0231). A loopback
+  WebSocket stays closed on those zones. The helper runs as root because
+  it reads that listener and writes the set. Soloist itself stays
+  unprivileged.
 * Print server, when `janus.print.enable` is set (D-0093): TCP 631 and
   UDP 5353 on `share.zones` only. The default list is every LAN zone
   except `guest`, `iot`, and `wan`. `wan` is open only when that list names it.

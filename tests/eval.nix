@@ -218,8 +218,13 @@ in {
     range = builtins.head os.config.services.dnsmasq.settings.dhcp-range;
     dnsOpt = builtins.head os.config.services.dnsmasq.settings.dhcp-option;
     raDns = os.config.systemd.network.networks."50-lan-lan".ipv6SendRAConfig.DNS;
+    engine = os.config.system.build.janusEngineConfig;
+    policy = os.config.environment.etc."janus/dns-policy.json".text;
+    intercept = os.config.networking.nftables.tables.janus_intercept.content;
   in
-    pkgs.runCommand "eval-router" {} ''
+    pkgs.runCommand "eval-router" {
+      nativeBuildInputs = [pkgs.jq];
+    } ''
       cat > rules.nft <<'EOF'
       ${rules}
       EOF
@@ -234,6 +239,48 @@ in {
         exit 1
       fi
       grep -q 'tcp dport 22' rules.nft
+      grep -q 'iifname { "br-lan" } tcp dport 53 accept' rules.nft
+      grep -q 'iifname { "br-lan" } udp dport 53 accept' rules.nft
+      if grep 'dport 53' rules.nft | grep -q eth0; then
+        echo "WAN still accepts DNS on port 53" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "br-lan" } tcp dport 15353 accept' rules.nft
+      grep -q 'iifname { "br-lan" } udp dport 15353 accept' rules.nft
+      if grep 'dport 15353 accept' rules.nft | grep -vq iifname; then
+        echo "DNS catcher accept is not limited to a LAN bridge" >&2
+        exit 1
+      fi
+      if grep 'dport 15353' rules.nft | grep -q eth0; then
+        echo "WAN still accepts the DNS catcher" >&2
+        exit 1
+      fi
+      grep -q 'icmp type echo-request accept' rules.nft
+      grep -q 'icmpv6 type echo-request accept' rules.nft
+      grep -q 'icmp type { destination-unreachable, time-exceeded, parameter-problem } accept' rules.nft
+      test ${
+        if os.config.systemd.services ? janus-engine
+        then "yes"
+        else "no"
+      } = yes
+      test ${
+        if os.config.janus.proxy.enable
+        then "yes"
+        else "no"
+      } = no
+      jq -e 'any(.inbounds[]; .tag == "dns-lan-lan" and .listen == "192.168.10.1" and .listen_port == 53)' ${engine} >/dev/null
+      if jq -e 'any(.dns.servers[]; .type == "fakeip")' ${engine} >/dev/null; then
+        echo "proxy off still rendered fake-IP" >&2
+        exit 1
+      fi
+      echo ${lib.escapeShellArg policy} | jq -e '.lans[] | select(.name == "lan") | .mode == "bypass" and .fakeIp == false' >/dev/null
+      if echo ${lib.escapeShellArg intercept} | grep -q '0x00004a01'; then
+        echo "proxy off still marked LAN traffic" >&2
+        exit 1
+      fi
+      echo ${lib.escapeShellArg intercept} | grep -q 'dport 853 reject'
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.firewall.services.dns.zones)} = lan
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.firewall.services.icmp.zones)} = '*'
       test ${lib.escapeShellArg dhcp} = ipv4
       echo ${lib.escapeShellArg range} | grep -q 192.168.10.100
       echo ${lib.escapeShellArg range} | grep -q 'set:janus-lan,'
@@ -259,6 +306,148 @@ in {
         then "yes"
         else "no"
       } = yes
+      echo ok > "$out"
+    '';
+  eval-dns-guest = let
+    os = mk [
+      base
+      {
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.network.vlans.guest-vlan = {
+          port = "lan";
+          id = 20;
+        };
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.lans.guest = {
+          members = ["lan.20"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+          proxy.mode = "bypass";
+        };
+      }
+    ];
+    rules = os.config.networking.nftables.tables.janus.content;
+    dnsOpts = lib.concatStringsSep "\n" os.config.services.dnsmasq.settings.dhcp-option;
+    engine = os.config.system.build.janusEngineConfig;
+  in
+    pkgs.runCommand "eval-dns-guest" {
+      nativeBuildInputs = [pkgs.jq];
+    } ''
+      cat > rules.nft <<'EOF'
+      ${rules}
+      EOF
+      test ${lib.escapeShellArg (lib.concatStringsSep "," (lib.sort (a: b: a < b) os.config.janus.firewall.services.dns.zones))} = guest,lan
+      echo ${lib.escapeShellArg dnsOpts} | grep -q 'tag:janus-lan,option:dns-server,192.168.10.1'
+      echo ${lib.escapeShellArg dnsOpts} | grep -q 'tag:janus-guest,option:dns-server,192.168.20.1'
+      grep 'tcp dport 53 accept' rules.nft | grep -q br-guest
+      grep 'udp dport 53 accept' rules.nft | grep -q br-guest
+      jq -e 'any(.inbounds[]; .tag == "dns-lan-guest" and .listen == "192.168.20.1" and .listen_port == 53)' ${engine} >/dev/null
+      echo ok > "$out"
+    '';
+  eval-dns-zones-lan = let
+    os = mk [
+      base
+      {
+        janus.network.vlans.guest-vlan = {
+          port = "lan";
+          id = 20;
+        };
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.network.lans.guest = {
+          members = ["lan.20"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+        };
+        janus.firewall.services.dns.zones = ["lan"];
+      }
+    ];
+    rules = os.config.networking.nftables.tables.janus.content;
+    dnsOpts = lib.concatStringsSep "\n" os.config.services.dnsmasq.settings.dhcp-option;
+  in
+    pkgs.runCommand "eval-dns-zones-lan" {} ''
+      cat > rules.nft <<'EOF'
+      ${rules}
+      EOF
+      echo ${lib.escapeShellArg dnsOpts} | grep -q 'tag:janus-lan,option:dns-server,192.168.10.1'
+      if echo ${lib.escapeShellArg dnsOpts} | grep -q 192.168.20.1; then
+        echo "guest is told to use the router while dns.zones is lan" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "br-lan" } udp dport 53 accept' rules.nft
+      if grep 'dport 53 accept' rules.nft | grep -q br-guest; then
+        echo "guest still accepts DNS on port 53" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-dns-port = let
+    os = mk [
+      base
+      {
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.firewall.services.dns.port = 53;
+      }
+    ];
+    rules = os.config.networking.nftables.tables.janus.content;
+  in
+    pkgs.runCommand "eval-dns-port" {} ''
+      cat > rules.nft <<'EOF'
+      ${rules}
+      EOF
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.firewall.services.dns.zones)} = lan
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.firewall.services.icmp.zones)} = '*'
+      grep -q 'iifname { "br-lan" } udp dport 53 accept' rules.nft
+      grep -q 'icmp type echo-request accept' rules.nft
+      echo ok > "$out"
+    '';
+  eval-icmp-zones = let
+    os = mk [
+      base
+      {
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.firewall.services.icmp.zones = ["lan"];
+      }
+    ];
+    rules = os.config.networking.nftables.tables.janus.content;
+  in
+    pkgs.runCommand "eval-icmp-zones" {} ''
+      cat > rules.nft <<'EOF'
+      ${rules}
+      EOF
+      grep -q 'iifname { "br-lan" } icmp type echo-request accept' rules.nft
+      grep -q 'iifname { "br-lan" } icmpv6 type echo-request accept' rules.nft
+      if grep 'icmp type echo-request accept' rules.nft | grep -q eth0; then
+        echo "WAN still accepts ICMP echo-request" >&2
+        exit 1
+      fi
+      if grep 'icmpv6 type echo-request accept' rules.nft | grep -q eth0; then
+        echo "WAN still accepts ICMPv6 echo-request" >&2
+        exit 1
+      fi
+      grep -q 'icmp type { destination-unreachable, time-exceeded, parameter-problem } accept' rules.nft
       echo ok > "$out"
     '';
   eval-zone-forward = let
@@ -1917,8 +2106,12 @@ in {
       ' ${natFile}
       printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" os.config.systemd.tmpfiles.rules)} | grep -q 'd /var/lib/janus/engine 3770 root janus-engine'
       grep -q 'meta l4proto tcp th dport 53 redirect to :15353' ${natFile}
-      grep -q 'tcp dport 15353 accept' ${natFile}
-      grep -q 'udp dport 15353 accept' ${natFile}
+      grep -q 'iifname { "br-lan" } tcp dport 15353 accept' ${natFile}
+      grep -q 'iifname { "br-lan" } udp dport 15353 accept' ${natFile}
+      if grep 'dport 15353 accept' ${natFile} | grep -vq iifname; then
+        echo "DNS catcher accept is not limited to a LAN bridge" >&2
+        exit 1
+      fi
       if grep -q 'l4proto udp th dport 53 redirect' ${natFile}; then
         echo "UDP/53 is still NAT-redirected" >&2
         exit 1
@@ -7792,6 +7985,9 @@ in {
       printf '%s\n' ${lib.escapeShellArg rules} > rules.nft
       grep 'tcp dport 8443 accept' rules.nft | grep -q br-home
       grep -q 'tcp dport 8443 drop' rules.nft
+      grep -q 'iifname { "br-home" } tcp dport 53 accept' rules.nft
+      grep -q 'iifname { "br-home" } udp dport 53 accept' rules.nft
+      test ${lib.escapeShellArg (lib.concatStringsSep "," os.config.janus.firewall.services.dns.zones)} = lan
       test ${
         if lib.elem "multi-user.target" os.config.systemd.services.janus-web.wantedBy
         then "yes"
@@ -8103,6 +8299,8 @@ in {
         janus.soloist.zones = ["wan"];
       }
     ];
+    rules = os.config.networking.nftables.tables.janus.content;
+    reload = lib.concatStringsSep " " (lib.toList os.config.systemd.services.nftables.serviceConfig.ExecReload);
   in
     pkgs.runCommand "eval-soloist-off" {} ''
       test ${
@@ -8112,6 +8310,11 @@ in {
       } = no
       test ${
         if os.config.systemd.services ? soloist
+        then "yes"
+        else "no"
+      } = no
+      test ${
+        if os.config.systemd.services ? janus-soloist-port
         then "yes"
         else "no"
       } = no
@@ -8135,6 +8338,16 @@ in {
         then "absent"
         else "present"
       } = absent
+      printf '%s\n' ${lib.escapeShellArg rules} > rules.txt
+      if grep -q janus_soloist_port rules.txt; then
+        echo "disabled Soloist still declares the Connect TCP set" >&2
+        exit 1
+      fi
+      printf '%s\n' ${lib.escapeShellArg reload} > reload.txt
+      if grep -q janus-soloist-port reload.txt; then
+        echo "disabled Soloist still reloads the Connect TCP set" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
   eval-soloist-on = let
@@ -8164,6 +8377,9 @@ in {
     rules = os.config.networking.nftables.tables.janus.content;
     start = os.config.systemd.services.soloist.serviceConfig.ExecStart;
     pre = lib.concatStringsSep " " (lib.toList os.config.systemd.services.soloist.serviceConfig.ExecStartPre);
+    portStart = os.config.systemd.services.janus-soloist-port.serviceConfig.ExecStart;
+    helper = lib.removeSuffix " open" portStart;
+    reload = lib.concatStringsSep " " (lib.toList os.config.systemd.services.nftables.serviceConfig.ExecReload);
   in
     pkgs.runCommand "eval-soloist-on" {
       nativeBuildInputs = [pkgs.jq];
@@ -8195,8 +8411,25 @@ in {
         then "yes"
         else "no"
       } = yes
-      printf '%s\n' ${lib.escapeShellArg rules} | grep -q 'iifname { "br-lan" } udp dport 5353 accept'
-      printf '%s\n' ${lib.escapeShellArg rules} | grep -q 'udp dport 5353 drop'
+      printf '%s\n' ${lib.escapeShellArg rules} > rules.txt
+      grep -q 'set janus_soloist_port' rules.txt
+      grep -q 'iifname { "br-lan" } udp dport 5353 accept' rules.txt
+      grep -q 'udp dport 5353 drop' rules.txt
+      grep -q 'iifname { "br-lan" } tcp dport @janus_soloist_port accept' rules.txt
+      grep -q 'tcp dport @janus_soloist_port drop' rules.txt
+      if grep 'tcp dport @janus_soloist_port accept' rules.txt | grep -q 'eth0'; then
+        echo "LAN Soloist also accepts the Connect TCP port on the WAN" >&2
+        exit 1
+      fi
+      test ${lib.escapeShellArg portStart} = ${lib.escapeShellArg "${helper} open"}
+      printf '%s\n' ${lib.escapeShellArg reload} | grep -q 'try-restart janus-soloist-port.service'
+      printf '%s\n' \
+        'LISTEN 0 12 0.0.0.0:53465 0.0.0.0:* users:(("soloist",pid=613,fd=23))' \
+        'LISTEN 0 12 127.0.0.1:9090 0.0.0.0:* users:(("soloist",pid=613,fd=24))' \
+        'LISTEN 0 12 [::1]:9091 [::]:* users:(("soloist",pid=613,fd=25))' \
+        'LISTEN 0 12 [::]:53465 [::]:* users:(("soloist",pid=613,fd=26))' \
+        | ${helper} ports > ports.txt
+      test "$(cat ports.txt)" = 53465
       printf '%s\n' ${lib.escapeShellArg pre} | grep -q '/run/soloist/api-key'
       grep -q 'cat --' ${start}
       grep -q -- '-n' ${start}
@@ -9057,10 +9290,17 @@ in {
     pkgs.runCommand "eval-soloist-wan" {} ''
       set -eu
       printf '%s\n' ${lib.escapeShellArg rules} > rules.txt
+      grep -q 'set janus_soloist_port' rules.txt
       grep -q 'iifname { "eth0" } udp dport 5353 accept' rules.txt
       grep -q 'udp dport 5353 drop' rules.txt
+      grep -q 'iifname { "eth0" } tcp dport @janus_soloist_port accept' rules.txt
+      grep -q 'tcp dport @janus_soloist_port drop' rules.txt
       if grep 'udp dport 5353 accept' rules.txt | grep -q 'br-lan'; then
         echo "wan discovery also accepts the LAN bridge" >&2
+        exit 1
+      fi
+      if grep 'tcp dport @janus_soloist_port accept' rules.txt | grep -q 'br-lan'; then
+        echo "wan Connect TCP also accepts the LAN bridge" >&2
         exit 1
       fi
       echo ok > "$out"
@@ -9507,11 +9747,22 @@ in {
     base
     {janus.system.region = "ir";}
   ];
-  eval-region-ir-empty = fail "eval-region-ir-empty" [
+  eval-region-ir-empty = failMsg "eval-region-ir-empty" "domestic.resolvers is empty" [
     base
     {
       janus.system.region = "ir";
       janus.proxy.enable = true;
+    }
+  ];
+  eval-region-ir-lan = failMsg "eval-region-ir-lan" "domestic.resolvers is empty" [
+    base
+    {
+      janus.system.region = "ir";
+      janus.network.lans.lan = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+      };
     }
   ];
   eval-region-replace = let

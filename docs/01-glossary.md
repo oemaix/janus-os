@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 Terms are listed alphabetically. Where an informal word is easy to confuse
 with the canonical one, the informal word is marked *avoid*.
@@ -184,8 +184,8 @@ unless enabled. Not in the 1.0 image (D-0082, UC-27).
 
 **Spotify Soloist** — A later playback program that makes the router a
 Spotify Connect device. The API key is a sops secret. The program binary
-is not part of this repository. Audio leaves over Bluetooth. Not in the
-1.0 image (D-0056). *Avoid:* "spotifyd", "librespot".
+is not part of this repository. Audio leaves through `janus.audio`
+(D-0061). Not in the 1.0 image (D-0056). *Avoid:* "spotifyd", "librespot".
 
 **State partition** — The single read-write f2fs partition, mounted at
 `/var`, that holds all persistent mutable data (proxy subscription cache,

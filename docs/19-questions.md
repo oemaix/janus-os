@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -118,3 +118,5 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0102 | Why does the initrd not load a TPM driver? | NixOS turns initrd TPM2 on when the systemd package ships those units. The pinned nixpkgs treats ARM version 6 as EFI, so the Pi 1 package does, and the initrd then requires `tpm-crb`. `TCG_CRB` depends on ACPI. The Pi 1 kernel boots from the device tree and has no ACPI, so `tpm_crb.ko` does not exist and the image build stops. Turning ACPI on is not a boot path for this firmware. The image leaves `boot.initrd.systemd.tpm2.enable` false on every board. There is no disk encryption. See D-0095, T-0202, *10* §3, and *11* §5. |
 | Q-0103 | Why do the Pi images leave the redistributable firmware switch off? | The switch installs the whole collection, including firmware for chips these boards do not have. A Pi 2 image carried about 868 MiB of it, and `JANUS_NIX` then sat above the 2.5 GiB floor. The Pi 1 and the Pi 2 have no radio. A declared onboard access point installs `raspberrypiWirelessFirmware`. Onboard Bluetooth copies the `brcm/*.hcd` files that controller can request. An access point or a station uplink names `wireless-regdb`. See T-0203 and *10* §4.7. |
 | Q-0104 | Why wait up to 60 seconds for the state partuuid, and why is that wait not a Pi 1 special case? | Five seconds ended before `mmc_block` and udev published the node on the first Pi 1 boot, and the same poll runs on every board. The later waits after the table is published, when the node disappears, when the label is rewritten, and when slot links appear use that same cap. Sixty seconds is the wait while the node is absent. After the table is published, and for the slot links, consecutive sightings can take a little longer. Sixty seconds covers that measured delay with margin and stays under 90 seconds. The loop ends as soon as the node exists, so a fast board does not sit out the cap. A missing disk still fails the boot after that wait. See D-0049, *05* §2, and T-0207. |
+| Q-0105 | Why does the engine answer DNS while `janus.proxy.enable` is false? | DHCP option 6 names the router. FR-DNS-001 requires that advertised resolver, and FR-DNS-009 requires the selected engine to implement DNS. Traffic interception stays off until the proxy is enabled. See D-0101. |
+| Q-0106 | Why does the firewall follow the live Soloist TCP port? | Soloist 2.0.0.40 has no option that pins the Connect port. The SRV record names the port chosen at start. A fixed firewall port misses the next start. A wide ephemeral range is a broader grant than that listener. See D-0094 and T-0231. |

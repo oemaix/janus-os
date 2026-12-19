@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 This file is the implementation plan, the progress of the code, and the
 notes for work that is specified but not started. What the lab has
@@ -89,7 +89,7 @@ The board profiles are in the tree. The open note on the boot rows is the boot t
 * Optional local configuration wizard, a front end for the build-host commands in *16*. No hosted build service.
 * A check that a destination refuses the exit because the address is in Iran, China, or Russia, for example Gemini. A country guessed from the node name, and a connect check (ping, TCP, or a handshake), do not show that refusal.
 * The maintenance page (*20*) is in the image. The retro console in *20* §7 is the design: no radius, no shadow, no gradient. The column is centered, fields are framed, and a short list is a choice of segments. Later work keeps that console. `janus --json status` is still the flat counter object, so the rich status rows appear when that payload has them.
-* Spotify Soloist as a playback device (*02* UC-23, FR-SVC-001). `janus.soloist.enable` defaults to false. False adds no unit, secret, or package, and the checks are not evaluated. True needs `janus.audio.enable`, a playback device, the API key as a sops secret for that router (FR-SEC-012), and a board architecture of `x86_64`, `aarch64`, or `armv7l`. Playback is `janus.audio` (D-0061). The image installs the locked official build and starts Soloist with system-wide PipeWire when playback needs a local device. UDP 5353 is accepted on `janus.soloist.zones` (default `lan`) and dropped elsewhere. `wan` is legal when the list names it (D-0094). The WebSocket stays off. Pairing is `janus bluetooth` and the maintenance page (D-0059). The archives are flake inputs (D-0058, T-0010). A 1.0 image leaves the switch false.
+* Spotify Soloist as a playback device (*02* UC-23, FR-SVC-001). `janus.soloist.enable` defaults to false. False adds no unit, secret, or package, and the checks are not evaluated. True needs `janus.audio.enable`, a playback device, the API key as a sops secret for that router (FR-SEC-012), and a board architecture of `x86_64`, `aarch64`, or `armv7l`. Playback is `janus.audio` (D-0061). The image installs the locked official build and starts Soloist with system-wide PipeWire when playback needs a local device. UDP 5353 and the live Connect TCP port are accepted on `janus.soloist.zones` (default `lan`) and dropped elsewhere. `wan` is legal when the list names it (D-0094, T-0231). The WebSocket stays off. Pairing is `janus bluetooth` and the maintenance page (D-0059). The archives are flake inputs (D-0058, T-0010). A 1.0 image leaves the switch false.
 * Shared audio (`janus.audio`, D-0061). `enable` defaults to false. Playback and recording are read only when it is true. `embedded`, `usb`, and `hdmi` need a non-blank PipeWire node and `kernelProfile` `standard` or `matched`. `compact` still rejects them (D-0057). `matched` includes that device's driver only when `enable` is true. `hdmi` is the sink on a board that lists an HDMI connector. That choice does not need `janus.video.enable`, and it builds the HDMI controller so the link can carry audio (Q-0084). `SOUND` stays off unless the device is `embedded`, `usb`, or `hdmi`. The Pi picture driver also turns the kernel sound tree on, and still starts no player when playback is not `hdmi` (D-0085). `recording.input = bluetooth` fails while HFP and HSP stay off. PipeWire starts for Soloist, for speech on a local device, and for bluetooth playback or recording. BlueZ starts when playback or recording is `bluetooth`, without Soloist.
 * Bluetooth audio output of that playback (*02* UC-23, FR-HW-009). The router is the Spotify Connect device. `janus.audio.enable` and `janus.audio.playback.output = bluetooth` start BlueZ as an A2DP source with AVRCP, without Soloist (D-0061). HFP and HSP stay off. The last connected speaker connects again after boot, and again when it returns, unless it was disconnected during this boot. `janus bluetooth` discovers nearby devices, then lists, pairs, connects, disconnects, and removes them by address or by a unique name. A pairing code is optional. The maintenance page discovers, then pairs, and has the same later actions when that page is in the image (FR-ACC-007, D-0059). The CSR dongle `0a12:0001` stays allowlisted. Onboard Bluetooth on the Zero 2 W, the Pi 3, the Pi 4, and the ROCK Pi 4C is included for `compact` and `matched` when this playback is set. `hci_uart` on the ROCK Pi 4C stays blacklisted until then.
 * Shared HTTP listener and CPU speech (*02* UC-25, FR-SVC-004, D-0062). `janus.edge.api.enable` defaults to false. False adds no listener, certificate, or token. Recognition and synthesis are separate switches and share that listener, its port `8473`, and its sops token. Either fails evaluation while the listener is off. Recognition is released `whisper.cpp` and the multilingual `base` weights. Synthesis is released Piper from <https://github.com/OHF-Voice/piper1-gpl>, with `tts.voice` a locked id `ll_CC-name-quality`. Pins are release tags in `flake.lock` (T-0020). Recognition fails on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. The switches are in the image and default off, so a 1.0 image does not start them. `janus.edge` is the namespace and has no switch. `janus.edge.llm` is the later name for the language-model service and is not an option yet.
@@ -237,10 +237,12 @@ tree does not mean that behavior exists. Stubs are not finished features.
 * `janus.system.region` is `cn` (default), `ru`, or `ir` (*21*, D-0034). It
   selects domestic DNS and the `blockQuic` default. `janus.proxy.rules`
   stays empty until written. The example has the three lists. With the
-  proxy enabled, `ir` requires `janus.dns.domestic.resolvers`.
-* `janus.proxy.enable` installs the selected engine and redirects LAN DNS
-  to it. sing-box marks proxied LAN traffic into table 2022 (D-0030).
-  Xray tproxies that traffic to port 12345 (D-0031).
+  proxy on or a LAN exists, `ir` requires `janus.dns.domestic.resolvers`.
+* The selected engine answers LAN DNS when `janus.proxy.enable` is true
+  or a LAN exists. Plaintext LAN DNS is redirected to the engine while a
+  LAN exists. `janus.proxy.enable` intercepts proxied LAN traffic.
+  sing-box marks proxied LAN traffic into table 2022 (D-0030). Xray
+  tproxies that traffic to port 12345 (D-0031).
 * Subscription refresh, Geo data download, and hot overrides for an
   existing subscription URL, a static lease on an existing LAN, and an
   existing Wi-Fi passphrase. `janus dns check` reports and does not
@@ -311,7 +313,8 @@ tree does not mean that behavior exists. Stubs are not finished features.
   bootstrap addresses, and `janus dns check` once per LAN. xray 26 routes
   each LAN by source and uses the same DNS decision for one shared policy.
   A household whose LANs do not share that DNS policy fails evaluation.
-  `listen.lans` defaults to `all` and is DHCP option 6 plus RA DNS.
+  `listen.lans` defaults to `all` and is DHCP option 6 plus RA DNS when
+  that LAN's zone is in `services.dns.zones`.
   `encryption` defaults to `prefer`; `require` accepts only DoH, DoT, and
   DoQ for client resolvers.   `domestic.ecs` defaults to `allow` and `remote.ecs` to `strip`. Neither
   engine attaches a client subnet. sing-box 1.13 disables the DNS cache

@@ -64,9 +64,9 @@ in {
 
     assertions = [
       {
-        assertion = !config.janus.proxy.enable || region != "ir" || dns.domestic.resolvers != [];
+        assertion = !(config.janus.proxy.enable || config.janus.network.lans != {}) || region != "ir" || dns.domestic.resolvers != [];
         message = ''
-          janus.proxy.enable is true, janus.system.region is ir, and janus.dns.domestic.resolvers is empty. Set an encrypted resolver that returns inland addresses for inland names. An anti-filter resolver answers blocked names and belongs on the tunnel, not in this list.
+          janus.system.region is ir, janus.dns.domestic.resolvers is empty, and DNS runs because the proxy is on or a LAN exists. Set an encrypted resolver that returns inland addresses for inland names. An anti-filter resolver answers blocked names and belongs on the tunnel, not in this list.
         '';
       }
     ];

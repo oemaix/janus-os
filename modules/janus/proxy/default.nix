@@ -46,6 +46,10 @@
     && builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+" (resolverHost url) == null
     && !lib.hasInfix ":" (resolverHost url);
 
+  # DNS runs when the proxy is on or a LAN exists (D-0101). Traffic
+  # intercept stays on janus.proxy.enable.
+  dnsOn = cfg.enable || lans != {};
+
   lanMode = lan:
     if lan.proxy.mode == null
     then cfg.mode
@@ -88,7 +92,7 @@ in {
     enable = mkOption {
       type = types.bool;
       default = false;
-      description = "Enable the circumvention engine.";
+      description = "Enable traffic interception. The selected engine still answers LAN DNS when this is false and a LAN exists.";
     };
     engine = mkOption {
       type = types.enum ["sing-box" "xray"];
@@ -759,20 +763,20 @@ in {
       })
       lans
       ++ map (view: {
-        assertion = !cfg.enable || view.bootstrap != [] || !lib.any needsBootstrap view.urls;
+        assertion = !dnsOn || view.bootstrap != [] || !lib.any needsBootstrap view.urls;
         message = "A DoH, DoT, or DoQ hostname is configured and janus.dns.bootstrap is empty for ${view.name}. Set IP addresses for that lookup. The build does not resolve the hostname.";
       })
       bootViews
       ++ lib.concatMap (view:
         map (url: {
-          assertion = !cfg.enable || dns.encryption != "require" || encryptedUrl url;
+          assertion = !dnsOn || dns.encryption != "require" || encryptedUrl url;
           message = "janus.dns.encryption is require, and ${view.name} uses ${url}. Use https://, tls://, or quic://. Bootstrap addresses stay plaintext.";
         })
         view.urls)
       bootViews
       ++ [
         {
-          assertion = !cfg.enable || cfg.engine != "xray" || (dns.cache.size == 4096 && dns.cache.minTtl == 60);
+          assertion = !dnsOn || cfg.engine != "xray" || (dns.cache.size == 4096 && dns.cache.minTtl == 60);
           message = "xray 26 has no DNS cache size or minimum TTL. Leave janus.dns.cache at 4096 and 60, or use sing-box.";
         }
       ];

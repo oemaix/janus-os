@@ -101,7 +101,12 @@
 
   dhcpLanNames = lib.filter (n: cfg.lans.${n}.dhcp.enable) lanNames;
   listenLans = config.janus.dns.listen.lans;
-  told = name: listenLans == "all" || lib.elem name listenLans;
+  dnsZones = config.janus.firewall.services.dns.zones or [];
+  # A LAN is told only when listen.lans names it and its zone is open
+  # for DNS (T-0226, D-0100). The default zone list does not read told.
+  told = name:
+    (listenLans == "all" || lib.elem name listenLans)
+    && (lib.elem "*" dnsZones || lib.elem cfg.lans.${name}.zone dnsZones);
   toldDhcp = lib.filter told dhcpLanNames;
   # systemd-escape -p of /sys/subsystem/net/devices/br-<lan>.
   bridgeDevice = name: "sys-subsystem-net-devices-${lib.replaceStrings ["-"] ["\\x2d"] "br-${name}"}.device";

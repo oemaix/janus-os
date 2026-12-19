@@ -114,7 +114,8 @@ Read this file before answering a question about using Janus OS.
   and the `blockQuic` default. That reject follows direct rules; it is
   not a drop of every UDP/443. `janus.proxy.rules` stays empty until
   written. The example has the `cn`, `ru`, and `ir` lists. `ir` requires
-  `janus.dns.domestic.resolvers`. The region is not a hot override.
+  `janus.dns.domestic.resolvers` when the proxy is on or a LAN exists.
+  The region is not a hot override.
 - Each LAN inherits `janus.proxy.mode`, `rules`, `defaultTarget`,
   `exceptions`, and `janus.dns` (D-0042). A set `proxy.rules` replaces
   the inherited list. Nodes, labels, subscriptions, and `failMode` stay
@@ -137,7 +138,9 @@ Read this file before answering a question about using Janus OS.
   not impersonate a LAN client (D-0041). sing-box renders this per LAN.
   xray 26 routes each LAN by source and applies one shared DNS policy.
   Evaluation fails when the LANs do not share that policy. `listen.lans`
-  defaults to `all`: those LANs are told to use the router. `encryption`
+  defaults to `all`: those LANs are told to use the router when their
+  zone is in `services.dns.zones`. The engine answers LAN DNS when
+  `janus.proxy.enable` is true or a LAN exists. `encryption`
   defaults to `prefer`. `domestic.ecs` defaults to `allow` and
   `remote.ecs` to `strip`. The cache holds 4096 answers and sing-box
   writes a 60-second TTL. xray 26 has no cache size or minimum TTL.
@@ -363,8 +366,7 @@ Read this file before answering a question about using Janus OS.
   a board architecture of `x86_64`, `aarch64`, or `armv7l`. True installs
   the locked build and starts Soloist and system-wide PipeWire when
   playback needs a local device. D-0061 starts PipeWire and BlueZ when
-  playback or recording is `bluetooth`, without Soloist. The image still
-  starts BlueZ only when Soloist is enabled and playback is `bluetooth`.
+  playback or recording is `bluetooth`, without Soloist.
   `name` is the Connect name and defaults to the host name. `bluetooth`
   is an A2DP source with AVRCP. HFP and HSP stay off. It needs a
   `bluetooth` peripheral or onboard Bluetooth on the Zero 2 W, the Pi 3,
@@ -374,9 +376,10 @@ Read this file before answering a question about using Janus OS.
   `list`, `pair`, `connect`, `disconnect`, and `remove` take an address
   or a unique name. A pairing code is optional. The maintenance page
   discovers, then pairs, and has the same section when the
-  page is in the image (D-0059, D-0061). UDP 5353 is opened on `zones`
-  (default `lan`) and dropped elsewhere. `wan` is legal when the list
-  names it, and it is not the default (D-0094). The WebSocket stays off. Any other architecture fails
+  page is in the image (D-0059, D-0061). UDP 5353 and the live Connect
+  TCP port are opened on `zones` (default `lan`) and dropped elsewhere.
+  `wan` is legal when the list names it, and it is not the default
+  (D-0094). The WebSocket stays off. Any other architecture fails
   evaluation.
   The archives are flake inputs `soloist-x86_64`, `soloist-aarch64`, and
   `soloist-armv7l`. Bump them with `nix flake update`. Do not vendor the

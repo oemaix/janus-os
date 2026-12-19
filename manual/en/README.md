@@ -178,8 +178,9 @@ display's EDID. A set mode is `WIDTHxHEIGHT@RATE` and needs `output`.
 Spotify Soloist stays out of the image unless `janus.soloist.enable` is
 set. The API key is one line in `secrets/soloist/<host>.yaml`, encrypted
 to that router. A Connect client finds the player on
-`janus.soloist.zones`, which defaults to `lan`. UDP 5353 is accepted
-on those zones and dropped on every other interface. A player whose
+`janus.soloist.zones`, which defaults to `lan`. UDP 5353 and the
+Connect TCP port Soloist is listening on are accepted on those zones
+and dropped on every other interface. A player whose
 only Ethernet port is the WAN sets `zones = [ "wan" ]`. Leaving the
 switch off adds no unit or secret. Turning
 it on installs the build pinned in `flake.lock` for x86_64, aarch64, or
@@ -222,8 +223,8 @@ keep QUIC. Routing rules stay empty until the configuration writes
 them. The example has the `cn` list, with `ru` and `ir` commented
 beside it. `ir` has no built-in domestic resolver: set
 `janus.dns.domestic.resolvers` to an encrypted resolver for inland
-names when the proxy is enabled. Changing the region is a rebuild, not
-a hot override.
+names when the proxy is on or a LAN exists. Changing the region is a
+rebuild, not a hot override.
 
 Each LAN inherits `janus.proxy.mode`, the rule list, and `janus.dns`. It
 overrides any of them. A set rule list replaces the inherited one. Nodes
@@ -243,7 +244,9 @@ names up at build time. `janus dns check` asks one domestic name and one
 foreign name per LAN, on the router. It does not pretend to be a LAN
 device. sing-box does this per LAN. xray routes each LAN by source and
 uses one shared DNS policy. Every LAN is told to use the router unless
-`listen.lans` names a smaller set. `encryption` defaults to `prefer`.
+`listen.lans` names a smaller set, and only when that LAN's zone is in
+`services.dns.zones`. The engine answers LAN DNS even while
+`janus.proxy.enable` is false. `encryption` defaults to `prefer`.
 The engine queries the first address in each resolver list. sing-box has
 one server per DNS rule and no failover group. xray does not stably match
 one name on two servers. Neither engine attaches a client subnet: sing-box

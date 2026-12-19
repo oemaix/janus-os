@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 Key words MUST / SHOULD / MAY follow RFC 2119. Priority: **P1** required for
 1.0, **P2** planned, **P3** desirable.
@@ -131,7 +131,7 @@ Key words MUST / SHOULD / MAY follow RFC 2119. Priority: **P1** required for
 | FR-DNS-009 | DNS MUST be implemented by the selected proxy engine. A second DNS stack (mosdns, chinadns-ng, or a standalone forwarder that owns policy) MUST NOT be required. | P1 |
 | FR-DNS-010 | Fake-IP MUST be a user-facing choice: `auto` (default), `true`, or `false`, independent of which engine is selected. | P1 |
 | FR-DNS-011 | `janus dns check` MUST run on the router and MUST NOT impersonate a LAN client. It MAY report whether the plaintext port-53 redirect is installed. It MUST NOT claim that a LAN host cannot reach another resolver. It MUST apply the two-name probe to each LAN's effective policy. For `rule-based` and `proxy-all`, with fake-IP on, the domestic answer MUST be a real address outside the bogus list, and the foreign answer MUST be a fake-IP or a remote answer that is not bogus and was not taken from the domestic resolver. For `bypass`, both answers MUST be real addresses from that LAN's resolvers, and a foreign answer in the bogus list MUST fail. Under `strip-for-proxied` or `strip-all`, a proxied name MUST NOT have a globally routable AAAA. The command reports; it does not change policy. | P1 |
-| FR-DNS-012 | Domestic resolvers, domestic domain sets, and fake-IP exclusions MUST follow the *21* preset unless that option is set. `region = "ir"` with an empty `domestic.resolvers` MUST fail evaluation when `janus.proxy.enable` is true, and MUST evaluate when the proxy is off. | P1 |
+| FR-DNS-012 | Domestic resolvers, domestic domain sets, and fake-IP exclusions MUST follow the *21* preset unless that option is set. `region = "ir"` with an empty `domestic.resolvers` MUST fail evaluation when `janus.proxy.enable` is true or a LAN exists, and MUST evaluate when the proxy is off and no LAN exists. | P1 |
 | FR-DNS-013 | `janus.dns.bootstrap` MUST be a list of IP addresses, used only to look up DoH and DoT hostnames. When unset, it MUST follow the *21* preset. The build MUST NOT resolve those hostnames, and no timer MUST refresh the list. An encrypted resolver whose host is a name, with an empty list, MUST fail evaluation. | P1 |
 | FR-DNS-014 | Each LAN's DNS policy MUST inherit `janus.dns` when unset, and a set `dns` MUST have that same shape and override the inherited fields. The LAN's mode picks the unmatched path: `rule-based` is split, `proxy-all` answers a proxied name with fake-IP or the remote resolver, and `bypass` sends every recursive name to the domestic encrypted resolvers. `dns.recursive = false` MUST answer only hosts and static leases. A `bypass` LAN that sets `fakeIp.enable = true`, or sets `remote.resolvers`, MUST fail evaluation. A name the LAN will proxy MUST NOT be answered by the domestic resolver. | P1 |
 

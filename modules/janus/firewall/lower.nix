@@ -224,6 +224,21 @@
   in
     lib.optional lan.dhcp.enable (iif ["br-${n}"] "udp dport 67 accept")) (lib.attrNames net.lans);
 
+  # Echo follows icmp.zones. Error ICMP and the ICMPv6 essentials stay
+  # unscoped (T-0229, D-0097, *06* §8).
+  icmpEcho = let
+    svc = fw.services.icmp or {zones = [];};
+    ifaces = lib.unique (lib.filter (iface: !lib.elem iface iptvIfaces) (lib.concatLists (map (z:
+      if z == "*"
+      then lib.concatLists (lib.attrValues zones)
+      else inputIfaces z (zones.${z} or []))
+    svc.zones)));
+  in
+    lib.optionals (ifaces != []) [
+      (iif ifaces "icmp type echo-request accept")
+      (iif ifaces "icmpv6 type echo-request accept")
+    ];
+
   igmp = net.igmpProxy;
   igmpOn = igmp.enable && igmp.upstream != null && net.wans ? ${igmp.upstream} && igmp.downstream != [];
   igmpUp = if igmpOn then wanIface igmp.upstream else null;
@@ -330,6 +345,20 @@
 
   proxied = map (n: cidr net.lans.${n}.address net.lans.${n}.prefixLength) (lib.filter (n: net.lans.${n}.internal.intercept) (lib.attrNames net.lans));
 
+  # Soloist picks the Connect TCP port at start. The set stays empty
+  # until janus-soloist-port writes the live listener (T-0231, D-0094).
+  soloist = config.janus.soloist;
+  soloistIfaces = lib.unique (lib.filter (iface: !lib.elem iface iptvIfaces) (lib.concatLists (map (z:
+    if z == "*"
+    then lib.concatLists (lib.attrValues zones)
+    else inputIfaces z (zones.${z} or []))
+  soloist.zones)));
+  soloistTcp =
+    lib.optionalString (soloist.enable && soloistIfaces != []) ''
+      iifname { ${list soloistIfaces} } tcp dport @janus_soloist_port accept
+      tcp dport @janus_soloist_port drop
+    '';
+
   content = ''
     ${lib.optionalString mcDistinct ''
       map janus_mcast_src {
@@ -343,15 +372,21 @@
         elements = { ${lib.concatStringsSep ", " proxied} }
       }
     ''}
+    ${lib.optionalString soloist.enable ''
+      set janus_soloist_port {
+        type inet_service
+      }
+    ''}
 
     chain input {
       type filter hook input priority 0; policy drop;
       iifname "lo" accept
       ct state established,related accept
       ct state invalid drop
-      icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+      icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
       icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
-      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ igmpInput ++ mcInput ++ serviceRules))}
+      ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (dhcpOpen ++ igmpInput ++ mcInput ++ icmpEcho ++ serviceRules))}
+      ${soloistTcp}
       ${zoneInput}
       ${fw.hooks.inputExtra}
     }

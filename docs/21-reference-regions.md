@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 This document is the preset that makes one Janus router practical in
 mainland China, Russia, or Iran. The module is `modules/janus/region.nix`.
@@ -164,7 +164,7 @@ user can set `blockQuic = false`.
 | Suffixes | `ir` |
 | GeoSite | `ir` |
 | GeoIP | `ir` |
-| Domestic resolvers | none. With the proxy enabled, evaluation fails until the user sets them. |
+| Domestic resolvers | none. Evaluation fails until the user sets them when the proxy is on or a LAN exists. |
 | Bootstrap | none. A DoH or DoT hostname needs `janus.dns.bootstrap`. |
 | `blockQuic` | `false` |
 | GeoSite source | Chocolate4U `geosite-ir.srs`, the commit in `flake.lock` (`inputs.iran-sing-box-rules`) |
@@ -200,8 +200,9 @@ already sends those names through the tunnel. Putting one of them in
 operator sets an encrypted resolver (DoH or DoT) that returns inland
 addresses for inland names. Plaintext ISP DNS does not satisfy
 FR-DNS-004. An empty `domestic.resolvers` with `region = "ir"` fails
-evaluation when the proxy is enabled, and names this distinction. It
-does not suggest a URL. With the proxy off, the empty list is kept.
+evaluation when the proxy is on or a LAN exists, and names this
+distinction. It does not suggest a URL. With the proxy off and no LAN,
+the empty list is kept.
 
 ## 5. Implementation
 

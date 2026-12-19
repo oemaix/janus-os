@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 ## 1. Scope
 
@@ -375,12 +375,17 @@ janus.dns = {
 };
 ```
 
-`listen.lans` defaults to `all`. Those LANs are told to use the router.
-dnsmasq option 6 carries that LAN's own IPv4 address. An RA in `ula-only`
-names the ULA. An RA in `delegated` names the router's IPv6 link-local
-(`DNS=_link_local`), because the delegated address is assigned at runtime
-and an IPv4 literal is not an RDNSS address. A LAN left out of the list is
-not told. Plaintext port 53 is still redirected on every LAN bridge.
+`listen.lans` defaults to `all`. Those LANs are told to use the router
+when their zone is in `services.dns.zones`. dnsmasq option 6 carries
+that LAN's own IPv4 address. An RA in `ula-only` names the ULA. An RA
+in `delegated` names the router's IPv6 link-local (`DNS=_link_local`),
+because the delegated address is assigned at runtime and an IPv4
+literal is not an RDNSS address. A LAN left out of the list, or whose
+zone is outside `services.dns.zones`, is not told. Plaintext port 53 is
+still redirected on every LAN bridge. The selected engine answers LAN
+DNS when `janus.proxy.enable` is true or a LAN exists. Traffic
+interception stays on `janus.proxy.enable`. With the proxy off, every
+LAN DNS view is `bypass` (D-0101).
 
 `encryption` defaults to `prefer`. `require` accepts only `https://`,
 `tls://`, and `quic://` for a resolver that answers a client. Bootstrap

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-20 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -69,7 +69,7 @@ is `janus bluetooth` and the maintenance page (D-0059).
 | `apiKeySecret` | null or string | unset | sops name. One line, `value:`, in `sopsFile`. Plaintext only in `/run/secrets`. Required when `enable` is true (FR-SEC-012). |
 | `sopsFile` | null or path | unset | sops document for `apiKeySecret`. The secret is installed only when `enable` is true. |
 | `name` | null or string | the host name | Spotify Connect name. |
-| `zones` | list of strings | `lan` | Where a Spotify Connect client may find this router. UDP 5353 is accepted there and dropped elsewhere. `wan` is legal when the list names it, and it is not the default. `guest` and `iot` only when the firewall defines them. An empty list fails evaluation (D-0094). |
+| `zones` | list of strings | `lan` | Where a Spotify Connect client may find this router. UDP 5353 and the live Connect TCP port are accepted there and dropped elsewhere. Soloist chooses that TCP port at start (D-0094, T-0231). `wan` is legal when the list names it, and it is not the default. `guest` and `iot` only when the firewall defines them. An empty list fails evaluation (D-0094). |
 
 ## 1b. `janus.audio`
 
@@ -505,15 +505,21 @@ interfaces of that forward and the same `sourceAllow`. Those extra
 rules run before the zone forward default and the policies, so a rule
 can override a policy. Assigning one zone field keeps
 the default `wan`, `lan`, and `mgmt` zones and the other fields of
-that zone. `services.<name>.protocol` is `tcp` or `udp`.
-Unset keeps that service's historical protocol. `confine` drops the port
-on every interface outside `zones`. Defaults implement FR-FW-002.
+that zone. Assigning one `services.<name>` keeps the default `ssh`,
+`dns`, and `icmp` services (T-0225). `services.dns.zones` defaults to
+the zones of the LANs named by `listen.lans`. A LAN is told to use the
+router only when that list includes it and its zone is in that list
+(D-0100). `services.icmp.zones` defaults to `["*"]` and opens
+echo-request on those zones. `services.<name>.protocol` is
+`tcp` or `udp`. Unset keeps that service's historical protocol.
+`confine` drops the port on every interface outside `zones`. Defaults
+implement FR-FW-002.
 
 ## 6. `janus.proxy`
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enable` | bool | `false` | |
+| `enable` | bool | `false` | Traffic interception. The selected engine still answers LAN DNS when this is false and a LAN exists (D-0101). |
 | `failMode` | `closed\|open` | `closed` | When the engine is down, `closed` drops proxied LAN traffic and `open` sends it out the WAN (ADR-0016). |
 | `engine` | `sing-box\|xray` | `sing-box` | Keep sing-box when LANs need different DNS. The other reasons to switch are *07* §2.1. |
 | `mode` | `bypass\|rule-based\|proxy-all` | `rule-based` | Default traffic mode. A LAN inherits it (*07* §5, D-0042). |
@@ -565,8 +571,8 @@ serviceName, mode, headerType, seed, key, extra}`, `tags` (list of strings, matc
 See *07* §7.2. Default set is the `cn` preset: carrier resolvers `never`,
 encryption `prefer`, fake-IP `auto`, `ipv6Answers = "strip-for-proxied"`,
 `interceptPlaintext = true`, `blockDoT = true`. `ru` and `ir` replace the
-domestic fields (*21*). `ir` has no built-in domestic resolver. With the
-proxy enabled, an empty list fails evaluation.
+domestic fields (*21*). `ir` has no built-in domestic resolver. An empty
+list fails evaluation when the proxy is on or a LAN exists.
 
 `bootstrap` is a list of IP addresses for DoH and DoT hostnames (D-0040).
 Unset, it follows the region: `cn` is `223.5.5.5` and `223.6.6.6`, `ru` is
@@ -581,7 +587,8 @@ on that submodule (*07* §7.2, D-0042): `recursive`, `bootstrap`,
 on the router.
 
 `listen.lans` defaults to `all`: those LANs are told, by DHCP option 6 and
-by RA, to use the router. A delegated RA names the IPv6 link-local. `encryption`
+by RA, to use the router when their zone is in `services.dns.zones`. A
+delegated RA names the IPv6 link-local. `encryption`
 defaults to `prefer`. `require` accepts only DoH, DoT, and DoQ for a
 resolver that answers a client. The engine queries the first address in
 each resolver list. sing-box 1.13 has one server per DNS rule and no
@@ -745,7 +752,7 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.hardware.heartbeat.enable` defaults to false. True fails on a board without this 40-pin header (`nanopi-r4s`, `yanyu-stx-r19f`, `intel-nuc-d54250wyk`, `x86_64-test`). `pin` is `7`, `11`, `12`, `13`, `15`, or `16`. Any other value fails the type. With `enable` true, a pin that board does not wire as a GPIO fails evaluation. Le Potato pin 11 is that case. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so the default pin 7 fails. Pins 13, 15, and 16 are GPIOs (*10* §3.8, D-0075, T-0178).
 * A `wwan` peripheral whose USB ID is not on the allowlist fails evaluation.
 * `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded`, `usb`, and `hdmi` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `hdmi` does not need `janus.video.enable` (Q-0084). `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded, USB, or HDMI driver only when `enable` is true.
-* `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. `wan` is legal when `zones` names it, and it is not the default (D-0094). A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
+* `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. `wan` is legal when `zones` names it, and it is not the default (D-0094). UDP 5353 and the live Connect TCP port follow those zones (T-0231). A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.

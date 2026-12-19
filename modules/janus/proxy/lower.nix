@@ -81,9 +81,16 @@
     })
     lan.dhcp.staticLeases;
 
+  # DNS runs when the proxy is on or a LAN exists (D-0101, T-0227).
+  # Traffic intercept stays on cfg.enable. With the proxy off, every
+  # LAN DNS view is bypass so fake-IP stays off.
+  dnsEngine = cfg.enable || net.lans != {};
+
   lanView = name: lan: let
     mode =
-      if lan.proxy.mode == null
+      if !cfg.enable
+      then "bypass"
+      else if lan.proxy.mode == null
       then cfg.mode
       else lan.proxy.mode;
     rules =
@@ -134,7 +141,7 @@
 
   lanViews = lib.mapAttrsToList lanView net.lans;
   proxiedLans = lib.filter (n: net.lans.${n}.internal.intercept) (lib.attrNames net.lans);
-  intercept = proxiedLans != [];
+  intercept = cfg.enable && proxiedLans != [];
   bridges = map (n: "br-${n}") proxiedLans;
   dnsBridges = map (n: "br-${n}") (lib.attrNames net.lans);
   dnsTproxy = dns.interceptPlaintext && dnsBridges != [];
@@ -143,7 +150,7 @@
   # same set, one iif each (T-0137).
   tproxyIfs = lib.sort (a: b: a < b) (lib.unique (
     lib.optionals dnsTproxy dnsBridges
-    ++ lib.optionals (cfg.engine == "xray") bridges
+    ++ lib.optionals (cfg.enable && cfg.engine == "xray") bridges
   ));
   q = s: ''"${s}"'';
 
@@ -160,7 +167,10 @@
     };
 
   model = {
-    mode = cfg.mode;
+    mode =
+      if cfg.enable
+      then cfg.mode
+      else "bypass";
     defaultTarget = cfg.defaultTarget;
     blockQuic = cfg.blockQuic;
     labels = labelLib.modelLabels cfg;
@@ -462,7 +472,10 @@
     cfg.nodes
   );
 
-  enabledSubscriptions = lib.filterAttrs (_: sub: sub.enable) cfg.subscriptions;
+  enabledSubscriptions =
+    if cfg.enable
+    then lib.filterAttrs (_: sub: sub.enable) cfg.subscriptions
+    else {};
 
   secretSubscriptions = lib.filterAttrs (_: sub: sub.urlSecret != null) enabledSubscriptions;
 
@@ -622,7 +635,7 @@ in {
     description = "When the engine is down, closed drops proxied LAN traffic and open sends it out the WAN (ADR-0016).";
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf dnsEngine {
     assertions =
       lib.optionals (cfg.engine == "xray" && lib.length lanViews > 1) (
         let
@@ -792,7 +805,7 @@ in {
       };
     };
 
-    systemd.services.janus-label-resolve = lib.mkIf wantsGeoip {
+    systemd.services.janus-label-resolve = lib.mkIf (cfg.enable && wantsGeoip) {
       description = "Resolve node addresses for region labels";
       wantedBy = ["multi-user.target"];
       after = ["network-online.target" "janus-engine.service"];
@@ -808,7 +821,7 @@ in {
       };
     };
 
-    systemd.services.janus-label-probe = lib.mkIf labelProbe.enable {
+    systemd.services.janus-label-probe = lib.mkIf (cfg.enable && labelProbe.enable) {
       description = "Refresh latency and HTTP labels";
       after = ["janus-engine.service"];
       serviceConfig = {
@@ -854,7 +867,7 @@ in {
       };
     };
 
-    systemd.services."janus-proxy-refresh@" = {
+    systemd.services."janus-proxy-refresh@" = lib.mkIf cfg.enable {
       description = "Refresh subscription %i";
       after =
         ["janus-subscription-urls.service"]
@@ -896,7 +909,7 @@ in {
           };
         };
       }
-      // lib.optionalAttrs labelProbe.enable {
+      // lib.optionalAttrs (cfg.enable && labelProbe.enable) {
         janus-label-probe = {
           wantedBy = ["timers.target"];
           timerConfig = {
@@ -936,8 +949,8 @@ in {
         iifname { ${dnsBridgeSet} } meta l4proto tcp th dport 53 redirect to :${toString dnsCatcherPort}
       '';
       inputExtra = lib.optionalString (dns.interceptPlaintext && dnsBridges != []) ''
-        tcp dport ${toString dnsCatcherPort} accept
-        udp dport ${toString dnsCatcherPort} accept
+        iifname { ${dnsBridgeSet} } tcp dport ${toString dnsCatcherPort} accept
+        iifname { ${dnsBridgeSet} } udp dport ${toString dnsCatcherPort} accept
       '';
     };
 
@@ -951,22 +964,26 @@ in {
       '';
     };
 
-    networking.nftables.tables.janus_intercept = lib.mkIf intercept {
+    # DoT and known-DoH rejects stay on while a LAN exists, including
+    # when traffic intercept is off (T-0230).
+    networking.nftables.tables.janus_intercept = lib.mkIf (intercept || guardRules != "") {
       family = "inet";
       content = ''
-        chain proxied {
-          type filter hook prerouting priority mangle; policy accept;
-          meta mark 0x0000004a return
-          fib daddr type local return
-          ${markRules}
-        }
+        ${lib.optionalString intercept ''
+          chain proxied {
+            type filter hook prerouting priority mangle; policy accept;
+            meta mark 0x0000004a return
+            fib daddr type local return
+            ${markRules}
+          }
+        ''}
         ${lib.optionalString (guardRules != "") ''
           chain guard {
             type filter hook prerouting priority -200; policy accept;
             ${guardRules}
           }
         ''}
-        ${lib.optionalString (cfg.engine == "xray" && cfg.failMode == "closed") ''
+        ${lib.optionalString (intercept && cfg.engine == "xray" && cfg.failMode == "closed") ''
           chain xray {
             type filter hook prerouting priority mangle; policy accept;
             ${markRules}

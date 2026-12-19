@@ -44,6 +44,61 @@
           exec ${pkg}/bin/soloist -n "$SOLOIST_NAME" -k "$key"
         fi
       '';
+  # Soloist has no flag for the Connect TCP port. Read the live
+  # listener and write that port into the firewall set (T-0231).
+  soloistPort = pkgs.writeShellApplication {
+    name = "janus-soloist-port";
+    runtimeInputs = [pkgs.nftables pkgs.iproute2 pkgs.gawk pkgs.coreutils];
+    text = ''
+      set -eu
+      close_port() {
+        nft flush set inet janus janus_soloist_port 2>/dev/null || true
+      }
+      parse_ports() {
+        awk '
+          $0 ~ /"soloist"/ {
+            local = $4
+            if (local ~ /^127\./ || local ~ /^\[::1\]:/ || local ~ /^::1:/) next
+            n = split(local, a, ":")
+            port = a[n]
+            if (port ~ /^[0-9]+$/ && port != 0) print port
+          }
+        ' | sort -n | uniq
+      }
+      listen_ports() {
+        ss -H -lntp | parse_ports
+      }
+      open_port() {
+        i=0
+        ports=
+        while [ "$i" -lt 30 ]; do
+          ports=$(listen_ports)
+          if [ -n "$ports" ]; then
+            break
+          fi
+          i=$((i + 1))
+          sleep 1
+        done
+        if [ -z "$ports" ]; then
+          echo "janus-soloist-port: Soloist has no TCP listener" >&2
+          exit 1
+        fi
+        nft flush set inet janus janus_soloist_port
+        for port in $ports; do
+          nft add element inet janus janus_soloist_port "{ $port }"
+        done
+      }
+      case "''${1:-}" in
+        open) open_port ;;
+        close) close_port ;;
+        ports) parse_ports ;;
+        *)
+          echo "usage: janus-soloist-port open|close|ports" >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
 in {
   options.janus.soloist = {
     enable = mkOption {
@@ -92,10 +147,10 @@ in {
       example = ["lan"];
       description = ''
         Zones where a Spotify Connect client may find this router.
-        UDP 5353 is accepted there and dropped elsewhere.
-        wan is legal when the list names it, and it is not the default.
-        guest and iot only when the firewall defines them.
-        D-0094.
+        UDP 5353 and the live Connect TCP port are accepted there and
+        dropped elsewhere. wan is legal when the list names it, and it
+        is not the default. guest and iot only when the firewall defines
+        them. D-0094.
       '';
     };
   };
@@ -141,12 +196,40 @@ in {
     janus.firmware.extraUnfree = ["soloist"];
 
     # mDNS. confine drops UDP 5353 outside these zones.
+    # The Connect TCP port is chosen at start and follows the live
+    # listener through janus_soloist_port (T-0231, D-0094).
     janus.firewall.services.soloist = {
       zones = cfg.zones;
       port = 5353;
       protocol = "udp";
       confine = true;
     };
+
+    systemd.services.janus-soloist-port = {
+      description = "Open the live Soloist Connect TCP port";
+      after = ["soloist.service" "nftables.service"];
+      wants = ["soloist.service" "nftables.service"];
+      partOf = ["soloist.service" "nftables.service"];
+      wantedBy = ["multi-user.target" "soloist.service" "nftables.service"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = 2;
+        ExecStart = "${soloistPort}/bin/janus-soloist-port open";
+        ExecStop = "${soloistPort}/bin/janus-soloist-port close";
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+      };
+    };
+
+    # nftables reloadIfChanged replaces the table and empties the set.
+    # PartOf covers a restart. Reload needs this second pass (T-0231).
+    systemd.services.nftables.serviceConfig.ExecReload = lib.mkAfter [
+      "${pkgs.systemd}/bin/systemctl --no-block try-restart janus-soloist-port.service"
+    ];
 
     # The key stays root-owned in /run/secrets. ExecStartPre copies it for
     # this user. Soloist's -k flag still places the key in the process list.

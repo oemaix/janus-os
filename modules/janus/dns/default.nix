@@ -22,7 +22,7 @@ in {
     domestic.resolvers = mkOption {
       type = types.listOf types.str;
       defaultText = "the resolvers for janus.system.region (docs/21); empty for ir";
-      description = "Domestic resolvers. Unset, these follow janus.system.region. ir is empty until this list is set. With the proxy enabled, that empty list fails evaluation.";
+      description = "Domestic resolvers. Unset, these follow janus.system.region. ir is empty until this list is set. That empty list fails evaluation when the proxy is on or a LAN exists.";
     };
     domestic.probe = mkOption {
       type = types.str;

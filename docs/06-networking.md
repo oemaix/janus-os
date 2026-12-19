@@ -269,10 +269,11 @@ answers it (T-0104). A renew to an address the router owns returns with
 the other local traffic. UDP/67 to any other destination stays
 intercepted. Lease hostnames are exported for DNS. RA is provided by
 networkd (`IPv6SendRA=`) with the prefix from PD or ULA. A LAN in
-`janus.dns.listen.lans` is told to use the router: DHCPv4 option 6 carries
-the LAN's IPv4 address, `ula-only` names the ULA, and `delegated` names
-the router's IPv6 link-local (`DNS=_link_local`). The delegated address
-itself is assigned at runtime, and an IPv4 literal is not an RDNSS address.
+`janus.dns.listen.lans` is told to use the router when that LAN's zone
+is also in `services.dns.zones`: DHCPv4 option 6 carries the LAN's IPv4
+address, `ula-only` names the ULA, and `delegated` names the router's
+IPv6 link-local (`DNS=_link_local`). The delegated address itself is
+assigned at runtime, and an IPv4 literal is not an RDNSS address.
 
 ## 7. NAT and port forwarding
 
@@ -321,7 +322,8 @@ Rendering produces a single `inet` table with chains `input`, `forward`,
 `prerouting` (DNAT, DNS redirect, TPROXY), `postrouting` (SNAT), plus sets
 for zones' interfaces and address lists. Stateful defaults: `ct state
 established,related accept`, `ct state invalid drop`. IPv6 follows identical
-zone semantics; ICMPv6 essentials (RA/NS/NA/PMTU) are always allowed.
+zone semantics; ICMPv6 essentials (RA/NS/NA/PMTU) and IPv4 error ICMP
+are always allowed. Echo-request follows `icmp.zones`.
 
 The default policy list is `lan → wan` accept (FR-FW-002). The
 `guest → wan` row above is an extra policy, so a guest LAN can use the
@@ -363,8 +365,14 @@ service's historical protocol. A service may set `confine = true`. The
 port is then accepted on the named zones and dropped on every other
 interface, before a zone whose `input` is `accept` can open it. Prometheus uses this, so
 `prometheus.zones` is the only path to port 9100. The DNS service
-defaults to the `lan` zone. A guest or IoT zone queries the router only
-after that zone is added to `services.dns.zones`.
+defaults to the zones of the LANs named by `listen.lans`. A LAN is told
+to use the router only when that list includes it and its zone is in
+`services.dns.zones` (D-0100, T-0226). Assigning `services.dns.zones`
+replaces that default. ICMP echo-request is accepted on `icmp.zones`.
+Assigning one `services.<name>` keeps the default `ssh`, `dns`, and
+`icmp` services (T-0225). Soloist accepts UDP 5353 and the live Connect
+TCP port on `janus.soloist.zones` and drops both elsewhere (D-0094,
+T-0231).
 
 ## 9. IPv6 policy
 

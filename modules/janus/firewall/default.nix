@@ -126,14 +126,7 @@ in {
           };
         };
       });
-      default = {
-        ssh = {
-          zones = ["lan" "mgmt"];
-          port = 22;
-        };
-        dns = {zones = ["lan"];};
-        icmp = {zones = ["*"];};
-      };
+      default = {};
       description = "Router services opened in the named zones.";
     };
     portForwards = mkOption {
@@ -236,4 +229,30 @@ in {
     }) (lib.filter (zone: !(lib.elem zone ["wan" "lan" "mgmt"]))
       (lib.unique (map (lan: lan.zone) (lib.attrValues config.janus.network.lans))))
   );
+
+  # The option default is dropped as soon as any services.<name> key is
+  # set (T-0225). access always sets services.ssh, and the maintenance
+  # page sets services.maintenance. Each default field is mkDefault so
+  # dns and icmp stay. ssh stays the access mkDefault. A mkDefault on
+  # the whole service attrset is dropped as soon as one field of that
+  # service is set (T-0211).
+  #
+  # Default dns.zones is the zones of the LANs listen.lans names
+  # (T-0226, D-0100). "*" would also open port 53 on the WAN.
+  config.janus.firewall.services = let
+    listenLans = config.janus.dns.listen.lans;
+    lans = config.janus.network.lans;
+    toldNames =
+      if listenLans == "all"
+      then lib.attrNames lans
+      else lib.filter (n: lans ? ${n}) listenLans;
+    toldZones = lib.unique (map (n: lans.${n}.zone) toldNames);
+  in {
+    dns.zones = lib.mkDefault (
+      if toldZones == []
+      then ["lan"]
+      else toldZones
+    );
+    icmp.zones = lib.mkDefault ["*"];
+  };
 }

@@ -292,7 +292,9 @@
 
        Guest: bypass. Unset dns sends every recursive name to the domestic
        encrypted resolvers, not the carrier and not the tunnel.
-       Add "guest" to services.dns.zones, and a guest → wan policy below.
+       Guest DNS is open while listen.lans includes guest and
+       services.dns.zones includes the guest zone. Add a guest → wan
+       policy below so guests use the Internet.
     guest = {
       members      = [ "lan.20" ];   # requires janus.network.vlans.guest-vlan = { port = "lan"; id = 20; };
       address      = "192.168.20.1";
@@ -339,8 +341,9 @@
     #   { from = "ai"; to = "wan"; action = "accept"; }     # agents use the tunnel
     # ];
     # iot is absent, so that zone has no WAN path.
-    # services.dns.zones defaults to [ "lan" ]. Add guest and iot so they
-    # can ask the router.
+    # services.dns.zones defaults to the zones of the LANs listen.lans
+    # names. A LAN is told to use the router only when its zone is in
+    # that list.
     portForwards = {
       /*
          nas-https = {
