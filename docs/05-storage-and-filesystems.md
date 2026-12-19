@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-18 |
+| Last updated | 2026-12-19 |
 
 ## 1. Objectives
 
@@ -90,8 +90,9 @@ Notes:
   (no root/loop-mount needed in the Nix sandbox).
 * Read-only partitions gain little from f2fs specifically, but a single FS
   type keeps the image builder, initrd and tooling small (one set of user
-  space tools). Users may switch ro partitions to `erofs` or `squashfs`
-  for smaller images (FR-STO-005).
+  space tools). `janus.storage.readOnlyFs` accepts `f2fs`, `erofs`, and
+  `squashfs`. The image builder populates f2fs only. `erofs` and
+  `squashfs` fail evaluation (D-0035, FR-STO-005).
 
 ## 4. Read-only root on NixOS
 

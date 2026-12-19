@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.9.3 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-19 |
 
 The maintenance page is the browser surface deferred by ADR-0007 and
 bounded by FR-ACC-005 and D-0012. It calls the `janus` commands in *14*.
@@ -443,8 +443,7 @@ Every control is one of these patterns.
 | Secret | A read-only row, then a row action. | The read-only value is `image` or `override`. The field is write-only and starts empty. The page never shows the stored value. Both rows use the same name as the label. |
 | Danger | A row action in red text, then a hint. | No frame. The hint is the next row: an empty label, and the hint in the value track. The button does nothing until the field is the required word. |
 
-A choice with no entries is omitted, and so is its row. A group with no
-members keeps its head and `test`, and draws no member choice.
+A choice with no entries is omitted, and so is its row.
 
 | Place | Pattern |
 |-------|---------|

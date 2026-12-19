@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 This document is the preset that makes one Janus router practical in
 mainland China, Russia, or Iran. The module is `modules/janus/region.nix`.
@@ -83,9 +83,13 @@ default. Unset `janus.dns.bootstrap` follows §4 (D-0040). There is no
 build-time lookup and no refresh timer. The latency probe pins
 `dns.alidns.com` to `223.5.5.5` and `223.6.6.6`, and
 `common.dot.dns.yandex.net` to `77.88.8.8` and `77.88.8.1`. Any other
-bootstrap address is `https://<address>/dns-query` with no pin. Iran has
-no bootstrap, so that connection is not opened (T-0192). The routing list
-changes only when the configuration writes it.
+bootstrap address is `https://<address>/dns-query` with no pin. The
+query is RFC 8484: `GET` with `dns=` and `Accept: application/dns-message`
+(T-0205). A name with no address from that exchange, including a body
+that is not a DNS message, is looked up with dig at that same address
+(*07* §11.4, T-0192). Iran has no bootstrap, so that connection is not
+opened (T-0192). The routing list changes only when the configuration
+writes it.
 
 ## 4. Presets
 

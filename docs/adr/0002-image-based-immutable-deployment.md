@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; groups in the definition are refined by ADR-0028 |
 | Date | 2026-09-15 |
 | Affects | 00 §7 (C-001), 03 FR-BLD-004/007, FR-OPS-001..003, 09 §7–8, 12 §1 |
 

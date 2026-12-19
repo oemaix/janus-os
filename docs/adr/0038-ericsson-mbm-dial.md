@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted; a set SIM PIN is entered before the dial (*10* §4.14). The held ACM tty keeps HUPCL so the last close drops DTR (T-0125). |
+| Status | Accepted; refines 0015; a set SIM PIN is entered before the dial (*10* §4.14). The held ACM tty keeps HUPCL so the last close drops DTR (T-0125). |
 | Date | 2026-12-08 |
 | Affects | *10* §4.2, *10* §4.14; refines ADR-0015 |
 

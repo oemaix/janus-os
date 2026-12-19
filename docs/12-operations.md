@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-19 |
 
 ## 1. What maintenance is
 
@@ -261,5 +261,5 @@ board does not back itself up to the git remote.
 
 ## 9. Support bundle
 
-`janus support-bundle` collects redacted status, rendered configs (secrets
-scrubbed), journal excerpts and `build.json` into a tarball for bug reports.
+A bug report uses `janus status`, `janus logs`, and
+`janus version --components` (*14*).

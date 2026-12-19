@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 ## 1. Architectural drivers
 
@@ -154,8 +154,9 @@ evaluation.
 
 ### 5.1 Boot
 
-1. Board firmware → U-Boot, Raspberry Pi firmware, or Limine (Yanyu,
-   legacy BIOS) → kernel + initrd from the read-only boot partition.
+1. Board firmware → U-Boot, Raspberry Pi firmware, or Limine (Yanyu
+   legacy BIOS; Intel NUC D54250WYK legacy BIOS and UEFI) → kernel +
+   initrd from the read-only boot partition.
 2. systemd-initrd: mounts `/` (ro), `/nix` (ro); `fsck.f2fs -a` + mount
    `/var` (state, rw). A full check runs only on the maintenance reboot
    when `janus.system.reboot.fsck` is set, and stops after 30 minutes (D-0049). Mounts tmpfs `/run`,
@@ -180,7 +181,7 @@ LAN host → bridge → nftables prerouting:
    an address this router owns → local service
    DHCP discover (udp 67 to a broadcast, including 255.255.255.255) → dnsmasq
    marked "proxied LAN" traffic → TPROXY/TUN → engine
-       engine: match rules → group → node → WAN (via engine's bound
+       engine: match rules → selector → node → WAN (via engine's bound
        interface / fwmark-based routing table that bypasses TUN)
    else → forward → nftables zone rules → SNAT → WAN
 ```

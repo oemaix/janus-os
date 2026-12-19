@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 ## 1. Scope
 
@@ -732,8 +732,10 @@ when the meaning of the number changes. The next probe overwrites a sample. Ever
 that pass is resolved before any probe tunnel opens (T-0192). One curl
 process pins `dns.alidns.com` to `223.5.5.5` and `223.6.6.6`, and
 `common.dot.dns.yandex.net` to `77.88.8.8` and `77.88.8.1`. Any other
-bootstrap address is `https://<address>/dns-query` with no pin. A name
-with no address from that exchange is looked up with dig at that same
+bootstrap address is `https://<address>/dns-query` with no pin. The
+query is RFC 8484: `GET` with `dns=` and `Accept: application/dns-message`
+(T-0205). A name with no address from that exchange, including a body
+that is not a DNS message, is looked up with dig at that same
 address, still before any tunnel. The TCP connect uses the address that
 lookup stored. It skips a server that does not accept TCP. It is
 not the stored number. The probe dials that address. The TLS name is
@@ -883,8 +885,8 @@ country stays on a key of type `region`, which the user declared.
 
 ### 11.6 Labeling rules
 
-`region`, `latency`'s enum bands, a custom key, and an `empty` key use
-the rule list in §11.3.
+`region`, a custom key, and an `empty` key use the rule list in §11.3.
+`latency` is a number from the HTTPS probe (§11.4) and has no rule list.
 
 ```
 janus.proxy.labels.region.rules = [
@@ -899,7 +901,7 @@ janus.proxy.labels.gemini.rules = [
 ];
 ```
 
-`regex`, `glob`, and `peg` are the §4 matcher kinds, applied to the node
+`regex`, `glob`, and `peg` are the §11 matcher kinds, applied to the node
 name. `glob` is the wildcard kind (`*`, `?`, `[…]`, `{a,b}`). There is
 no separate wildcard kind. On type `region`, `value` must be an
 officially assigned code or a user-assigned code (§11.2). `uk` fails
@@ -977,7 +979,7 @@ Operators follow the key's type:
 | Type | Constraint | Match |
 |------|------------|-------|
 | `string` | a token, or a list of tokens | any listed token; comparison is exact |
-| `string` | `{ kind = "regex" \| "glob" \| "peg"; pattern = "…"; }` | the §4 matcher against the stored string; `caseInsensitive` follows §4 |
+| `string` | `{ kind = "regex" \| "glob" \| "peg"; pattern = "…"; }` | the §11 matcher against the stored string; `caseInsensitive` follows §11.6 |
 | `string`, `enum`, `region` | `{ not = [ tokens ]; }` | present, and not any listed token |
 | `string` | `{ not = { kind = "…"; pattern = "…"; }; }` | present, and the matcher fails |
 | `enum`, `region` | a token, or a list of tokens | any listed token; comparison is exact |

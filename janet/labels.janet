@@ -451,8 +451,15 @@
   (and
     (string? host)
     (peg/match ~(sequence
-                  (choice (range "09") (range "AZ") (range "az"))
-                  (any (choice (range "09") (range "AZ") (range "az") "-" "."))
+                  (sequence
+                    (choice (range "09") (range "AZ") (range "az"))
+                    (any (choice (range "09") (range "AZ") (range "az") "-")))
+                  (any (sequence
+                         "."
+                         (sequence
+                           (choice (range "09") (range "AZ") (range "az"))
+                           (any (choice (range "09") (range "AZ") (range "az") "-")))))
+                  (opt ".")
                   -1) host)))
 
 (defn first-ip [text]
@@ -1172,12 +1179,16 @@
 # before any probe tunnel opens. One curl process reuses one DoH
 # connection. The preset addresses pin the certificate name, so the
 # handshake goes to that IP and the name matches the certificate.
+# The query is RFC 8484. AliDNS /dns-query expects dns=, and Yandex
+# speaks only that wire format (T-0205). A body that is not a DNS
+# message is no address. json-decode of that body exits the probe.
 # --fail-early stops the process on the first failed transfer.
 # A name with no address is then dig, still before any tunnel.
 # A name is not looked up again inside the worker.
 # resolv.conf has no WAN DNS (T-0083, T-0192).
 (def doh-mark "\n--JANUS-DOH--\n")
 (def doh-write "\\n--JANUS-DOH--\\n")
+(def b64url-tab "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 # docs/21 §4. The certificate is for the name, not the address.
 (def doh-pins
@@ -1196,8 +1207,60 @@
     (string/find ":" bootstrap) (string "https://[" bootstrap "]/dns-query")
     (string "https://" bootstrap "/dns-query")))
 
+(defn b64url [raw]
+  (def bs (bytes raw))
+  (def n (length bs))
+  (def out @"")
+  (var i 0)
+  (while (< i n)
+    (def a (in bs i))
+    (def b (if (< (+ i 1) n) (in bs (+ i 1)) 0))
+    (def c (if (< (+ i 2) n) (in bs (+ i 2)) 0))
+    (buffer/push out (b64url-tab (brshift a 2)))
+    (buffer/push out (b64url-tab (bor (blshift (band a 3) 4) (brshift b 4))))
+    (when (< (+ i 1) n)
+      (buffer/push out (b64url-tab (bor (blshift (band b 15) 2) (brshift c 6)))))
+    (when (< (+ i 2) n)
+      (buffer/push out (b64url-tab (band c 63))))
+    (+= i 3))
+  (string out))
+
+(defn dns-encode-name [host]
+  (when (and (string? host) (not= host ""))
+    (def text (if (= (in host (- (length host) 1)) 46)
+                (string/slice host 0 (- (length host) 1))
+                host))
+    (when (not= text "")
+      (def labels (string/split "." text))
+      (def out @"")
+      (var total 1)
+      (var ok (> (length labels) 0))
+      (each label labels
+        (def n (length label))
+        (if (or (= n 0) (> n 63) (> (+ total n 1) 255))
+          (set ok false)
+          (do
+            (buffer/push out n)
+            (buffer/push-string out label)
+            (+= total (+ n 1)))))
+      (when ok
+        (buffer/push out 0)
+        out))))
+
+(defn dns-query [host qtype]
+  (def name (dns-encode-name host))
+  (when name
+    (def out @"\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+    (buffer/push-string out name)
+    (buffer/push out 0 qtype 0 1)
+    out))
+
+(defn dns-query-b64 [host qtype]
+  (def pkt (dns-query host (if (= qtype "AAAA") 28 1)))
+  (when pkt (b64url pkt)))
+
 (defn doh-url [bootstrap host qtype]
-  (string (doh-base bootstrap) "?name=" host "&type=" qtype))
+  (string (doh-base bootstrap) "?dns=" (or (dns-query-b64 host qtype) "")))
 
 (defn doh-resolve [bootstrap]
   (def pin (doh-pin bootstrap))
@@ -1221,7 +1284,7 @@
       (when pinned
         (array/push argv "--resolve" pinned))
       (array/push argv "--max-time" "5")
-      (array/push argv "-H" "accept: application/dns-json")
+      (array/push argv "-H" "accept: application/dns-message")
       (array/push argv "-w" doh-write)
       (array/push argv (doh-url bootstrap host qtype))))
   argv)
@@ -1258,37 +1321,149 @@
     (hook argv)
     (doh-command argv)))
 
-(defn decode-doh [text]
-  (def body (string/trim (string text)))
-  (if (= body "")
-    nil
-    (try (json-decode body) ([_] nil))))
+(defn dns-u16 [buf i]
+  (when (and (>= i 0) (<= (+ i 2) (length buf)))
+    (+ (blshift (get buf i) 8) (get buf (+ i 1)))))
 
-(defn doh-doc? [doc]
-  (and (dictionary? doc) (number? (get doc "Status"))))
-
-(defn doh-address [doc]
-  (when (and (doh-doc? doc) (= (get doc "Status") 0))
-    (var v4 nil)
-    (var v6 nil)
-    (each ans (or (get doc "Answer") @[])
-      (when (dictionary? ans)
-        (def data (get ans "data"))
-        (def typ (get ans "type"))
+# Follow a compression pointer, and leave the caller after the name as
+# it sits in this record. A loop of pointers is not a name. The labels
+# are collected so a question can be matched to the name that was asked.
+(defn dns-read-name [buf i]
+  (def n (length buf))
+  (var pos i)
+  (var end nil)
+  (var jumps 0)
+  (var done false)
+  (var ok (and (>= i 0) (< i n)))
+  (def labels @[])
+  (var total 0)
+  (while (and ok (not done) (< jumps 128))
+    (if (>= pos n)
+      (set ok false)
+      (let [len (get buf pos)]
         (cond
-          (and (nil? v4) (= typ 1) (ipv4-int data)) (set v4 data)
-          (and (nil? v6) (= typ 28) (ipv6-bytes data)) (set v6 data))))
-    (or v4 v6)))
+          (= len 0)
+          (do
+            (when (= jumps 0) (set end (+ pos 1)))
+            (set done true))
+          (>= len 192)
+          (if (>= (+ pos 1) n)
+            (set ok false)
+            (do
+              (when (= jumps 0) (set end (+ pos 2)))
+              (set pos (+ (blshift (band len 63) 8) (get buf (+ pos 1))))
+              (++ jumps)))
+          (>= len 64)
+          (set ok false)
+          (>= (+ pos 1 len) n)
+          (set ok false)
+          (do
+            (array/push labels (string/slice buf (+ pos 1) (+ pos 1 len)))
+            (+= total (+ len 1))
+            (when (> total 255) (set ok false))
+            (set pos (+ pos 1 len)))))))
+  (when (and ok done (number? end))
+    [(string/join labels ".") end]))
+
+(defn dns-skip-name [buf i]
+  (def got (dns-read-name buf i))
+  (when got (in got 1)))
+
+(defn dns-name-eq [a b]
+  (and (string? a) (string? b)
+       (= (string/ascii-lower a) (string/ascii-lower b))))
+
+(defn dns-ipv4-text [buf i]
+  (when (<= (+ i 4) (length buf))
+    (string (get buf i) "." (get buf (+ i 1)) "." (get buf (+ i 2)) "." (get buf (+ i 3)))))
+
+(defn dns-ipv6-text [buf i]
+  (when (<= (+ i 16) (length buf))
+    (def groups @[])
+    (for k 0 8
+      (def at (+ i (* k 2)))
+      (array/push groups (+ (blshift (get buf at) 8) (get buf (+ at 1)))))
+    (var best-at -1)
+    (var best-len 0)
+    (var run-at -1)
+    (var run-len 0)
+    (for k 0 8
+      (if (= (in groups k) 0)
+        (do
+          (when (= run-len 0) (set run-at k))
+          (++ run-len)
+          (when (> run-len best-len)
+            (set best-len run-len)
+            (set best-at run-at)))
+        (set run-len 0)))
+    (if (< best-len 2)
+      (string/join (map |(string/format "%x" $) groups) ":")
+      (let [left (map |(string/format "%x" $) (array/slice groups 0 best-at))
+            right (map |(string/format "%x" $) (array/slice groups (+ best-at best-len)))]
+        (string (string/join left ":") "::" (string/join right ":"))))))
+
+# A body that is not a DNS message is no address. Do not trim it and do
+# not pass it to json-decode (T-0205). CLASS is IN. A truncated message
+# is no address, so dig can ask again. When host or qtype is given, the
+# question has to match that query.
+(defn dns-message-address [text &opt host qtype]
+  (def buf (string text))
+  (def n (length buf))
+  (when (>= n 12)
+    (def flags (dns-u16 buf 2))
+    (def qd (dns-u16 buf 4))
+    (def an (dns-u16 buf 6))
+    (def want (when qtype (if (= qtype "AAAA") 28 1)))
+    (when (and (number? flags) (number? qd) (number? an)
+               (>= qd 1)
+               (not= (band flags 0x8000) 0)
+               (= (band flags 0x0200) 0)
+               (= (band flags 0x000f) 0))
+      (var i 12)
+      (var q 0)
+      (var ok true)
+      (while (and ok (< q qd))
+        (def got (dns-read-name buf i))
+        (def next (when got (in got 1)))
+        (def qn (when got (in got 0)))
+        (def typ (when next (dns-u16 buf next)))
+        (def class (when next (dns-u16 buf (+ next 2))))
+        (if (and next (number? typ) (number? class) (= class 1)
+                 (or (nil? host) (dns-name-eq qn host))
+                 (or (nil? want) (= typ want)))
+          (set i (+ next 4))
+          (set ok false))
+        (++ q))
+      (var v4 nil)
+      (var v6 nil)
+      (var a 0)
+      (while (and ok (< a an) (< i n))
+        (def next (dns-skip-name buf i))
+        (def typ (when next (dns-u16 buf next)))
+        (def class (when next (dns-u16 buf (+ next 2))))
+        (def rdlen (when next (dns-u16 buf (+ next 8))))
+        (if (and next (number? typ) (number? class) (number? rdlen)
+                 (<= (+ next 10 rdlen) n))
+          (do
+            (def rdata (+ next 10))
+            (cond
+              (and (nil? v4) (= class 1) (= typ 1) (= rdlen 4))
+              (set v4 (dns-ipv4-text buf rdata))
+              (and (nil? v6) (= class 1) (= typ 28) (= rdlen 16))
+              (set v6 (dns-ipv6-text buf rdata)))
+            (set i (+ rdata rdlen)))
+          (set ok false))
+        (++ a))
+      (when ok (or v4 v6)))))
 
 (defn parse-doh [hosts text]
   (def parts (string/split doh-mark (string text)))
   (def answers @{})
   (var i 0)
   (each host hosts
-    (each _ ["A" "AAAA"]
+    (each qtype ["A" "AAAA"]
       (def part (if (< i (length parts)) (in parts i) ""))
-      (def doc (decode-doh part))
-      (def ip (when doc (doh-address doc)))
+      (def ip (dns-message-address part host qtype))
       (when (and ip (nil? (get answers host)))
         (put answers host ip))
       (++ i)))
@@ -1351,8 +1526,8 @@
       (array/push plain host)))
   (when (> (length names) 0)
     # An address from DoH is kept. Every other name is dig, including an
-    # empty body and a Status other than 0. One answered name does not
-    # settle the rest (T-0192).
+    # empty body, a body that is not a DNS message, and an RCODE other
+    # than 0. One answered name does not settle the rest (T-0192, T-0205).
     (def answers
       (if (and bootstrap (not= bootstrap ""))
         (doh-lookup names bootstrap)
@@ -1692,17 +1867,187 @@
   (label-expect (<= (narrow :peak) 2) "the option lowers the cap")
   (label-expect (> (narrow :peak) 1) "a cap of two still overlaps"))
 
+(defn unhex [s]
+  (def b (buffer/new (div (length s) 2)))
+  (var i 0)
+  (while (< i (length s))
+    (buffer/push b (scan-number (string "0x" (string/slice s i (+ i 2)))))
+    (set i (+ i 2)))
+  b)
+
+# Packed replies for the self-check. The live exchange is the same wire
+# format (T-0205).
+(defn dns-pack-reply [host qtype rcode answer]
+  (def qname (dns-encode-name host))
+  (def qcode (if (= qtype "AAAA") 28 1))
+  (when qname
+    (def out @"")
+    (buffer/push out 0 0 0x81 (bor 0x80 (band rcode 15)) 0 1 0 (if answer 1 0) 0 0 0 0)
+    (buffer/push-string out qname)
+    (buffer/push out 0 qcode 0 1)
+    (when answer
+      (buffer/push out 0xc0 0x0c 0 qcode 0 1 0 0 0 60)
+      (if (= qcode 1)
+        (do
+          (buffer/push out 0 4)
+          (each part (string/split "." answer)
+            (buffer/push out (scan-number part))))
+        (let [raw (ipv6-bytes answer)]
+          (buffer/push out 0 16)
+          (when raw (buffer/push-string out raw)))))
+    (string out)))
+
+# Live AliDNS answers a name with CNAME, then A, plus OPT. The parser
+# has to walk that shape. CNAME alone is no address.
+(defn dns-pack-cname [host alias address]
+  (def qname (dns-encode-name host))
+  (def cname (dns-encode-name alias))
+  (when (and qname cname)
+    (def out @"")
+    (def answers (if address 2 1))
+    (def extra (if address 1 0))
+    (buffer/push out 0 0 0x81 0x80 0 1 0 answers 0 0 0 extra)
+    (buffer/push-string out qname)
+    (buffer/push out 0 1 0 1)
+    (buffer/push out 0xc0 0x0c 0 5 0 1 0 0 0 60)
+    (buffer/push out (brshift (length cname) 8) (band (length cname) 255))
+    (buffer/push-string out cname)
+    (when address
+      (buffer/push-string out cname)
+      (buffer/push out 0 1 0 1 0 0 0 60 0 4)
+      (each part (string/split "." address)
+        (buffer/push out (scan-number part)))
+      (buffer/push out 0 0 41 0x04 0xd0 0 0 0 0 0 0))
+    (string out)))
+
+# Live AliDNS compresses the CNAME rdata to a pointer into the question.
+# The parser skips that rdata by length and still reads the following A.
+(defn dns-pack-cname-ptr [host alias address]
+  (def qname (dns-encode-name host))
+  (def cname (dns-encode-name alias))
+  (when (and qname cname
+             (> (length qname) (length cname))
+             (= (string/slice qname (- (length qname) (length cname))) (string cname)))
+    (def out @"")
+    (def answers (if address 2 1))
+    (def extra (if address 1 0))
+    (def ptr (+ 12 (- (length qname) (length cname))))
+    (buffer/push out 0 0 0x81 0x80 0 1 0 answers 0 0 0 extra)
+    (buffer/push-string out qname)
+    (buffer/push out 0 1 0 1)
+    (buffer/push out 0xc0 0x0c 0 5 0 1 0 0 0 60)
+    (buffer/push out 0 2 0xc0 ptr)
+    (when address
+      (buffer/push out 0xc0 ptr)
+      (buffer/push out 0 1 0 1 0 0 0 60 0 4)
+      (each part (string/split "." address)
+        (buffer/push out (scan-number part)))
+      (buffer/push out 0 0 41 0x04 0xd0 0 0 0 0 0 0))
+    (string out)))
+
+(defn dns-pack-class [host qtype answer class]
+  (def packed (dns-pack-reply host qtype 0 answer))
+  (when packed
+    (def out @"")
+    (buffer/push-string out packed)
+    (def qname (dns-encode-name host))
+    (def class-at (+ 12 (length qname) 4 2 2))
+    (put out class-at (brshift class 8))
+    (put out (+ class-at 1) (band class 255))
+    (string out)))
+
+(defn dns-pack-tc [host qtype answer]
+  (def packed (dns-pack-reply host qtype 0 answer))
+  (when packed
+    (def out @"")
+    (buffer/push-string out packed)
+    (put out 2 (bor (get out 2) 0x02))
+    (string out)))
+
+(defn dns-pack-pointer-loop []
+  (def out @"")
+  (buffer/push out 0 0 0x81 0x80 0 1 0 0 0 0 0 0)
+  (buffer/push out 0xc0 0x0c 0 1 0 1)
+  (string out))
+
 (defn check-probe-resolve []
   (label-expect (= (probe-worker-count @{}) 16) "unset workers stay 16")
   (label-expect (= (probe-worker-count @{"probeWorkers" 4}) 4) "the option sets the cap")
   (label-expect (= (probe-worker-count @{"probeWorkers" 0}) 16) "zero stays the default")
   (label-expect (= (probe-worker-count @{"probeWorkers" 65}) 16) "a cap above 64 stays the default")
-  (label-expect (= (doh-url "223.5.5.5" "a.example" "A") "https://dns.alidns.com/dns-query?name=a.example&type=A") "doh uses the certificate name")
-  (label-expect (= (doh-url "223.6.6.6" "a.example" "A") "https://dns.alidns.com/dns-query?name=a.example&type=A") "the second china address uses the same name")
-  (label-expect (= (doh-url "77.88.8.8" "a.example" "A") "https://common.dot.dns.yandex.net/dns-query?name=a.example&type=A") "doh uses the russia certificate name")
-  (label-expect (= (doh-url "77.88.8.1" "a.example" "AAAA") "https://common.dot.dns.yandex.net/dns-query?name=a.example&type=AAAA") "the second russia address uses the same name")
-  (label-expect (= (doh-url "198.51.100.1" "a.example" "A") "https://198.51.100.1/dns-query?name=a.example&type=A") "an unknown bootstrap uses its address")
-  (label-expect (= (doh-url "2001:db8::53" "a.example" "AAAA") "https://[2001:db8::53]/dns-query?name=a.example&type=AAAA") "an ipv6 bootstrap is bracketed")
+  (label-expect (= (doh-url "223.5.5.5" "a.example" "A")
+                   (string "https://dns.alidns.com/dns-query?dns=" (dns-query-b64 "a.example" "A")))
+                "doh uses the certificate name")
+  (label-expect (= (doh-url "223.6.6.6" "a.example" "A")
+                   (string "https://dns.alidns.com/dns-query?dns=" (dns-query-b64 "a.example" "A")))
+                "the second china address uses the same name")
+  (label-expect (= (doh-url "77.88.8.8" "a.example" "A")
+                   (string "https://common.dot.dns.yandex.net/dns-query?dns=" (dns-query-b64 "a.example" "A")))
+                "doh uses the russia certificate name")
+  (label-expect (= (doh-url "77.88.8.1" "a.example" "AAAA")
+                   (string "https://common.dot.dns.yandex.net/dns-query?dns=" (dns-query-b64 "a.example" "AAAA")))
+                "the second russia address uses the same name")
+  (label-expect (= (doh-url "198.51.100.1" "a.example" "A")
+                   (string "https://198.51.100.1/dns-query?dns=" (dns-query-b64 "a.example" "A")))
+                "an unknown bootstrap uses its address")
+  (label-expect (= (doh-url "2001:db8::53" "a.example" "AAAA")
+                   (string "https://[2001:db8::53]/dns-query?dns=" (dns-query-b64 "a.example" "AAAA")))
+                "an ipv6 bootstrap is bracketed")
+  (label-expect (nil? (string/find "name=" (doh-url "223.5.5.5" "a.example" "A"))) "doh does not use the json name query")
+  (label-expect (= (string (dns-query "a.example" 1))
+                   (string (unhex "0000010000010000000000000161076578616d706c650000010001")))
+                "a.example A is the RFC 8484 query bytes")
+  (label-expect (= (dns-query-b64 "a.example" "A") "AAABAAABAAAAAAAAAWEHZXhhbXBsZQAAAQAB")
+                "a.example A is the RFC 8484 dns= value")
+  (label-expect (= (dns-query-b64 "example.com" "A") "AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE")
+                "example.com A is the RFC 8484 dns= value")
+  (label-expect (= (dns-query-b64 "www.github.com" "A") "AAABAAABAAAAAAAAA3d3dwZnaXRodWIDY29tAAABAAE")
+                "www.github.com A is the RFC 8484 dns= value")
+  (label-expect (= (dns-query-b64 "a.example" "AAAA") "AAABAAABAAAAAAAAAWEHZXhhbXBsZQAAHAAB")
+                "a.example AAAA is the RFC 8484 dns= value")
+  (label-expect (= (dns-query-b64 "a.example." "A") "AAABAAABAAAAAAAAAWEHZXhhbXBsZQAAAQAB")
+                "a trailing FQDN dot encodes as a.example")
+  (label-expect (nil? (dns-query-b64 "a..example" "A"))
+                "an empty label is not an RFC 8484 query")
+  (label-expect (dns-name? "a.example.") "a trailing FQDN dot is a DNS name")
+  (label-expect (not (dns-name? "a..example")) "an empty label is not a DNS name")
+  (label-expect (= (dns-message-address (dns-pack-reply "a.example" "A" 0 "203.0.113.10") "a.example" "A")
+                   "203.0.113.10")
+                "a wire A answer is an address")
+  (label-expect (= (dns-message-address (dns-pack-cname "www.github.com" "github.com" "20.247.166.64")
+                                       "www.github.com" "A")
+                   "20.247.166.64")
+                "a CNAME then A plus OPT is an address")
+  (label-expect (nil? (dns-message-address (dns-pack-cname "www.github.com" "github.com" nil)
+                                          "www.github.com" "A"))
+                "a CNAME with no A is no address")
+  (label-expect (= (dns-message-address (dns-pack-cname-ptr "www.github.com" "github.com" "20.247.166.64")
+                                       "www.github.com" "A")
+                   "20.247.166.64")
+                "a compressed CNAME then A plus OPT is an address")
+  (label-expect (nil? (dns-message-address (dns-pack-cname-ptr "www.github.com" "github.com" nil)
+                                          "www.github.com" "A"))
+                "a compressed CNAME with no A is no address")
+  (label-expect (nil? (dns-message-address (dns-pack-pointer-loop) "a.example" "A"))
+                "a pointer loop is no address")
+  (label-expect (nil? (dns-message-address (dns-pack-class "a.example" "A" "203.0.113.10" 3)
+                                          "a.example" "A"))
+                "CLASS CH is no address")
+  (label-expect (nil? (dns-message-address (dns-pack-tc "a.example" "A" "203.0.113.10")
+                                          "a.example" "A"))
+                "a truncated message is no address")
+  (label-expect (nil? (dns-message-address (dns-pack-reply "b.example" "A" 0 "203.0.113.10")
+                                          "a.example" "A"))
+                "a question for another name is no address")
+  (label-expect (nil? (dns-message-address (string " " (dns-pack-reply "a.example" "A" 0 "203.0.113.10"))
+                                          "a.example" "A"))
+                "a leading space before a DNS message is no address")
+  (label-expect (nil? (dns-message-address "no 'dns' query parameter found"))
+                "an alidns 400 body is no address")
+  (label-expect (nil? (dns-message-address "Not Found"))
+                "a yandex 404 body is no address")
+  (label-expect (nil? (dns-message-address (dns-pack-reply "a.example" "A" 3 nil)))
+                "nxdomain is no address")
   (var calls 0)
   (def literal
     (with-dyns [:doh-exchange (fn [_] (++ calls) @{:exit 0 :out ""})]
@@ -1712,10 +2057,10 @@
   (def mark doh-mark)
   (def body
     (string
-      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark
-      "{\"Status\":0}" mark
-      "{\"Status\":3}" mark
-      "{\"Status\":0,\"Answer\":[{\"type\":28,\"data\":\"2001:db8::10\"}]}" mark))
+      (dns-pack-reply "a.example" "A" 0 "203.0.113.10") mark
+      (dns-pack-reply "a.example" "AAAA" 0 nil) mark
+      (dns-pack-reply "b.example" "A" 3 nil) mark
+      (dns-pack-reply "b.example" "AAAA" 0 "2001:db8::10") mark))
   (var argv nil)
   (var udp-n 0)
   (def log @[])
@@ -1754,8 +2099,10 @@
   (label-expect (= (length (filter |(= $ "--fail-early") argv)) 1) "a failed transfer stops the process")
   (label-expect (= (length (filter |(= $ "--resolve") argv)) 4) "every query keeps the pinned address")
   (label-expect (not (nil? (find |(= $ "dns.alidns.com:443:223.5.5.5") argv))) "doh connects to the bootstrap address")
-  (label-expect (not (nil? (find |(= $ "https://dns.alidns.com/dns-query?name=a.example&type=A") argv))) "the first query is A")
-  (label-expect (not (nil? (find |(= $ "https://dns.alidns.com/dns-query?name=b.example&type=AAAA") argv))) "the last query is AAAA")
+  (label-expect (not (nil? (find |(= $ (doh-url "223.5.5.5" "a.example" "A")) argv))) "the first query is A")
+  (label-expect (not (nil? (find |(= $ (doh-url "223.5.5.5" "b.example" "AAAA")) argv))) "the last query is AAAA")
+  (label-expect (not (nil? (find |(= $ "accept: application/dns-message") argv))) "doh asks for a dns message")
+  (label-expect (nil? (find |(= $ "accept: application/dns-json") argv)) "doh does not ask for json")
   (label-expect (nil? (find |(number? (string/find "https://223.5.5.5/" (string $))) argv)) "the certificate name is not the bare address")
   (label-expect (nil? (find |(number? (string/find "203.0.113.9" (string $))) argv)) "the literal is not a query")
   (var url-at nil)
@@ -1772,7 +2119,7 @@
   (def bare (doh-argv "198.51.100.1" ["a.example"]))
   (label-expect (not (nil? (find |(= $ "--fail-early") bare))) "an unknown bootstrap still stops on the first failure")
   (label-expect (nil? (find |(= $ "--resolve") bare)) "an unknown bootstrap has no pinned name")
-  (label-expect (not (nil? (find |(= $ "https://198.51.100.1/dns-query?name=a.example&type=A") bare))) "an unknown bootstrap queries its address")
+  (label-expect (not (nil? (find |(= $ (doh-url "198.51.100.1" "a.example" "A")) bare))) "an unknown bootstrap queries its address")
   (var udp-hosts nil)
   (def missed
     (with-dyns [:doh-exchange (fn [_] @{:exit 60 :out ""})
@@ -1795,8 +2142,8 @@
   (def mark2 doh-mark)
   (def cut
     (string
-      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark2
-      "{\"Status\":0}" mark2))
+      (dns-pack-reply "a.example" "A" 0 "203.0.113.10") mark2
+      (dns-pack-reply "a.example" "AAAA" 0 nil) mark2))
   (var cut-udp nil)
   (def cut-out
     (with-dyns [:doh-exchange (fn [_] @{:exit 28 :out cut :err "curl: (28) Operation timed out"})
@@ -1809,10 +2156,10 @@
   (label-expect (and cut-udp (= (length cut-udp) 1) (= (in cut-udp 0) "b.example")) "dig skips a name that already has an address")
   (def denied
     (string
-      "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"203.0.113.10\"}]}" mark2
-      "{\"Status\":0}" mark2
-      "{\"Status\":3}" mark2
-      "{\"Status\":2}" mark2))
+      (dns-pack-reply "a.example" "A" 0 "203.0.113.10") mark2
+      (dns-pack-reply "a.example" "AAAA" 0 nil) mark2
+      (dns-pack-reply "b.example" "A" 3 nil) mark2
+      (dns-pack-reply "b.example" "AAAA" 2 nil) mark2))
   (var denied-udp nil)
   (def denied-out
     (with-dyns [:doh-exchange (fn [_] @{:exit 0 :out denied})
@@ -1820,17 +2167,18 @@
                               (set denied-udp hosts)
                               @{"b.example" "203.0.113.12"})]
       (resolve-probe-hosts ["a.example" "b.example"] "223.5.5.5")))
-  (label-expect (= (get denied-out "a.example") "203.0.113.10") "status 0 with an address is kept")
-  (label-expect (= (get denied-out "b.example") "203.0.113.12") "a status other than 0 is digged")
-  (label-expect (and denied-udp (= (length denied-udp) 1) (= (in denied-udp 0) "b.example")) "dig is that name only"))
-
-(defn unhex [s]
-  (def b (buffer/new (div (length s) 2)))
-  (var i 0)
-  (while (< i (length s))
-    (buffer/push b (scan-number (string "0x" (string/slice s i (+ i 2)))))
-    (set i (+ i 2)))
-  b)
+  (label-expect (= (get denied-out "a.example") "203.0.113.10") "RCODE 0 with an address is kept")
+  (label-expect (= (get denied-out "b.example") "203.0.113.12") "an RCODE other than 0 is digged")
+  (label-expect (and denied-udp (= (length denied-udp) 1) (= (in denied-udp 0) "b.example")) "dig is that name only")
+  (var text-udp nil)
+  (def text-out
+    (with-dyns [:doh-exchange (fn [_] @{:exit 0 :out "no 'dns' query parameter found"})
+                :udp-lookup (fn [hosts _bootstrap]
+                              (set text-udp hosts)
+                              @{"a.example" "203.0.113.13"})]
+      (resolve-probe-hosts ["a.example"] "223.5.5.5")))
+  (label-expect (= (get text-out "a.example") "203.0.113.13") "a body that is not a DNS message is digged")
+  (label-expect (and text-udp (= (length text-udp) 1) (= (in text-udp 0) "a.example")) "dig runs after a body that is not a DNS message"))
 
 (defn pb-varint [n]
   (def b @"")

@@ -1200,7 +1200,7 @@ stays blacklisted until `match.onboard = true`.
 
 ### 4.13 Planned later, not in 1.0
 
-These rows are after 1.0 (D-0056). Speech is specified in D-0062 and is not in the image. The accelerator rows have no allowlist id, so declaring that hardware fails evaluation.
+These rows are after 1.0 (D-0056). Speech is specified in D-0062. The `janus.edge.speech` switches exist and default off, so a 1.0 image does not start them. The accelerator rows have no allowlist id, so declaring that hardware fails evaluation.
 
 | Item | Bus | Status |
 |------|-----|--------|

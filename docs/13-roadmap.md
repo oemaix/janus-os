@@ -422,7 +422,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | NixOS read-only `/etc` overlay still maturing | boot issues on some releases | pin release; VM test; fallback to tmpfs `/etc` with copied tree |
-| f2fs population without root in Nix sandbox (`sload.f2fs`) has edge cases (xattrs, symlinks) | broken images | golden tests mounting images in VM; erofs fallback for ro partitions |
+| f2fs population without root in Nix sandbox (`sload.f2fs`) has edge cases (xattrs, symlinks) | broken images | golden tests mounting images in VM; the builder populates f2fs (D-0035) |
 | Emulated aarch64 builds are slow for user changes | poor UX | rely on binary cache; document native/cross options; keep Janus-specific packages tiny |
 | Engine upstream churn (sing-box config format) | renderer breakage | pin engine version per release; golden tests |
 | Subscription providers' formats vary wildly | parse failures | normalizer test corpus; `format` override; permissive parsing with warnings |

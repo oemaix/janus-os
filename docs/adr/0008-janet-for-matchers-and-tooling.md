@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; node grouping is refined by ADR-0028 |
 | Date | 2026-09-15 |
 | Affects | 04 §3.1, 07 §3–4, ADR-0002 |
 

@@ -211,7 +211,8 @@ armv7 platform list. A name that catalog does not ask is optional
 `n` (T-0194).
 
 The board implies the architecture. ARM and RISC-V platform symbols
-are not emitted for the Yanyu or for `x86_64-test`.
+are not emitted for the Yanyu, the Intel NUC D54250WYK, or
+`x86_64-test`.
 
 ### 6.1 SoC platforms
 

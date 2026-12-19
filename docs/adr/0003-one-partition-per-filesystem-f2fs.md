@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; `erofs` and `squashfs` fail evaluation (D-0035) |
 | Date | 2026-09-15 |
 | Affects | 03 FR-STO-*, 05 |
 

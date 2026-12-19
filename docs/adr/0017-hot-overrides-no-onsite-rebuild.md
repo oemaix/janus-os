@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; refines 0002 |
 | Date | 2026-09-23 |
 | Affects | 00 G7, 03 FR-OPS-001/007/008/009, 09 §3, 12 §1; refines ADR-0002 |
 

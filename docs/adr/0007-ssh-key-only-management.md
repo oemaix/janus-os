@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; picking a node is refined by ADR-0027 |
 | Date | 2026-09-15 |
 | Affects | 03 FR-ACC-*, 11 §4.1, 12 §3 |
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted |
+| Status | Accepted; refines 0011 |
 | Date | 2026-10-28 |
 | Affects | 07 §6; refines ADR-0011 |
 
