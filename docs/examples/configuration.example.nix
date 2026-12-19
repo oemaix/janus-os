@@ -179,9 +179,9 @@
   # listener is off. The token is one line in secrets/edge-api/<host>.yaml.
   # Recognition is whisper.cpp base. Synthesis is Piper. tts.voice is a
   # locked id ll_CC-name-quality. Recognition fails on the Zero 2 W, the
-  # Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the
+  # Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the
   # Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis
-  # fails on the Zero 2 W, the VisionFive 2, and the Intel NUC
+  # fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC
   # D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the
   # Jiesai S65, and the Khadas VIM1 may enable synthesis only (D-0062). A
   # 1.0 image leaves both

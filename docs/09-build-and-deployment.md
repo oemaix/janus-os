@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-18 |
+| Last updated | 2026-12-19 |
 
 ## 1. Principles
 
@@ -28,8 +28,8 @@
     nixosModules.boards    = ./modules/boards;         # all board profiles
     lib.mkRouter           = import ./lib/mk-router.nix;
     templates.default      = { path = ./templates/default; description = "Janus router"; };
-    packages.<system>      = { janus-cli; janus-tools; docs-options; image-builder; };
-    checks.<system>        = { eval-*; render-golden-*; vm-x86_64-test; build-<board>; };
+    packages.<system>      = { janus-cli; janus-build; docs-options; };
+    checks.<system>        = { eval-*; vm-*; limine-bios; uboot-*; };
     overlays.default       = …;                        # pinned sing-box/xray if nixpkgs lags
     devShells.<system>.default = …;                   # `nix develop`; see the root README
   };
@@ -181,6 +181,25 @@ libmad through roc-toolkit and SoX, so an rpi2 image with Soloist or
 local speech needs the patch. Drop the overlay once the pin's
 `pkgs/by-name/li/libmad/package.nix` fetches commit `9dd96b40` (T-0197).
 
+`foo2zjs` 20210116 writes the build sandbox `PATH` into every installed
+wrapper. That path includes gcc, so a `janus.print` image with a
+`foo2xqx` queue fails `system.forbiddenDependenciesRegexes` (T-0204).
+`mkRouter` rewrites the inserted `PATH` to the package's own `bin`,
+`bc` (it ships `dc`), `pkgs.ghostscript`, `coreutils`, and `gnused`.
+The overlay takes those four from the final package set. An overlay's
+`prev.coreutils` and `prev.gnused` are rebuilt with the final stdenv
+and are not the system packages (T-0204).
+The wrappers call `gs`, `dc`, `basename`, `cat`, `expr`, `sed`, `rm`,
+`head`, and `tr`. `foo2xqx` and `foo2zjs-pstops` are in the package. `make install`
+checks `foomatic-rip` and `ex`. The wrappers do not run them, so those
+stay build inputs. `pkgs.ghostscript` is the CUPS build. Its pname is
+`ghostscript-with-X` because `x11Support` follows `cupsSupport`. The
+queue filter already runs that `gs`. The wrapper uses the same store
+path. `pbmraw` does not open an X server. A second Ghostscript with X
+turned off would sit beside this one. Drop the overlay when
+`pkgs/by-name/fo/foo2zjs/package.nix` no longer copies `$PATH` into
+`*-wrapper`.
+
 A path written into a build script is the package `callPackage` passed.
 On a cross package set that is the board ELF. `nativeBuildInputs`
 splices through `__spliced.buildHost`. The string does not, and an
@@ -278,9 +297,11 @@ Multiple independent guards:
   sources are not on the image, and `/nix` is read-only except during
   that deploy, so the board does not evaluate.
 * `/nix` mounted read-only.
-* No compilers/`stdenv` in the closure: a check derivation asserts that
-  `gcc`, `binutils`, `glibc.dev`, `cmake`, `meson` etc. are not in the
-  runtime closure (`checks.no-build-tools`).
+* No compilers/`stdenv` in the closure: `system.forbiddenDependenciesRegexes`
+  rejects `gcc`, `binutils`, `glibc.dev`, `cmake`, `meson`, and
+  `janus-build` in the runtime closure. `eval-foo2zjs-path` checks the
+  rewritten wrapper `PATH`. `eval-foo2zjs-wrapper` builds `foo2zjs` and
+  checks that closure against the same regexes (T-0204).
 * `janus-build deploy` (build-host tool) uses `--max-jobs 0` and `--substituters
   ""` when pushing a closure, so any missing path is an error rather than a
   build/download attempt on the Board.
@@ -378,10 +399,10 @@ says so and does not resize the table.
 
 | Level | What | Where |
 |-------|------|-------|
-| Evaluation | assertions fire for known-bad configs; option docs render; the rendered Shadowsocks outbound completes a hop to `127.0.0.1` | `checks.eval-*` |
-| Rendering | golden files for engine configs, nftables rulesets, networkd units from fixture configurations | `checks.render-golden-*` |
+| Evaluation | assertions fire for known-bad configs; option docs render; the rendered Shadowsocks outbound completes a hop to `127.0.0.1`; `eval-foo2zjs-wrapper` builds `foo2zjs` and checks the wrapper `PATH` | `checks.eval-*` |
+| Rendering | eval checks read the generated engine configs, nftables rulesets, and networkd units. Golden files are still absent | `checks.eval-*` |
 | VM | `x86_64-test` boots with two virtual NICs. `vm-x86_64-test` checks the mount model. `vm-x86_64-debug` checks the serial root login, the shell after a failed state check, a missing stamp that does not reach multi-user, and a failed grow that still reaches multi-user. `vm-x86_64-slots` checks that `janus.slot` mounts slot A or slot B. `vm-x86_64-net` checks DHCP, NAT, a static DNS answer, and the WAN/LAN firewall. A later player check on this same guest may boot with the player enabled. It does not show a picture (D-0082, Q-0081). | `checks.vm-*` |
-| Board build | each board's image builds in CI (aarch64 daily, others weekly) | `checks.build-<board>` |
+| Board build | `janus-build build` produces `system.build.janusImage`. CI runs the eval checks and the options document | `janus-build build` |
 | Hardware | Tier-1 boards boot-and-route on a lab bench (manual/semi-automated) | release checklist |
 | Chaos | power-cut loop on Tier-1 hardware (NFR-008) | release checklist |
 

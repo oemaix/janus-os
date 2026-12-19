@@ -83,6 +83,29 @@
       if pi1
       then nixpkgs.lib.systems.examples.raspberryPi
       else system;
+    # T-0204. nixpkgs writes the build PATH into every foo2zjs wrapper.
+    # That keeps gcc in the system closure. The wrappers call gs, dc,
+    # basename, cat, expr, sed, rm, head, and tr. Drop this overlay when
+    # pkgs/by-name/fo/foo2zjs/package.nix no longer copies $PATH.
+    foo2zjsOverlay = final: prev: {
+      foo2zjs = prev.foo2zjs.overrideAttrs (old: {
+        postPatch = let
+          # final, not prev: an overlay sees prev.coreutils and
+          # prev.gnused rebuilt with the final stdenv. The system
+          # packages are the bootstrap builds (T-0204).
+          runtime = lib.makeBinPath [
+            final.bc
+            final.ghostscript
+            final.coreutils
+            final.gnused
+          ];
+        in
+          lib.replaceStrings
+          [''sed -e "/BASENAME=/iPATH=$out/bin:$PATH" -i *-wrapper *-wrapper.in'']
+          [''sed -e "/BASENAME=/iPATH=$out/bin:${runtime}" -i *-wrapper *-wrapper.in'']
+          old.postPatch;
+      });
+    };
   in
     nixpkgs.lib.nixosSystem (
       {
@@ -157,24 +180,28 @@
           ++ lib.optional cross {
             nixpkgs.buildPlatform = buildSystem;
           }
-          ++ lib.optional (cross || arm32) {
-            # T-0131. nixpkgs builds cronet-go with the build platform's
-            # wrapped clang and the host triple. Drop that overlay when
-            # https://github.com/NixOS/nixpkgs/issues/599930 is fixed.
-            # T-0197. Drop the libmad patch when the pin fetches 9dd96b40.
-            nixpkgs.overlays =
-              lib.optional cross (_final: prev: {
-                sing-box = prev.sing-box.override {
-                  withNaiveOutbound = false;
-                  withStaticCronet = false;
-                };
-              })
-              ++ lib.optional arm32 (_final: prev: {
-                libmad = prev.libmad.overrideAttrs (old: {
-                  patches = (old.patches or []) ++ [../pkgs/libmad-cmake-and.patch];
+          ++ [
+            {
+              # T-0131. nixpkgs builds cronet-go with the build platform's
+              # wrapped clang and the host triple. Drop that overlay when
+              # https://github.com/NixOS/nixpkgs/issues/599930 is fixed.
+              # T-0197. Drop the libmad patch when the pin fetches 9dd96b40.
+              # T-0204. foo2zjs is every board. The other two stay conditional.
+              nixpkgs.overlays =
+                [foo2zjsOverlay]
+                ++ lib.optional cross (_final: prev: {
+                  sing-box = prev.sing-box.override {
+                    withNaiveOutbound = false;
+                    withStaticCronet = false;
+                  };
+                })
+                ++ lib.optional arm32 (_final: prev: {
+                  libmad = prev.libmad.overrideAttrs (old: {
+                    patches = (old.patches or []) ++ [../pkgs/libmad-cmake-and.patch];
+                  });
                 });
-              });
-          };
+            }
+          ];
       }
       // lib.optionalAttrs (!cross && !pi1) {inherit system;}
     );

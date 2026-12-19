@@ -13412,6 +13412,193 @@ in {
         grep -q 'if(ASO AND FALSE)' CMakeLists.txt
         echo ok > "$out"
       '';
+  # T-0204. The wrapper PATH is the package bin plus gs, dc, and the
+  # shell tools. It is not the build sandbox. The same rewrite applies
+  # on a native x86_64 image and on a cross rpi1 image. An emulated Pi 1
+  # builds on the board, so the store name omits the vendor triple.
+  # The path strings are discarded so this check stays evaluation.
+  eval-foo2zjs-path = let
+    host = name: extra:
+      mk (
+        [
+          {
+            janus.hardware.board = name;
+            janus.access.ssh.authorizedKeys = [key];
+          }
+        ]
+        ++ extra
+      );
+    pathOf = x: builtins.unsafeDiscardStringContext (toString (lib.getBin x));
+    patchOf = os: builtins.unsafeDiscardStringContext os.pkgs.foo2zjs.drvAttrs.postPatch;
+    forbidden = os:
+      pkgs.writeText "foo2zjs-forbidden" (
+        lib.concatStringsSep "\n" os.config.system.forbiddenDependenciesRegexes
+      );
+    check = label: os: ''
+      text=${lib.escapeShellArg (patchOf os)}
+      line=$(printf '%s\n' "$text" | grep 'iPATH=$out/bin:' | head -1)
+      if [ -z "$line" ]; then
+        echo "${label} foo2zjs postPatch has no wrapper PATH (T-0204)" >&2
+        exit 1
+      fi
+      case "$line" in
+        'sed -e "/BASENAME=/iPATH=$out/bin:/nix/store/'*) ;;
+        *)
+          echo "${label} foo2zjs wrapper PATH does not start at the package bin (T-0204)" >&2
+          exit 1
+          ;;
+      esac
+      case "$line" in
+        *'$PATH'*)
+          echo "${label} foo2zjs wrapper still copies the build PATH (T-0204)" >&2
+          exit 1
+          ;;
+      esac
+      while read -r dir; do
+        store=$(basename "$(dirname "$dir")")
+        if grep -E -q -f ${forbidden os} <<< "$store"; then
+          echo "${label} foo2zjs wrapper PATH names $store (T-0204)" >&2
+          exit 1
+        fi
+      done < <(printf '%s\n' "$line" | tr ':' '\n')
+      for need in ${lib.concatMapStringsSep " " (p: lib.escapeShellArg "${pathOf p}/bin") [
+        os.pkgs.bc
+        os.pkgs.ghostscript
+        os.pkgs.coreutils
+        os.pkgs.gnused
+      ]}; do
+        case "$line" in
+          *"$need"*) ;;
+          *)
+            echo "${label} foo2zjs wrapper PATH misses $need (T-0204)" >&2
+            exit 1
+            ;;
+        esac
+      done
+    '';
+    x86 = mk [base];
+    rpi1 = host "rpi1" [];
+    rpi1Emu = host "rpi1" [{janus.build.strategy = "emulated";}];
+    rpi2 = host "rpi2" [];
+    rpi4 = host "rpi4" [];
+    rpi4Cross = host "rpi4" [{janus.build.strategy = "cross";}];
+    vf2 = host "visionfive2" [];
+    nixpkgsFoo = "${self.inputs.nixpkgs}/pkgs/by-name/fo/foo2zjs/package.nix";
+  in
+    assert x86.pkgs.foo2zjs.stdenv.hostPlatform.system == "x86_64-linux";
+    assert rpi1.pkgs.foo2zjs.stdenv.hostPlatform.system == "armv6l-linux";
+    assert rpi1Emu.pkgs.foo2zjs.stdenv.hostPlatform.system == "armv6l-linux";
+    assert rpi1Emu.pkgs.stdenv.buildPlatform.system == "armv6l-linux";
+    assert rpi2.pkgs.foo2zjs.stdenv.hostPlatform.system == "armv7l-linux";
+    assert rpi4.pkgs.foo2zjs.stdenv.hostPlatform.system == "aarch64-linux";
+    assert rpi4Cross.pkgs.foo2zjs.stdenv.hostPlatform.system == "aarch64-linux";
+    assert vf2.pkgs.foo2zjs.stdenv.hostPlatform.system == "riscv64-linux";
+      pkgs.runCommand "eval-foo2zjs-path" {} ''
+        if grep -q 'iPATH=$out/bin:$PATH' ${nixpkgsFoo}; then
+          :
+        elif grep -E -q 'iPATH=.*\$PATH' ${nixpkgsFoo}; then
+          echo "nixpkgs foo2zjs still copies the build PATH with a different line; update the Janus overlay (T-0204)" >&2
+          exit 1
+        else
+          echo "nixpkgs foo2zjs no longer copies the build PATH; remove the Janus overlay (T-0204)" >&2
+          exit 1
+        fi
+        ${check "x86_64" x86}
+        ${check "rpi4" rpi4}
+        ${check "rpi1" rpi1}
+        ${check "rpi1 emulated" rpi1Emu}
+        ${check "rpi2" rpi2}
+        ${check "rpi4 cross" rpi4Cross}
+        ${check "visionfive2" vf2}
+        echo ok > "$out"
+      '';
+  # T-0204. The installed wrappers keep the rewritten PATH, and the
+  # foo2zjs closure stays off system.forbiddenDependenciesRegexes.
+  # x86_64 is the native package. rpi1 is the cross package whose
+  # unfixed closure ends in armv6l-unknown-linux-gnueabihf-gcc.
+  eval-foo2zjs-wrapper = let
+    host = name: extra:
+      mk (
+        [
+          {
+            janus.hardware.board = name;
+            janus.access.ssh.authorizedKeys = [key];
+          }
+        ]
+        ++ extra
+      );
+    pathOf = x: builtins.unsafeDiscardStringContext (toString (lib.getBin x));
+    forbidden = os:
+      pkgs.writeText "foo2zjs-forbidden" (
+        lib.concatStringsSep "\n" os.config.system.forbiddenDependenciesRegexes
+      );
+    inspect = label: os: let
+      pkg = os.pkgs.foo2zjs;
+      closure = pkgs.closureInfo {rootPaths = [pkg];};
+    in ''
+      pkg=${pkg}
+      for wrap in "$pkg"/bin/*wrapper; do
+        line=$(grep '^PATH=' "$wrap" | head -1)
+        if [ -z "$line" ]; then
+          echo "${label} $wrap has no PATH (T-0204)" >&2
+          exit 1
+        fi
+        case "$line" in
+          PATH=$pkg/bin:*) ;;
+          *)
+            echo "${label} $wrap PATH does not start at the package bin (T-0204)" >&2
+            exit 1
+            ;;
+        esac
+        case "$line" in
+          *'$PATH'*)
+            echo "${label} $wrap still copies the build PATH (T-0204)" >&2
+            exit 1
+            ;;
+        esac
+        while read -r dir; do
+          store=$(basename "$(dirname "$dir")")
+          if grep -E -q -f ${forbidden os} <<< "$store"; then
+            echo "${label} $wrap PATH names $store (T-0204)" >&2
+            exit 1
+          fi
+        done < <(printf '%s\n' "$line" | tr ':' '\n')
+        for need in ${lib.concatMapStringsSep " " (p: lib.escapeShellArg "${pathOf p}/bin") [
+        os.pkgs.bc
+        os.pkgs.ghostscript
+        os.pkgs.coreutils
+        os.pkgs.gnused
+      ]}; do
+          case "$line" in
+            *"$need"*) ;;
+            *)
+              echo "${label} $wrap PATH misses $need (T-0204)" >&2
+              exit 1
+              ;;
+          esac
+        done
+      done
+      while read -r store; do
+        if grep -E -q -f ${forbidden os} <<< "$(basename "$store")"; then
+          echo "${label} foo2zjs closure keeps $store (T-0204)" >&2
+          exit 1
+        fi
+      done < ${closure}/store-paths
+    '';
+    x86 = mk [base];
+    rpi1 = host "rpi1" [];
+  in
+    pkgs.runCommand "eval-foo2zjs-wrapper" {
+      nativeBuildInputs = [pkgs.bash pkgs.coreutils pkgs.gnugrep];
+    } ''
+      ${inspect "x86_64" x86}
+      ${inspect "rpi1" rpi1}
+      ${x86.pkgs.foo2zjs}/bin/foo2xqx-wrapper -V >/dev/null
+      printf '%%!PS\n/Times-Roman findfont 12 scalefont setfont\n72 720 moveto (janus) show\nshowpage\n' \
+        | ${x86.pkgs.foo2zjs}/bin/foo2xqx-wrapper -p a4 -n 1 > job
+      test -s job
+      echo ok > "$out"
+    '';
   # T-0198. The cross build script runs buildPackages. The image links
   # stay the board bash and coreutils. The firmware check does too.
   # riscv64 defaults to cross. aarch64 does so only when strategy is cross.

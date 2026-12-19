@@ -31,7 +31,7 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0023](0023-maintenance-passphrase-sops.md) | Maintenance page passphrase is a per-host sops file | Accepted; refines 0022 |
 | [0024](0024-release-trains.md) | Release trains are branches; versions are tags | Accepted; refines 0018 |
 | [0025](0025-tun-gvisor-stack.md) | tun runs the gvisor stack | Accepted; refines 0011 |
-| [0026](0026-explicit-groups.md) | Explicit groups omit the implicit Auto and subscription groups | Accepted; refines 0006 |
+| [0026](0026-explicit-groups.md) | Explicit groups omit the implicit Auto and subscription groups | Superseded by ADR-0028 |
 | [0027](0027-node-labels.md) | The operator configures labels; the engine still receives a group | Accepted; the *13* item has landed; refines 0006; value kinds and failover refined by 0028; the latency probe is refined by 0030 |
 | [0028](0028-label-types-and-selectors.md) | Label types, selectors, and region codes | Accepted; the protocol label values are refined by 0029; the latency probe is refined by 0030; an HTTP bind failure leaves the mark (T-0101) |
 | [0029](0029-subscription-protocols-the-engine-cannot-speak.md) | Subscription protocols the engine cannot speak | Accepted; refines 0006 and 0028; transports xray 26 removed are refined by 0031 |

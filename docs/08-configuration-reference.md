@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -169,10 +169,10 @@ a 1.0 image. The programs run on the CPU (D-0062).
 `nix flake update` moves the lock. A pin that is not a release fails
 the update (T-0020).
 
-Recognition fails evaluation on the Zero 2 W, the Pi 2, the Pi 3, Le
+Recognition fails evaluation on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le
 Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel
 NUC D54250WYK, and the Khadas VIM1.
-Synthesis fails evaluation on the Zero 2 W, the VisionFive 2, and the
+Synthesis fails evaluation on the Zero 2 W, the Pi 1, the VisionFive 2, and the
 Intel NUC D54250WYK. The
 Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the
 Khadas VIM1 may enable synthesis only. The ROCK Pi 4C, the Pi 4, the NanoPi R4S, the Yanyu,

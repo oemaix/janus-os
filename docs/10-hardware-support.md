@@ -1362,8 +1362,10 @@ enumerates as a USB printer a row already names.
 `usblp` stays unbound. CUPS and `ipp-usb` use libusb. `cups-browsed`
 is not installed. Scanning is not this class. HPLIP is not installed.
 Ghostscript is installed only when a referenced row needs it.
-`foo2zjs` and `brlaser` follow the same rule. `ipp-usb` is installed
-when a referenced row is driverless.
+`foo2zjs` and `brlaser` follow the same rule. The `foo2zjs` wrappers
+name `gs`, `dc`, and the shell tools they run. They do not keep the
+compiler (T-0204). `ipp-usb` is installed when a referenced row is
+driverless.
 
 A `foo2xqx` row with a fleet file loads that file through the CUPS USB
 backend whenever its USB id appears without `FWVER` in the device id.
@@ -1516,5 +1518,5 @@ Figures are targets to validate on the bench, not guarantees.
 
 1. Create `modules/boards/<name>.nix` with the fields listed in §3.
 2. Add the board to `janus.hardware.board` enum and to this matrix.
-3. Add `checks.build-<name>`; for Tier 1/2 add a lab boot test entry.
+3. Add an eval check for the new board profile; for Tier 1/2 add a lab boot test entry.
 4. Document quirks and default port naming in this file.
