@@ -75,8 +75,18 @@ Notes:
   not shrink. Space past the cap stays free. `JANUS_STATE.size` replaces
   the 512 MiB written into the image and is not the cap (D-0049).
   Every boot moves the backup GPT and then publishes the partition table
-  again, and waits until the state partuuid exists, including when the
-  partition is already at the cap. On the Le Potato image, the Bestv
+  again, and waits up to 60 seconds until the state partuuid exists,
+  including when the partition is already at the cap. After that publish
+  the same wait runs until the node returns. Recover and the full check
+  wait up to 60 seconds if the node disappears, and a reformat waits up
+  to 60 seconds for the `JANUS_STATE` label. With slots, grow waits up
+  to 60 seconds for `/dev/disk/by-janus`. The wait is the
+  same on every board and ends as soon as the node exists. Sixty
+  seconds is the wait while the node is absent. After the table is
+  published, and for the slot links, the loop also waits for
+  consecutive sightings, so that path can take a little longer than
+  60 seconds (D-0049, T-0207). udev publishes `/dev/disk/by-partuuid` from the kernel
+  `PARTUUID` as well as from blkid. On the Le Potato image, the Bestv
   R3300-L / Jiesai S65 image, and the Khadas VIM1 image that move leaves
   sector 1 unchanged (D-0055, D-0088, D-0091).
 
@@ -148,7 +158,8 @@ dedicated service users with `StateDirectory=` in their units.
 * Every boot runs `fsck.f2fs -a --no-kernel-check` on `JANUS_STATE`.
   That repairs a checkpoint the kernel marked bad. It does not scan the
   volume. A full `fsck.f2fs -f` runs only on the maintenance reboot when
-  `janus.system.reboot.fsck` is set, and that check stops after 30 minutes.
+  `janus.system.reboot.fsck` is set. That unit stops after 30 minutes,
+  including the partuuid waits, which end as soon as the node exists.
   Hitting that cap fails the boot and does not reformat.
   The on-disk request is removed before that check, so a check that does
   not finish is not repeated (D-0049).
@@ -157,7 +168,9 @@ dedicated service users with `StateDirectory=` in their units.
   "halt"`, default `reformat`) so the router still comes up (FR-OPS-005).
   A timeout, a slow mount, or a missing block device is not that failure.
   Status 4 or 255 is checked again once the block device is present, and
-  the policy runs only when that second result is still 4 or 255. A failed
+  the policy runs only when that second result is still 4 or 255. If the
+  node disappeared, recover waits up to 60 seconds for it to return and
+  does not reformat while it is absent (T-0207). A failed
   `janus-grow-state` does not skip the check. The event is logged to the
   HMI (if any) and to the journal after the boot.
 

@@ -37,7 +37,7 @@ this bench has tried is *24*.
 | **Libre Computer Le Potato (AML-S905X-CC)** | S905X · aarch64 | 1× 100 MbE | 1 | Owner's lab. Mainline U-Boot FIP at sector 1 (`u-boot.gxl.sd.bin`); DOS table plus a backup GPT (§3.6, D-0055). eMMC or SD. Lab peripherals: Fibocom NL668 as USB Ethernet (§4.2), RTL8188CUS as the station and RTL8188GU as the access point (§4.4, *24*), CSR Bluetooth. |
 | **StarFive VisionFive 2** | JH7110 · riscv64 | 2× 1 GbE | 3 | Needs recent kernel. U-Boot 2026.04 runs from QSPI (D-0047). One GPT image for SD, eMMC, and NVMe. Boot order is eMMC, then SD, then NVMe. No binary cache. v1.3B clocks both MACs from the Motorcomm PHY. The kernel keeps that receive clock running so the DMA reset can finish with no link. |
 | **Raspberry Pi 2 (v1.1)** | BCM2836 · armv7l | 1× 100 MbE | 3 | 32-bit; no cache; RPi 2 v1.2 is BCM2837 and uses the `rpi3` profile. The boot file is `bcm2836-rpi-2-b.dtb` from the flat `dtbs/` directory (T-0199). |
-| **Raspberry Pi 1 Model B** (`rpi1`) | BCM2835 · armv6l | 1× 100 MbE (LAN9512) | — | After 1.0 (§3.14, D-0095). The unit is in the lab. Rev 1 and rev 2 share one image. Model A, A+, B+, Zero, and CM1 are not this profile. The image has not been booted. |
+| **Raspberry Pi 1 Model B** (`rpi1`) | BCM2835 · armv6l | 1× 100 MbE (LAN9512) | — | After 1.0 (§3.14, D-0095). The unit is in the lab. Rev 1 and rev 2 share one image. Model A, A+, B+, Zero, and CM1 are not this profile. The first lab boot reached login. The fixed image has not been rebooted. |
 | **Yanyu STX-R19F** (`yanyu-stx-r19f`) | Intel Celeron J1900 (Bay Trail-D) · x86_64 | 4× Intel 82583V GbE on PCIe, SATA SSD. DB15 VGA. No Wi-Fi, Bluetooth, or WWAN. | 1 | Lab reference x86 board. Legacy AMI BIOS, 4 GiB RAM. VGA has no audio. The lab OpenWrt install uses GRUB. The Janus image uses Limine. Case labels in §3.1. |
 | **Bestv R3300-L** (`bestv-r3300-l`) | S905L · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). One `eth0`. The profile does not choose a WAN, a RAM size, or a CMA size. U-Boot `p212` FIP at sector 1, `meson-gxl-s905x-p212.dtb`, DOS table and backup GPT. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area, plus an infrared receiver. Other RAM sizes exist. The RTL8189FTV stays undeclared. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
 | **Jiesai S65** (`jiesai-s65`) | S905L-B · aarch64 | 1× 100 MbE. HDMI. | — | After 1.0 (§3.9, D-0046, D-0088). The same image and the same Ethernet profile. The lab unit has 1 GiB RAM and a 7456 MiB eMMC user area. Other RAM sizes exist. This unit has no radio. The image does not depend on Wi-Fi. The image has not been booted. Writing it to the eMMC bricks the unit (D-0089). |
@@ -645,7 +645,9 @@ are GPIOs. Pins 7, 11, and 12 are not (T-0178).
 This board is after 1.0 (D-0095, FR-HW-016). It is not Tier 1, Tier 2,
 or Tier 3, so 1.0 does not include it (D-0046). The profile is in the
 tree and `lib.mkRouter` accepts the board id `rpi1`. The unit is in
-the lab. The Janus image has not been booted on it (*24*). `rpi2` stays
+the lab. The first lab boot reached login. `JANUS_STATE` stayed at the
+flashed 512 MiB, and the Go secrets binaries died with `SIGILL`. The
+fixed image has not been rebooted (*24*). `rpi2` stays
 the BCM2836 board. A Pi 2 v1.2 stays `rpi3`.
 
 The Model B is the 2012 board: BCM2835, one ARM1176JZF-S, one SMSC
@@ -660,7 +662,8 @@ The system is `armv6l-linux`. Every build sets
 `nixpkgs.hostPlatform` to the nixpkgs `raspberryPi` platform:
 `-march=armv6kz` and `-mfpu=vfpv2`, including `emulated` and
 `native`. A bare `armv6l-linux` string leaves those flags unset.
-An `armv7l` image does not boot (T-0194). Nixpkgs starts that kernel from `bcm2835_defconfig`. `preferBuiltin`
+An `armv7l` image does not boot (T-0194). Go binaries use `GOARM=6`
+from that platform (T-0208). Nixpkgs starts that kernel from `bcm2835_defconfig`. `preferBuiltin`
 is true on ARM, so a defconfig `y` stays built in. The cut stays on that NixOS kernel
 (D-0051). There is no vendor `linux-rpi` tree in this image.
 
@@ -1510,7 +1513,7 @@ both match fields are omitted (T-0196).
 | Yanyu STX-R19F | untested; four native GbE ports | untested | J1900 has no AES-NI; expect ChaCha to beat AES |
 | Intel NUC D54250WYK | untested; one native GbE | untested | The image has not been booted. |
 | Khadas VIM1 | untested; one 100 MbE | untested | The image has not been booted. Original and V14 share the 768 MHz FIP. |
-| Raspberry Pi 1 Model B | untested; one 100 MbE | untested | The image has not been booted. ARM1176, 256 MiB or 512 MiB. |
+| Raspberry Pi 1 Model B | untested; one 100 MbE | untested | The first lab boot reached login. ARM1176, 256 MiB or 512 MiB. |
 
 Figures are targets to validate on the bench, not guarantees.
 

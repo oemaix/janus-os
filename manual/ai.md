@@ -190,10 +190,11 @@ Read this file before answering a question about using Janus OS.
   and does not scan the volume. `janus.system.reboot.schedule` is off
   unless set to `monthly`, `yearly`, or a five-field cron whose
   day-of-week is `*`. `janus.system.reboot.fsck = true` runs a full
-  check on that reboot only. It stops after 30 minutes. Hitting that
-  cap fails the boot and does not reformat. The request is removed
-  before the check, so a check that does not finish is not repeated
-  (D-0049).
+  check on that reboot only. That unit stops after 30 minutes,
+  including the partuuid waits, which end as soon as the node exists.
+  Hitting that cap fails the boot and does not reformat. The request
+  is removed before the check, so a check that does not finish is not
+  repeated (D-0049).
 - A Waveshare 1.3" OLED HAT on a Raspberry Pi Zero 2 W, a Raspberry Pi 3,
   or a Raspberry Pi 4 is a status panel. It runs `janus proxy refresh`,
   `janus reboot`, and `janus reset --state --yes`. It does not choose a
@@ -272,8 +273,9 @@ Read this file before answering a question about using Janus OS.
   built in. The initrd lists `mmc_block` only. `MMC_SDHCI_IPROC` stays
   `n`. The profile names `eth0`
   and does not set `mem=`. The header is 26-pin, so heartbeat fails.
-  `match.onboard` fails. Speech fails. The player fails. The image has
-  not been booted.
+  `match.onboard` fails. Speech fails. The player fails. Go binaries
+  use `GOARM=6`. The first boot reached login. The fixed image has not
+  been rebooted.
 - Raspberry Pi 2 v1.1 (`rpi2`) and StarFive VisionFive 2 are Tier 3.
   `janus.build.strategy` defaults to `cross` for them. `lib.mkRouter`
   takes `buildSystem`. Pure evaluation defaults it to `x86_64-linux`.

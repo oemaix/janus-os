@@ -24,6 +24,9 @@
   # backup header is at the last sector. partx can add a partition without
   # copying that property. On a plain GPT disk blkid's UUID is the same
   # GUID, so that key restores the link after the table is published again.
+  # The same kernel symlink is installed on every board: blkid on a slow
+  # first boot can leave by-partuuid missing after the partition node
+  # already exists (T-0207).
   slotLinkRules = ''
     ACTION=="add|change", SUBSYSTEM=="block", IMPORT{cmdline}="janus.slot"
     ACTION=="add|change", SUBSYSTEM=="block", ENV{janus.slot}!="b", ENV{PARTUUID}=="${rootPartUuid}", SYMLINK+="disk/by-janus/root"
@@ -62,9 +65,16 @@
     }
   '';
 
+  # 600 * 0.1 s = 60 s. The loop ends as soon as the node exists, so a
+  # fast board does not sit out the cap. Five seconds ended before
+  # mmc_block and udev published the partuuid (T-0207). The same wait
+  # runs on every board, including after the table is published again,
+  # when the node disappears, when the label is rewritten, and when
+  # slot links are published.
+  stateAppearTries = 600;
   waitForState = ''
     dev=/dev/disk/by-partuuid/${statePartUuid}
-    for _ in $(seq 1 50); do
+    for _ in $(seq 1 ${toString stateAppearTries}); do
       [ -b "$dev" ] && break
       sleep 0.1
     done
@@ -83,7 +93,7 @@
     part=$(readlink -f "$dev")
     echo change > "/sys/class/block/''${part##*/}/uevent" || true
     label=/dev/disk/by-label/JANUS_STATE
-    for _ in $(seq 1 50); do
+    for _ in $(seq 1 ${toString stateAppearTries}); do
       [ -e "$label" ] && break
       sleep 0.1
     done
@@ -183,7 +193,7 @@
           link=/dev/disk/by-janus/$name
           seen=0
           stable=0
-          for _ in $(seq 1 50); do
+          for _ in $(seq 1 ${toString stateAppearTries}); do
             if [ -b "$link" ]; then
               seen=$((seen + 1))
               if [ "$seen" -ge 2 ]; then
@@ -212,7 +222,7 @@
     dev=/dev/disk/by-partuuid/${statePartUuid}
     boot=/dev/disk/by-label/JANUS_BOOT
     found=""
-    for _ in $(seq 1 50); do
+    for _ in $(seq 1 ${toString stateAppearTries}); do
       if [ -b "$dev" ]; then
         found=$dev
         break
@@ -264,7 +274,7 @@
       fi
       seen=0
       stable=0
-      for _ in $(seq 1 50); do
+      for _ in $(seq 1 ${toString stateAppearTries}); do
         if [ -b "$dev" ]; then
           seen=$((seen + 1))
           if [ "$seen" -ge "$need" ]; then
@@ -473,14 +483,12 @@ in {
     boot.initrd.supportedFilesystems = ["f2fs" "vfat"];
     boot.initrd.availableKernelModules = ["f2fs" "vfat" "nls_cp437" "nls_iso8859_1"];
 
-    boot.initrd.services.udev.rules = mkIf (cfg.slots.enable || amlogicSd) (
-      lib.optionalString cfg.slots.enable slotLinkRules
-      + lib.optionalString amlogicSd partUuidRule
-    );
-    services.udev.extraRules = mkIf (cfg.slots.enable || amlogicSd) (
-      lib.optionalString cfg.slots.enable slotLinkRules
-      + lib.optionalString amlogicSd partUuidRule
-    );
+    boot.initrd.services.udev.rules =
+      partUuidRule
+      + lib.optionalString cfg.slots.enable slotLinkRules;
+    services.udev.extraRules =
+      partUuidRule
+      + lib.optionalString cfg.slots.enable slotLinkRules;
 
     environment.etc."janus/slots.json" = mkIf cfg.slots.enable {
       text = builtins.toJSON {
@@ -519,21 +527,23 @@ in {
         if amlogicSd
         then [gptFix pkgs.util-linux pkgs.coreutils]
         else [pkgs.gptfdisk pkgs.util-linux pkgs.coreutils];
-      serviceConfig.Type = "oneshot";
+      serviceConfig = {
+        Type = "oneshot";
+        # The first-appearance wait can take 60 s, then sgdisk and two
+        # udev settles. After the table is published the node can take
+        # another 60 s to return, twice if the partition grows. With
+        # slots, each slot link can take 60 s, and that wait runs twice.
+        # The systemd default of 90 s and a 5 min cap are both too short
+        # (T-0207).
+        TimeoutStartSec = "10min";
+      };
       script =
         if amlogicSd
         then amlogicGrow
         else ''
           set -eu
-          dev=/dev/disk/by-partuuid/${statePartUuid}
-          for _ in $(seq 1 50); do
-            [ -b "$dev" ] && break
-            sleep 0.1
-          done
-          if [ ! -b "$dev" ]; then
-            echo "<3>janus: JANUS_STATE did not appear" > /dev/kmsg
-            exit 1
-          fi
+          ${waitSlotLinks}
+          ${waitForState}
           part=$(readlink -f "$dev")
           parent=$part
           while [ "''${parent%[0-9]}" != "$parent" ]; do
@@ -581,7 +591,7 @@ in {
             fi
             seen=0
             stable=0
-            for _ in $(seq 1 50); do
+            for _ in $(seq 1 ${toString stateAppearTries}); do
               if [ -b "$dev" ]; then
                 seen=$((seen + 1))
                 if [ "$seen" -ge "$need" ]; then
@@ -629,9 +639,11 @@ in {
           # max_sectors is state.maximumSize. A smaller cap does not shrink.
           max_sectors=${toString stateMaxSectors}
           if [ $((end - start + 1)) -ge "$max_sectors" ]; then
+            wait_slot_links
             exit 0
           fi
           if [ $((last - end)) -le 2048 ]; then
+            wait_slot_links
             exit 0
           fi
           want=$((start + max_sectors - 1))
@@ -639,6 +651,7 @@ in {
             want=$last
           fi
           if [ "$want" -le "$end" ]; then
+            wait_slot_links
             exit 0
           fi
           sgdisk \
@@ -649,13 +662,14 @@ in {
             -u "''${partNum}:4a414e55-5300-4000-8000-000000000004" \
             "$parent"
           publish_state
+          wait_slot_links
         '';
     };
 
     # -a repairs a checkpoint the kernel marked bad. It does not scan the
     # volume. --no-kernel-check skips the 30-day full scan inside fsck.f2fs.
     # 15 min bounds a stuck card. A full check has its own unit and stops
-    # after 30 minutes.
+    # after 30 minutes, including the partuuid waits.
     boot.initrd.systemd.services.janus-state-recover = {
       description = "Repair or reformat the Janus state partition";
       requiredBy = ["local-fs-pre.target"];
@@ -683,7 +697,7 @@ in {
         # filesystem, so it must not select the corruption policy.
         wait_state_back() {
           echo "<4>janus: JANUS_STATE block device disappeared; waiting" > /dev/kmsg
-          for _ in $(seq 1 50); do
+          for _ in $(seq 1 ${toString stateAppearTries}); do
             [ -b "$dev" ] && return 0
             sleep 0.1
           done
@@ -779,7 +793,8 @@ in {
     # Runs only when recover copied /var/lib/janus/full-fsck into /run.
     # The on-disk request is removed before fsck -f, so a stopped check
     # is not repeated and does not reformat. 30 minutes covers a 4 GiB
-    # state partition and a 64 GiB one. Hitting the cap fails this boot.
+    # state partition and a 64 GiB one, including the partuuid waits,
+    # which end as soon as the node exists. Hitting the cap fails this boot.
     boot.initrd.systemd.services.janus-state-fsck-full = {
       description = "Full check of the Janus state partition";
       requiredBy = ["local-fs-pre.target"];
@@ -803,7 +818,7 @@ in {
         # unit without mkfs.
         wait_state_back() {
           echo "<4>janus: JANUS_STATE block device disappeared; waiting" > /dev/kmsg
-          for _ in $(seq 1 50); do
+          for _ in $(seq 1 ${toString stateAppearTries}); do
             [ -b "$dev" ] && return 0
             sleep 0.1
           done

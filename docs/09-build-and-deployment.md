@@ -145,7 +145,7 @@ router go through hot overrides instead.
 |-------|--------|--------------|------------------------|
 | RPi 3/4, RPi Zero 2 W, NanoPi R4S, ROCK Pi 4C, Le Potato, Bestv R3300-L, Jiesai S65, Khadas VIM1 | `aarch64-linux` | cache.nixos.org | `boot.binfmt.emulatedSystems = ["aarch64-linux"]` on x86_64 host (transparent, slow for local builds but most packages come from cache) **or** native aarch64 builder **or** cross (`pkgsCross.aarch64-multiplatform`) |
 | RPi 2 (BCM2836) | `armv7l-linux` | none (community only) | cross-compilation required; expect long builds; Tier 3 |
-| RPi 1 Model B (BCM2835) | `armv6l-linux` | none | cross-compilation; the host platform is `armv6kz` with VFPv2 (D-0095). After 1.0. The image has not been booted. |
+| RPi 1 Model B (BCM2835) | `armv6l-linux` | none | cross-compilation; the host platform is `armv6kz` with VFPv2, and Go binaries use `GOARM=6` (D-0095, T-0208). After 1.0. The first lab boot reached login. The fixed image has not been rebooted. |
 | VisionFive 2 | `riscv64-linux` | none | cross-compilation; Tier 3 |
 | Yanyu STX-R19F and the test target | `x86_64-linux` | yes | native on the build host. The STX-R19F image boots with Limine on legacy BIOS, not UEFI. |
 | Intel NUC D54250WYK | `x86_64-linux` | yes | native on the build host. The image installs Limine for legacy BIOS and for UEFI (D-0092). Secure Boot must be off. |
@@ -158,6 +158,14 @@ Every Pi 1 build sets `nixpkgs.hostPlatform` to `armv6kz` with VFPv2,
 including `"emulated"` and `"native"` (D-0095). A bare `armv6l-linux`
 string leaves those flags unset. Users with an aarch64 machine set
 `"native"`.
+
+nixpkgs `buildGoModule` copies `GOOS` and `GOARCH` from the host
+platform and leaves `GOARM` unset. A cross build then keeps the build
+compiler default `GOARM=7`. The Pi 1 needs `GOARM=6`. `mkRouter`
+overlays the Go builders so `GOARM` follows `stdenv.hostPlatform.go`
+on every board, including after `buildGoModule.override` (T-0208).
+Drop the overlay when that builder inherits `GOARM` with `GOOS` and
+`GOARCH`.
 
 A cross image does not build nixpkgs' `cronet-go`. That package's
 `build-naive` passes the host triple to the build platform's wrapped

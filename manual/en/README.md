@@ -18,7 +18,8 @@ StarFive VisionFive 2, and the Yanyu STX-R19F
 D54250WYK, the Khadas VIM1, and the Raspberry Pi 1 Model B. The NUC
 image installs Limine for legacy BIOS and for UEFI. The VIM1 image
 installs the Khadas VIM1 firmware. The Pi 1 image is armv6l. Rev 1
-and rev 2 share it. This bench has not booted those three boards. `janus` and `janus-build`
+and rev 2 share it. This bench has not booted the NUC or the VIM1.
+The Pi 1 first boot reached login. `janus` and `janus-build`
 implement the phase 1 commands, plus proxy, DNS, fleet, status, backup,
 deploy, and the connection audit. `janus --help` and `janus-build --help`
 print that command list. `--usage` prints the same text.
@@ -342,10 +343,10 @@ A maintenance reboot is off. Set `janus.system.reboot.schedule` to
 `monthly`, `yearly`, or a five-field cron whose last field is `*`.
 `monthly` is 04:00 on day 1. `yearly` is 04:00 on 1 January.
 `janus.system.reboot.fsck = true` runs a full check of the state
-partition on that reboot. The check stops after 30 minutes. Reaching
-that limit fails the boot and does not format the partition. The request
-is removed before the check starts, so a check that does not finish is
-not repeated.
+partition on that reboot. That unit stops after 30 minutes, including
+the wait for the state partition. Reaching that limit fails the boot
+and does not format the partition. The request is removed before the
+check starts, so a check that does not finish is not repeated.
 
 ## Bench
 
@@ -570,8 +571,9 @@ Both trees say 256 MiB. The loader rewrites that node. The profile
 does not set a RAM size. The console is `ttyAMA0` at 115200. There is
 one Ethernet jack, `eth0`. The profile does not choose a WAN. The
 header is 26-pin, so the heartbeat switch is rejected. There is no
-onboard radio. Speech and the player fail the check. This bench has
-not booted the image.
+onboard radio. Speech and the player fail the check. The first boot
+reached login. The state partition stayed at the flashed size, and
+installing the age key failed. A later image is the one to flash again.
 
 ## Tier 3 boards
 

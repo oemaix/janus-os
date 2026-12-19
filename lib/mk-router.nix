@@ -87,6 +87,51 @@
     # That keeps gcc in the system closure. The wrappers call gs, dc,
     # basename, cat, expr, sed, rm, head, and tr. Drop this overlay when
     # pkgs/by-name/fo/foo2zjs/package.nix no longer copies $PATH.
+    # T-0208. nixpkgs buildGoModule copies GOOS and GOARCH from the host
+    # platform and leaves GOARM unset. A cross build then keeps the build
+    # compiler default, GOARM=7. The Pi 1 is ARM1176 and needs GOARM=6.
+    # Packages name buildGoModule, buildGoLatestModule, or a versioned
+    # builder, and the argument may be a function. Drop the overlay when
+    # pkgs/build-support/go/module.nix inherits GOARM with GOOS and GOARCH.
+    goarmOverlay = final: prev: let
+      goarm = prev.stdenv.hostPlatform.go.GOARM or "";
+      inject = attrs:
+        attrs
+        // {
+          env =
+            lib.optionalAttrs (goarm != "") {GOARM = goarm;}
+            // (attrs.env or {});
+        };
+      apply = builder: args:
+        if lib.isFunction args
+        then builder (finalAttrs: inject (args finalAttrs))
+        else builder (inject args);
+      # nixpkgs exposes buildGoModule as a set with __functor and
+      # override. Replacing that set with a plain function drops
+      # override. Copying override from the original set keeps the
+      # attribute, but override rebuilds from the original functor and
+      # drops the GOARM injection. Re-wrap the builder that override
+      # returns (T-0208).
+      wrap = builder:
+        if lib.isAttrs builder
+        then
+          builder
+          // {__functor = _: apply builder;}
+          // lib.optionalAttrs (builder ? override) {
+            override = args: wrap (builder.override args);
+          }
+          // lib.optionalAttrs (builder ? overrideDerivation) {
+            overrideDerivation = fdrv: wrap (builder.overrideDerivation fdrv);
+          }
+        else apply builder;
+      names = [
+        "buildGoModule"
+        "buildGoLatestModule"
+        "buildGo126Module"
+        "buildGo127Module"
+      ];
+    in
+      lib.genAttrs (lib.filter (name: prev ? ${name}) names) (name: wrap prev.${name});
     foo2zjsOverlay = final: prev: {
       foo2zjs = prev.foo2zjs.overrideAttrs (old: {
         postPatch = let
@@ -187,8 +232,9 @@
               # https://github.com/NixOS/nixpkgs/issues/599930 is fixed.
               # T-0197. Drop the libmad patch when the pin fetches 9dd96b40.
               # T-0204. foo2zjs is every board. The other two stay conditional.
+              # T-0208. GOARM follows the host platform on every board.
               nixpkgs.overlays =
-                [foo2zjsOverlay]
+                [foo2zjsOverlay goarmOverlay]
                 ++ lib.optional cross (_final: prev: {
                   sing-box = prev.sing-box.override {
                     withNaiveOutbound = false;

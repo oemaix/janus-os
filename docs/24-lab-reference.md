@@ -43,7 +43,7 @@ until then. The Mark column is the same word, for a quick scan.
 | ➖ | Raspberry Pi 4 / CM4 | `rpi4` | not tested |
 | ➖ | Raspberry Pi 3 / 3+ | `rpi3` | not tested |
 | ➖ | Raspberry Pi 2 v1.1 | `rpi2` | not tested |
-| ➖ | Raspberry Pi 1 Model B | `rpi1` | not tested. The unit is in the lab. Rev 1 and rev 2 share one image. The profile names `eth0` and does not choose a RAM size. No Janus image has been booted (*10* §3.14, D-0095). |
+| ⚠️ | Raspberry Pi 1 Model B | `rpi1` | partial. The unit is in the lab. Rev 1 and rev 2 share one image. The profile names `eth0` and does not choose a RAM size. The first boot reached login. `JANUS_STATE` stayed at the flashed 512 MiB, and `sops-install-secrets` died with `SIGILL`. The fixed image has not been rebooted (*10* §3.14, D-0095, T-0207, T-0208). |
 
 ## 2. Peripherals
 
@@ -77,7 +77,7 @@ offer that role.
 
 | Mark | Feature | Lab |
 |------|---------|-----|
-| ✅ | Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, Pi 2, and Pi 1 Model B are not tested. The Pi 1 unit is in the lab. That profile is armv6l and does not choose a RAM size (D-0095). The Bestv R3300-L and the Jiesai S65 will not boot this image. Writing it to the eMMC does not start and bricks the unit (D-0089). No Janus userspace has booted. The Toybrick TB-RK3399ProD is in the lab. That profile does not choose a bootloader or a device tree, and no Janus image has been booted on it. The Intel NUC D54250WYK and the Khadas VIM1 are in the lab. The NUC image installs Limine for legacy BIOS and for UEFI. The VIM1 image installs the `khadas-vim` FIP. No Janus image has been booted on either. The VIM1 revision is unread. |
+| ✅ | Boot a Janus image | works on Zero 2 W, Le Potato, NanoPi R4S, Yanyu, and VisionFive 2. ROCK Pi 4C, Pi 4, Pi 3, and Pi 2 are not tested. The Pi 1 Model B first boot reached login. `JANUS_STATE` stayed 512 MiB and the Go secrets binaries died with `SIGILL`. The fixed image has not been rebooted (D-0095, T-0207, T-0208). The Bestv R3300-L and the Jiesai S65 will not boot this image. Writing it to the eMMC does not start and bricks the unit (D-0089). No Janus userspace has booted. The Toybrick TB-RK3399ProD is in the lab. That profile does not choose a bootloader or a device tree, and no Janus image has been booted on it. The Intel NUC D54250WYK and the Khadas VIM1 are in the lab. The NUC image installs Limine for legacy BIOS and for UEFI. The VIM1 image installs the `khadas-vim` FIP. No Janus image has been booted on either. The VIM1 revision is unread. |
 | ➖ | Play on the board connector | not tested. The boards that may play are *10* §3.10. The image can start Kodi on a generated local file. This bench has not seen the picture. |
 | ➖ | Soloist (music play) | not tested. Play on the board connector. |
 | ➖ | Set-top and Kodi (video play) | not tested. The image can start Kodi on a generated local file, bars and a tone. This bench has not seen it. A carrier stream is not configured. |

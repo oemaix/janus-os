@@ -504,6 +504,19 @@ in {
     rpi4 = one "rpi4";
     rpi2 = one "rpi2";
     rpi1 = one "rpi1";
+    # override rebuilds the builder. The overlay must inject GOARM again
+    # (T-0208). Keep the dummy source out of the shell string.
+    goarmOverride = (rpi1.pkgs.buildGoModule.override (_: {})) {
+      pname = "janus-goarm-override";
+      version = "0";
+      src = pkgs.writeTextDir "go.mod" ''
+        module janus.goarm.override
+
+        go 1.22
+      '';
+      vendorHash = null;
+      doCheck = false;
+    };
     # emulated and native share the non-cross path. This locks the Pi 1
     # host platform there (D-0095, T-0194).
     rpi1Emu = mk [
@@ -708,6 +721,11 @@ in {
       grow=${text potato.config.boot.initrd.systemd.services.janus-grow-state.script}
       printf '%s\n' "$grow" | grep -q janus-gpt-fix
       printf '%s\n' "$grow" | grep -q relocate
+      printf '%s\n' "$grow" | grep -q 'seq 1 600'
+      if printf '%s\n' "$grow" | grep -q 'seq 1 50'; then
+        echo "le potato grow still polls 50 times" >&2
+        exit 1
+      fi
       if printf '%s\n' "$grow" | grep -q sgdisk; then
         echo "le potato grow script still calls sgdisk" >&2
         exit 1
@@ -848,6 +866,19 @@ in {
       test ${lib.escapeShellArg rpi1.config.nixpkgs.hostPlatform.gcc.arch} = armv6kz
       test ${lib.escapeShellArg rpi1.config.nixpkgs.hostPlatform.gcc.fpu} = vfpv2
       test ${lib.escapeShellArg rpi1.config.nixpkgs.buildPlatform.system} = ${lib.escapeShellArg pkgs.stdenv.hostPlatform.system}
+      test ${lib.escapeShellArg (rpi1.pkgs.sops.GOARM or "")} = 6
+      test ${lib.escapeShellArg (rpi1Emu.pkgs.sops.GOARM or "")} = 6
+      test ${lib.escapeShellArg rpi1.pkgs.stdenv.hostPlatform.go.GOARM} = 6
+      test ${lib.escapeShellArg (rpi2.pkgs.sops.GOARM or "")} = 7
+      test ${lib.escapeShellArg (rpi1.pkgs.tailscale.GOARM or "")} = 6
+      test ${
+        if rpi1.pkgs.buildGoModule ? override
+        then "yes"
+        else "no"
+      } = yes
+      test ${lib.escapeShellArg (goarmOverride.GOARM or "")} = 6
+      printf '%s\n' ${lib.escapeShellArg rpi1.config.boot.initrd.services.udev.rules} | grep -q 'disk/by-partuuid/$env{PARTUUID}'
+      printf '%s\n' ${lib.escapeShellArg rpi1.config.services.udev.extraRules} | grep -q 'disk/by-partuuid/$env{PARTUUID}'
       test ${lib.escapeShellArg rpi1Emu.config.janus.build.strategy} = emulated
       test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.hostPlatform.system} = armv6l-linux
       test ${lib.escapeShellArg rpi1Emu.config.nixpkgs.hostPlatform.gcc.arch} = armv6kz
@@ -6529,10 +6560,19 @@ in {
       done
       printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext potato.config.boot.initrd.systemd.services.janus-grow-state.script)} > potato-grow.sh
       printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext potatoOff.config.boot.initrd.systemd.services.janus-grow-state.script)} > potato-off-grow.sh
-      bash -n potato-grow.sh potato-off-grow.sh
+      printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext os.config.boot.initrd.systemd.services.janus-grow-state.script)} > gpt-grow.sh
+      printf '%s\n' ${lib.escapeShellArg (builtins.unsafeDiscardStringContext off.config.boot.initrd.systemd.services.janus-grow-state.script)} > gpt-off-grow.sh
+      bash -n potato-grow.sh potato-off-grow.sh gpt-grow.sh gpt-off-grow.sh
       grep -qxF 'wait_slot_links() { :; }' potato-off-grow.sh
-      if grep -q '/dev/disk/by-janus/' potato-off-grow.sh; then
-        echo "le potato without slots waits for slot links" >&2
+      grep -qxF 'wait_slot_links() { :; }' gpt-off-grow.sh
+      grep -q 'seq 1 600' potato-grow.sh
+      grep -q 'seq 1 600' gpt-grow.sh
+      if grep -q 'seq 1 50' potato-grow.sh || grep -q 'seq 1 50' gpt-grow.sh; then
+        echo "slot grow still polls 50 times" >&2
+        exit 1
+      fi
+      if grep -q '/dev/disk/by-janus/' potato-off-grow.sh || grep -q '/dev/disk/by-janus/' gpt-off-grow.sh; then
+        echo "grow without slots waits for slot links" >&2
         exit 1
       fi
       # The set-end path is the first boot on a larger card. It ends with
@@ -6552,6 +6592,19 @@ in {
         /^[[:space:]]*exit 0$/ { armed = 0 }
         END { if (noop || !names || !link || !setend || bad) exit 1 }
       ' potato-grow.sh
+      # GPT grow has the same early returns. The grow path ends after
+      # the second publish_state, so the last wait must follow that call.
+      awk '
+        /wait_slot_links\(\) \{ :; \}/ { noop = 1 }
+        /for name in root nix/ { names = 1 }
+        /link=\/dev\/disk\/by-janus\/\$name/ { link = 1 }
+        /wait_slot_links\(\)/ { next }
+        /^[[:space:]]*publish_state$/ { last_publish = NR; armed = 0; next }
+        /^[[:space:]]*wait_slot_links$/ { armed = 1; last_wait = NR; next }
+        /^[[:space:]]*exit 0$/ && !armed { bad = 1 }
+        /^[[:space:]]*exit 0$/ { armed = 0 }
+        END { if (noop || !names || !link || !last_wait || last_wait < last_publish || bad) exit 1 }
+      ' gpt-grow.sh
       echo ${lib.escapeShellArg os.config.environment.etc."janus/slots.json".text} | grep -q 4a414e55-5300-4000-8000-000000000007
       test -n ${lib.escapeShellArg os.config.system.build.janusSlotImages.name}
       echo ok > "$out"
@@ -9068,6 +9121,37 @@ in {
       } = no
       test ${lib.escapeShellArg recover.serviceConfig.TimeoutStartSec} = 15min
       test ${lib.escapeShellArg full.serviceConfig.TimeoutStartSec} = 30min
+      test ${lib.escapeShellArg growSvc.serviceConfig.TimeoutStartSec} = 10min
+      grep -F -q -- 'seq 1 600' <<'EOF'
+      ${grow}
+      EOF
+      grep -F -q -- 'seq 1 600' <<'EOF'
+      ${recover.script}
+      EOF
+      grep -F -q -- 'seq 1 600' <<'EOF'
+      ${full.script}
+      EOF
+      if grep -F -q -- 'seq 1 50' <<'EOF'
+      ${grow}
+      EOF
+      then
+        echo "grow still polls 50 times" >&2
+        exit 1
+      fi
+      if grep -F -q -- 'seq 1 50' <<'EOF'
+      ${recover.script}
+      EOF
+      then
+        echo "recover still polls 50 times" >&2
+        exit 1
+      fi
+      if grep -F -q -- 'seq 1 50' <<'EOF'
+      ${full.script}
+      EOF
+      then
+        echo "full fsck still polls 50 times" >&2
+        exit 1
+      fi
       test ${lib.escapeShellArg full.unitConfig.ConditionPathExists} = /run/janus/full-fsck
       grep -F -q -- '--no-kernel-check' <<'EOF'
       ${recover.script}
@@ -9270,6 +9354,37 @@ in {
         then "yes"
         else "no"
       } = no
+      echo ok > "$out"
+    '';
+  eval-rpi1-goarm = let
+    rpi1 = mk [
+      {
+        janus.hardware.board = "rpi1";
+        janus.access.ssh.authorizedKeys = [key];
+      }
+    ];
+    sopsBin = "${rpi1.pkgs.sops}/bin/sops";
+    sisBin = "${rpi1.config.sops.package}/bin/sops-install-secrets";
+    # wrapProgram leaves a shell wrapper at bin/tailscaled. The Go
+    # binary is the hidden wrapped file (T-0208).
+    tailscaledBin = "${rpi1.pkgs.tailscale}/bin/.tailscaled-wrapped";
+  in
+    pkgs.runCommand "eval-rpi1-goarm" {} ''
+      grep -a -q 'GOARM=6' ${lib.escapeShellArg sopsBin}
+      if grep -a -q 'GOARM=7' ${lib.escapeShellArg sopsBin}; then
+        echo "rpi1 sops still records GOARM=7" >&2
+        exit 1
+      fi
+      grep -a -q 'GOARM=6' ${lib.escapeShellArg sisBin}
+      if grep -a -q 'GOARM=7' ${lib.escapeShellArg sisBin}; then
+        echo "rpi1 sops-install-secrets still records GOARM=7" >&2
+        exit 1
+      fi
+      grep -a -q 'GOARM=6' ${lib.escapeShellArg tailscaledBin}
+      if grep -a -q 'GOARM=7' ${lib.escapeShellArg tailscaledBin}; then
+        echo "rpi1 tailscaled still records GOARM=7" >&2
+        exit 1
+      fi
       echo ok > "$out"
     '';
   eval-state-reboot-fsck = fail "eval-state-reboot-fsck" [

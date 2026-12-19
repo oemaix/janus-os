@@ -77,14 +77,14 @@ The board profiles are in the tree. The open note on the boot rows is the boot t
 
 * How `bestv-r3300-l` and `jiesai-s65` boot on the bench (*10* §3.9, *24*). The profiles are in the tree and `mkRouter` accepts them. Each names `eth0` and does not choose a WAN or add a second port. An untagged WAN uses the existing DHCP WAN, and SSH is the existing key login. The image is one p212 FIP at sector 1, `meson-gxl-s905x-p212.dtb`, and the D-0055 layout (D-0088, FR-STB-007). That tree is not booted raw: HS200 is removed, the eMMC clock is 50 MHz, 1.8 V DDR and `VDDIO_BOOT` at 1.8 V stay, and the 256 MiB `linux,cma` node is removed (T-0134). `le-potato` is not that FIP. The profile does not choose a RAM size or a CMA size. The slot layout has to fit the measured 7456 MiB user area. U-Boot waits 2 seconds for any key and then runs `distro_bootcmd` (T-0135). The image this tree builds bricks the soldered eMMC: the DRAM frequency is still the published 912 MHz p212 clock, and that clock fails AddrBus on the Bestv R3300-L (D-0089, T-0175). The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, taken once the faults still open there are closed. The measured work stays on branch `hw/s65-r3300l-boot`. A `p212` BL2 that does not train DDR on one unit is that boot, not a second profile.
 * How `toybrick-tb-rk3399prod` boots (*10* §3.11, *24*). The profile is in the tree and `mkRouter` accepts it. It names `eth0` and does not choose a WAN or add a second port. It does not choose a RAM size, a CMA size, a bootloader, a device tree, a flash procedure, or an eMMC size (FR-STB-008, D-0087). The ROCK Pi 4C U-Boot and `rk3399-rock-pi-4c.dtb` are not this recipe (T-0115). The lab unit marked `T331040232D` is 6 GiB RAM, 4 GiB usable and 2 GiB reserved for the NPU, and 32 GiB eMMC. Other variants exist, so the profile sets none of those sizes (*24*). The open note is the boot the lab actually sees.
-* How `rpi1` boots (*10* §3.14, *24*). The profile is in the tree and `mkRouter` accepts it. It names `eth0` and does not choose a WAN or a RAM size. The system is `armv6l-linux`. The host platform is `armv6kz` with VFPv2 on every strategy. The FAT partition carries `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` and does not pin `device_tree=` (FR-HW-016, D-0095, T-0194). The open note is the boot the lab actually sees.
+* How `rpi1` boots (*10* §3.14, *24*). The profile is in the tree and `mkRouter` accepts it. It names `eth0` and does not choose a WAN or a RAM size. The system is `armv6l-linux`. The host platform is `armv6kz` with VFPv2 on every strategy. The FAT partition carries `bcm2835-rpi-b.dtb` and `bcm2835-rpi-b-rev2.dtb` and does not pin `device_tree=` (FR-HW-016, D-0095, T-0194). The first lab boot reached login. The state partition stayed 512 MiB because the partuuid wait was 5 s (T-0207), and the Go secrets binaries were `GOARM=7` (T-0208). The open note is the boot of the fixed image.
 * How `intel-nuc-d54250wyk` and `khadas-vim1` boot (*10* §3.12, §3.13, *24*). Both profiles are in the tree and `mkRouter` accepts them. Each names `eth0` and does not choose a WAN. The NUC image installs Limine for legacy BIOS and for UEFI. The kernel takes RAM from the firmware memory map. The Yanyu BIOS-only Limine path is not this recipe (FR-HW-013, D-0090, D-0092, T-0177). The VIM1 image installs the `khadas-vim` FIP and `meson-gxl-s905x-khadas-vim.dtb`. That ACS trains DDR3 at 768 MHz. The FAT copy drops the 256 MiB `linux,cma` node and disables the mainline Bluetooth node. eMMC HS200 stays (T-0181). The profile sets no DRAM frequency (FR-HW-014, D-0091, T-0176). A NUC closure deploy replaces `EFI/BOOT/BOOTX64.EFI` (T-0183). The open note is the boot the lab actually sees.
 * Network, on a board that already boots and on the new profiles (*06* §3, FR-NET-003, FR-NET-020). A VLAN may be a WAN uplink or a LAN member. One port may carry several VLANs. Untagged and tagged are independent: a guest LAN may be untagged while `default` and `iptv` are tagged, or the two WANs may be two ports. WAN VLAN and `role = "iptv"` install no default route. The operator writes the VLAN id, the client-sent DHCP options 60, 12, 61, and 125, and the multicast VLAN. A DHCP offer does not create a WAN. The player join is that interface, the IGMP version, and `224.0.0.0/4` on the WAN interface in that WAN's table. A distinct tag is not given the WAN address; source `0.0.0.0` there is set on every packet while the address exists, not by source NAT, and its route is table `3000 + index` only for that time (D-0086, T-0114). A stream group is not configuration. MLD is not the IGMP proxy (Q-0086). IGMP proxy toward LANs may run beside that join. `registration.protocol` stays `none`. `eds` stays closed until a capture of this S65 writes the HTTP exchange (D-0084). One known address does not wait on that exchange. `janus.video` is in the tree. It lights `hdmi` without Kodi and without sound, and `matched` keeps that scanout only while video is enabled. This row has landed except `eds`. The player opens a generated local file, not a carrier address (Q-0089).
 * One known multicast address, then `eds` after D-0084. The connector and a generated local file have landed (Q-0089). `x86_64-test` checks evaluation. That check is not a picture (*24*).
 
 ### Future
 
-* A known multicast address in the player, then `eds` after D-0084. `toybrick-tb-rk3399prod` still has no boot recipe. `rpi1`, `intel-nuc-d54250wyk`, and `khadas-vim1` have a boot recipe, and *24* stays not tested until a Janus image has booted. `bestv-r3300-l` and `jiesai-s65` keep the D-0088 recipe. Writing the image this tree builds bricks the eMMC (D-0089, T-0175). The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults still open there are closed.
+* A known multicast address in the player, then `eds` after D-0084. `toybrick-tb-rk3399prod` still has no boot recipe. `intel-nuc-d54250wyk` and `khadas-vim1` have a boot recipe, and *24* stays not tested until a Janus image has booted. `rpi1` has booted to login; *24* stays partial until the fixed image is rebooted. `bestv-r3300-l` and `jiesai-s65` keep the D-0088 recipe. Writing the image this tree builds bricks the eMMC (D-0089, T-0175). The later bootloader is <https://github.com/oemaix/gxl-tv-boot>, once the faults still open there are closed.
 * A carrier STB behind the router, including a PON stick in place of the ONT. Option 125 in a DHCP offer is how that box learns the VLAN. This host does not read that offer and does not put it in a LAN lease (Q-0075). Client-sent options 60, 12, 61, and 125 are the WAN discover fields in *06* §4. They are not this trigger.
 * Optional local configuration wizard, a front end for the build-host commands in *16*. No hosted build service.
 * A check that a destination refuses the exit because the address is in Iran, China, or Russia, for example Gemini. A country guessed from the node name, and a connect check (ping, TCP, or a handshake), do not show that refusal.
@@ -125,7 +125,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
   `conntrack`/`strace`, engine debug logs, and a closed-fail log for the
   sing-box blackhole and for the xray mark `0x4a02` while that process is down.
   `janus.system.journal.persistent` stays the capped journal (ADR-0013).
-  The full state check stops after 30 minutes (D-0049).
+  The full state check unit stops after 30 minutes, including the partuuid waits (D-0049).
 * Apache-2.0 license at the repository root.
 * Flake with `nixosModules.janus`, `nixosModules.boards`, `lib.mkRouter`,
   `templates.default`, and `devShells.default` (`nix develop`).
@@ -140,8 +140,8 @@ tree does not mean that behavior exists. Stubs are not finished features.
   `/nix`, one read-write `/var`, and `system.etc.overlay` with
   `mutable = false`. `JANUS_STATE` grows to at most `state.maximumSize`
   (default 4 GiB). Boot runs `fsck.f2fs -a --no-kernel-check`. A full
-  check runs only on the maintenance reboot with `janus.system.reboot.fsck`
-  and stops after 30 minutes (D-0049).
+  check runs only on the maintenance reboot with `janus.system.reboot.fsck`.
+  That unit stops after 30 minutes, including the partuuid waits (D-0049).
 * `janus.network` lowers ports, LAN VLANs, WAN `dhcp`/`static`/`pppoe`,
   LAN bridges, DHCPv4, and the IPv6 modes into networkd, pppd, and
   dnsmasq. `janus.firewall` lowers zones, NAT, and port forwards into
@@ -195,7 +195,7 @@ tree does not mean that behavior exists. Stubs are not finished features.
   Yanyu names `lan1`–`lan4` by PCI path and installs Limine
   (D-0029). That image has booted on the lab AMI board. The VisionFive 2
   image has booted in the lab. The Pi 2 image has not. The Pi 1 Model B
-  is in the lab and that image has not been booted. The lab record
+  first boot reached login. The fixed image has not been rebooted. The lab record
   is *24*.
 * The Raspberry Pi Zero 2 W onboard radio is a 2.4 GHz WPA2 access
   point (D-0043). `match.onboard = true`. `hostapd` uses in-tree
