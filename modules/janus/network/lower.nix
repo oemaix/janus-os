@@ -516,6 +516,10 @@
             ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/up-since"
           fi
           # One rule per address. pipefail keeps a failed ip from looking like success.
+          # Drop a from-address rule whose address left on this pass (T-0222).
+          froms="/run/janus/wan/$name/froms"
+          prevfrom="/run/janus/wan/$name/froms.prev"
+          : > "$froms"
           addrs=$(${pkgs.iproute2}/bin/ip -4 -o addr show dev "$iface" | ${pkgs.gawk}/bin/awk '{print $4}')
           printf '%s\n' "$addrs" | while read -r cidr; do
             [ -n "$cidr" ] || continue
@@ -523,7 +527,96 @@
             [ -n "$addr" ] || continue
             ${pkgs.iproute2}/bin/ip rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
             ${pkgs.iproute2}/bin/ip rule add from "$addr" lookup "$table" priority "$pri"
+            printf '%s\n' "$addr" >> "$froms"
           done
+          if [ -f "$prevfrom" ]; then
+            while read -r addr; do
+              [ -n "$addr" ] || continue
+              if ! ${pkgs.gnugrep}/bin/grep -qxF "$addr" "$froms"; then
+                ${pkgs.iproute2}/bin/ip rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
+              fi
+            done < "$prevfrom"
+          fi
+          ${pkgs.coreutils}/bin/cp "$froms" "$prevfrom"
+          # The from-address rule looks up this table. Copy each
+          # proto kernel scope link prefix so a reply to an on-link
+          # neighbour leaves on this WAN (T-0209). Drop only a prefix
+          # this script copied on the previous pass (T-0214). default
+          # and 224/4 stay.
+          onlink="/run/janus/wan/$name/onlink"
+          prev="/run/janus/wan/$name/onlink.prev"
+          : > "$onlink"
+          prefixes=$(${pkgs.iproute2}/bin/ip -4 route show dev "$iface" proto kernel scope link | ${pkgs.gawk}/bin/awk '
+            $1 == "default" { next }
+            $0 ~ / via / { next }
+            $1 ~ /^22[4-9]\./ || $1 ~ /^23[0-9]\./ { next }
+            NF { print $1 }
+          ')
+          printf '%s\n' "$prefixes" | while read -r prefix; do
+            [ -n "$prefix" ] || continue
+            ${pkgs.iproute2}/bin/ip route replace "$prefix" dev "$iface" table "$table"
+            printf '%s\n' "$prefix" >> "$onlink"
+          done
+          if [ -f "$prev" ]; then
+            while read -r prefix; do
+              [ -n "$prefix" ] || continue
+              if ! ${pkgs.gnugrep}/bin/grep -qxF "$prefix" "$onlink"; then
+                ${pkgs.iproute2}/bin/ip route del "$prefix" dev "$iface" table "$table" 2>/dev/null || true
+              fi
+            done < "$prev"
+          fi
+          ${pkgs.coreutils}/bin/cp "$onlink" "$prev"
+          # IPv6 uses the same table. A from-address rule without the
+          # connected prefix sends an on-link reply out the default
+          # (T-0218). Link-local stays on the local table.
+          # Global unicast is 2000::/3. The first hextet is 2000 through
+          # 3fff, so a shorter 2 or 3 prefix is not this set (T-0218,
+          # T-0223, T-0224). Link-local and ULA stay off this rule.
+          froms6="/run/janus/wan/$name/froms6"
+          prevfrom6="/run/janus/wan/$name/froms6.prev"
+          : > "$froms6"
+          addrs6=$(${pkgs.iproute2}/bin/ip -6 -o addr show dev "$iface" | ${pkgs.gawk}/bin/awk '$4 ~ /^[23][0-9a-fA-F]{3}:/ { print $4 }')
+          printf '%s\n' "$addrs6" | while read -r cidr; do
+            [ -n "$cidr" ] || continue
+            addr=''${cidr%%/*}
+            [ -n "$addr" ] || continue
+            ${pkgs.iproute2}/bin/ip -6 rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
+            ${pkgs.iproute2}/bin/ip -6 rule add from "$addr" lookup "$table" priority "$pri"
+            printf '%s\n' "$addr" >> "$froms6"
+          done
+          if [ -f "$prevfrom6" ]; then
+            while read -r addr; do
+              [ -n "$addr" ] || continue
+              if ! ${pkgs.gnugrep}/bin/grep -qxF "$addr" "$froms6"; then
+                ${pkgs.iproute2}/bin/ip -6 rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
+              fi
+            done < "$prevfrom6"
+          fi
+          ${pkgs.coreutils}/bin/cp "$froms6" "$prevfrom6"
+          onlink6="/run/janus/wan/$name/onlink6"
+          prev6="/run/janus/wan/$name/onlink6.prev"
+          : > "$onlink6"
+          prefixes6=$(${pkgs.iproute2}/bin/ip -6 route show dev "$iface" proto kernel | ${pkgs.gawk}/bin/awk '
+            $1 == "default" { next }
+            $0 ~ / via / { next }
+            $1 ~ /^ff/ { next }
+            $1 ~ /^fe80:/ { next }
+            NF { print $1 }
+          ')
+          printf '%s\n' "$prefixes6" | while read -r prefix; do
+            [ -n "$prefix" ] || continue
+            ${pkgs.iproute2}/bin/ip -6 route replace "$prefix" dev "$iface" table "$table"
+            printf '%s\n' "$prefix" >> "$onlink6"
+          done
+          if [ -f "$prev6" ]; then
+            while read -r prefix; do
+              [ -n "$prefix" ] || continue
+              if ! ${pkgs.gnugrep}/bin/grep -qxF "$prefix" "$onlink6"; then
+                ${pkgs.iproute2}/bin/ip -6 route del "$prefix" dev "$iface" table "$table" 2>/dev/null || true
+              fi
+            done < "$prev6"
+          fi
+          ${pkgs.coreutils}/bin/cp "$onlink6" "$prev6"
           ${lib.optionalString (wan.mode == "pppoe" && installDefault name) ''
           # pppd is started with nodefaultroute. An IPv4 address is the
           # session. operstate up and a global IPv6 address are not.
@@ -543,6 +636,15 @@
             ${pkgs.iproute2}/bin/ip route del default dev "$iface" metric 50 2>/dev/null || true
             ${pkgs.iproute2}/bin/ip route del default dev "$iface" table "$table" 2>/dev/null || true
           fi
+          has6=0
+          if ${pkgs.iproute2}/bin/ip -6 -o addr show dev "$iface" | ${pkgs.gawk}/bin/awk '$4 ~ /^[23][0-9a-fA-F]{3}:/ && NF { found = 1 } END { exit found ? 0 : 1 }'; then
+            has6=1
+          fi
+          if [ "$has6" = 1 ]; then
+            ${pkgs.iproute2}/bin/ip -6 route replace default dev "$iface" table "$table"
+          else
+            ${pkgs.iproute2}/bin/ip -6 route del default dev "$iface" table "$table" 2>/dev/null || true
+          fi
         ''}
           ${lib.optionalString (installDefault name && wan.mode != "pppoe") ''
           # No "via" means the default route is on-link, as with PPPoE.
@@ -556,9 +658,58 @@
           elif [ -n "$gw" ]; then
             ${pkgs.iproute2}/bin/ip route replace default via "$gw" dev "$iface" table "$table"
           fi
+          gw6=$(${pkgs.iproute2}/bin/ip -6 route show default dev "$iface" | ${pkgs.gawk}/bin/awk '{
+            saw = 1
+            for (i = 1; i <= NF; i++) if ($i == "via" && $(i + 1) != "") { print $(i + 1); found = 1; exit }
+          } END { if (saw && !found) print "dev" }')
+          if [ "$gw6" = dev ]; then
+            ${pkgs.iproute2}/bin/ip -6 route replace default dev "$iface" table "$table"
+          elif [ -n "$gw6" ]; then
+            ${pkgs.iproute2}/bin/ip -6 route replace default via "$gw6" dev "$iface" table "$table"
+          else
+            ${pkgs.iproute2}/bin/ip -6 route del default dev "$iface" table "$table" 2>/dev/null || true
+          fi
         ''}
         else
           ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/up-since"
+          # The interface is gone. Drop prefixes this timer copied so the
+          # table does not keep a stale on-link route (T-0219). Drop the
+          # from-address rules of the previous pass and the WAN-table
+          # default of that interface as well (T-0222).
+          ${pkgs.iproute2}/bin/ip route del default dev "$iface" table "$table" 2>/dev/null || true
+          ${pkgs.iproute2}/bin/ip -6 route del default dev "$iface" table "$table" 2>/dev/null || true
+          prevfrom="/run/janus/wan/$name/froms.prev"
+          if [ -f "$prevfrom" ]; then
+            while read -r addr; do
+              [ -n "$addr" ] || continue
+              ${pkgs.iproute2}/bin/ip rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
+            done < "$prevfrom"
+            ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/froms" "$prevfrom"
+          fi
+          prevfrom6="/run/janus/wan/$name/froms6.prev"
+          if [ -f "$prevfrom6" ]; then
+            while read -r addr; do
+              [ -n "$addr" ] || continue
+              ${pkgs.iproute2}/bin/ip -6 rule del from "$addr" lookup "$table" priority "$pri" 2>/dev/null || true
+            done < "$prevfrom6"
+            ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/froms6" "$prevfrom6"
+          fi
+          prev="/run/janus/wan/$name/onlink.prev"
+          if [ -f "$prev" ]; then
+            while read -r prefix; do
+              [ -n "$prefix" ] || continue
+              ${pkgs.iproute2}/bin/ip route del "$prefix" dev "$iface" table "$table" 2>/dev/null || true
+            done < "$prev"
+            ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/onlink" "$prev"
+          fi
+          prev6="/run/janus/wan/$name/onlink6.prev"
+          if [ -f "$prev6" ]; then
+            while read -r prefix; do
+              [ -n "$prefix" ] || continue
+              ${pkgs.iproute2}/bin/ip -6 route del "$prefix" dev "$iface" table "$table" 2>/dev/null || true
+            done < "$prev6"
+            ${pkgs.coreutils}/bin/rm -f "/run/janus/wan/$name/onlink6" "$prev6"
+          fi
         fi
       '')
       wanNames}

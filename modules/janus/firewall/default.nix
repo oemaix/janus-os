@@ -26,25 +26,11 @@ in {
           forward = mkOption {
             type = types.enum ["accept" "drop" "reject"];
             default = "drop";
-            description = "Default policy for traffic forwarded through the router.";
+            description = "Default for traffic that arrives on this zone and leaves on this zone.";
           };
         };
       });
-      default = {
-        wan = {
-          input = "drop";
-          forward = "drop";
-        };
-        lan = {
-          input = "accept";
-          forward = "accept";
-        };
-        mgmt = {
-          interfaces = ["tailscale0"];
-          input = "ssh";
-          forward = "drop";
-        };
-      };
+      default = {};
       description = "Firewall zones. docs/06 §8.";
     };
     policies = mkOption {
@@ -219,4 +205,35 @@ in {
       description = "Rate limit for new SSH connections.";
     };
   };
+
+  # The option default is dropped as soon as any zones.<name> key is set
+  # (T-0211). A mkDefault on the whole zone attrset is dropped as soon as
+  # one field of that zone is set, so each field is mkDefault. A LAN zone
+  # name that is not one of those three is created with the submodule
+  # defaults. lan.input stays drop so LAN-to-router traffic is the
+  # configured services (FR-FW-002, T-0216). wan and mgmt are not LAN
+  # zone names (T-0217).
+  config.janus.firewall.zones = lib.mkMerge (
+    [
+      {
+        wan = {
+          input = lib.mkDefault "drop";
+          forward = lib.mkDefault "drop";
+        };
+        lan = {
+          input = lib.mkDefault "drop";
+          forward = lib.mkDefault "accept";
+        };
+        mgmt = {
+          interfaces = lib.mkDefault ["tailscale0"];
+          input = lib.mkDefault "ssh";
+          forward = lib.mkDefault "drop";
+        };
+      }
+    ]
+    ++ map (zone: {
+      ${zone} = lib.mkDefault {};
+    }) (lib.filter (zone: !(lib.elem zone ["wan" "lan" "mgmt"]))
+      (lib.unique (map (lan: lan.zone) (lib.attrValues config.janus.network.lans))))
+  );
 }

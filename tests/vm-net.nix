@@ -63,6 +63,48 @@
               journalctl -u janus-engine -n 40 --no-pager > /dev/console 2>&1 || true
               exit 1
             fi
+            wan=
+            got=
+            routes=
+            rules=
+            for _w in $(seq 1 30); do
+              wan=$(${pkgs.iproute2}/bin/ip -4 -o addr show dev eth0 | ${pkgs.gawk}/bin/awk '{print $4}' | ${pkgs.coreutils}/bin/head -n 1 || true)
+              wan=''${wan%%/*}
+              routes=$(${pkgs.iproute2}/bin/ip route show table 100 2>/dev/null || true)
+              rules=$(${pkgs.iproute2}/bin/ip -4 rule show 2>/dev/null || true)
+              if [ -n "$wan" ] && printf '%s\n' "$rules" | ${pkgs.gnugrep}/bin/grep -q "from $wan lookup 100" && printf '%s\n' "$routes" | ${pkgs.gnugrep}/bin/grep -v '^default' | ${pkgs.gnugrep}/bin/grep -v '224.0.0.0/4' | ${pkgs.gnugrep}/bin/grep -q 'dev eth0'; then
+                got=$(${pkgs.iproute2}/bin/ip route get 10.0.2.2 from "$wan" 2>/dev/null || true)
+                case "$got" in
+                  *" via "*) ;;
+                  *" dev eth0"*) break ;;
+                esac
+              fi
+              sleep 1
+            done
+            echo "JANUS_WAN_ROUTE $got" > /dev/console
+            echo "JANUS_WAN_TABLE $routes" > /dev/console
+            echo "JANUS_WAN_RULE $rules" > /dev/console
+            if [ -z "$wan" ] || ! printf '%s\n' "$rules" | ${pkgs.gnugrep}/bin/grep -q "from $wan lookup 100"; then
+              echo "WAN from-address rule lookup 100 is missing" > /dev/console
+              exit 1
+            fi
+            case "$got" in
+              *" via "*)
+                echo "WAN reply path still uses the gateway for an on-link neighbour" > /dev/console
+                exit 1
+                ;;
+              *" dev eth0"*) ;;
+              *)
+                echo "WAN reply path missed eth0" > /dev/console
+                exit 1
+                ;;
+            esac
+            ${pkgs.nftables}/bin/nft list table inet janus > /dev/null
+            input=$(${pkgs.nftables}/bin/nft list chain inet janus input)
+            if printf '%s\n' "$input" | ${pkgs.gnugrep}/bin/grep -q 'iifname { "br-lan" } accept'; then
+              echo "lan input drop still accepted every LAN packet to the router" > /dev/console
+              exit 1
+            fi
             echo JANUS_ROUTER_UP > /dev/console
           '';
         };

@@ -448,9 +448,13 @@ WAN names the subscription on that modem.
 `pppoe` takes one of `password`, `passwordFile`, or `passwordSecret` (*06* §4).
 `pppd` keeps `nodefaultroute`. While `ppp-<name>` has an IPv4 address,
 `janus-wan-policy` installs the metric default and the same on-link
-default in table `100 + n` for `default` and `backup`, and removes both
-plus metric 50 when that address is gone. The policy unit is ordered
-after `systemd-networkd.service` (*06* §4).
+default in table `100 + n` for `default` and `backup`, and removes
+both IPv4 defaults plus metric 50 when that address is gone. Every
+pass copies the connected IPv4 and IPv6 prefixes of that WAN into the
+same table while the interface exists, including a PPPoE session that
+has only IPv6. A DHCP or static WAN uses the same connected-prefix
+copy. The policy unit is ordered after `systemd-networkd.service`
+(*06* §4).
 Unset `pppoe.lcpEchoInterval` and `pppoe.lcpEchoFailure` are 10 and 5.
 `null` omits that line. rp-pppoe clamps the MRU to the parent MTU minus
 8. A DHCP or static default that loses carrier stays installed and is
@@ -470,7 +474,8 @@ asks (*06* §7).
 ### 4.4 `lans.<name>`
 
 See *06* §5. Mandatory: `members`, `address`, `prefixLength`. Defaults:
-`dhcp.enable = true`, range = `.100`–`.199`, `zone = <name>`,
+`dhcp.enable = true`, range = `.100`–`.199`, `zone = <name>` (the
+household LAN sets `lan`; `wan` and `mgmt` fail evaluation),
 `ipv6.mode` follows that LAN's traffic mode (*06* §9), `nat.enable = true`.
 `nat.hairpin` defaults to true and is NAT reflection (*06* §7).
 `isolation` defaults to false. Off, two stations on one access point
@@ -491,7 +496,16 @@ LANs (UC-03). That shape may run on the same board as the player.
 ## 5. `janus.firewall`
 
 See *06* §7–8: `zones`, `policies`, `rules`, `services`, `portForwards`,
-`hooks`, `rateLimits`. `services.<name>.protocol` is `tcp` or `udp`.
+`hooks`, `rateLimits`. `zones.<name>.input` is traffic to the router.
+`zones.<name>.forward` is traffic that arrives on that zone and leaves
+on that zone. `lan.input` defaults to `drop`, so LAN-to-router traffic
+is the configured services. Port-forward accepts run before extra
+`rules` and `hooks.forwardExtra`. Those accepts match the WAN
+interfaces of that forward and the same `sourceAllow`. Those extra
+rules run before the zone forward default and the policies, so a rule
+can override a policy. Assigning one zone field keeps
+the default `wan`, `lan`, and `mgmt` zones and the other fields of
+that zone. `services.<name>.protocol` is `tcp` or `udp`.
 Unset keeps that service's historical protocol. `confine` drops the port
 on every interface outside `zones`. Defaults implement FR-FW-002.
 

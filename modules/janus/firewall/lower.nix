@@ -121,10 +121,27 @@
     (protos rule.protocol))
   fw.portForwards);
 
-  forwardAccept = lib.concatLists (lib.mapAttrsToList (_: rule:
-    map (proto: ''
-      ip daddr ${rule.to.host} ${proto} dport ${toString rule.to.port} accept
-    '') (protos rule.protocol))
+  # The accept follows the DNAT: same WAN interfaces and the same
+  # sourceAllow. A packet from another zone to that host and port
+  # stays on the zone policies (FR-FW-002, FR-FW-004, T-0221).
+  forwardAccept = lib.concatLists (lib.mapAttrsToList (_: rule: let
+    wans =
+      if rule.wan == null
+      then lib.filter (n: net.wans.${n}.role == "default") (lib.attrNames net.wans)
+      else [rule.wan];
+    allow =
+      if rule.sourceAllow == []
+      then ""
+      else "ip saddr { ${lib.concatStringsSep ", " rule.sourceAllow} } ";
+  in
+    lib.concatMap (proto:
+      lib.concatMap (wanName: [
+        ''
+          iifname ${q (wanIface wanName)} ${allow}ip daddr ${rule.to.host} ${proto} dport ${toString rule.to.port} accept
+        ''
+      ])
+      wans)
+    (protos rule.protocol))
   fw.portForwards);
 
   hairpin = lib.concatLists (lib.mapAttrsToList (_: rule:
@@ -264,6 +281,17 @@
     lib.optionalString (action != "" && ifaces != []) (iif ifaces action))
   fw.zones);
 
+  # Intra-zone forward. lan defaults to accept, so a packet that
+  # arrives on a LAN bridge and leaves on a LAN bridge is forwarded
+  # (T-0210). Zone-to-zone stays the policies list.
+  zoneForward = lib.concatStrings (lib.mapAttrsToList (name: zone: let
+    ifaces = zones.${name} or [];
+  in
+    lib.optionalString (ifaces != []) ''
+      iifname { ${list ifaces} } oifname { ${list ifaces} } ${zone.forward}
+    '')
+  fw.zones);
+
   policies = lib.concatMapStrings ({
     from,
     to,
@@ -289,6 +317,13 @@
   v6drop = lib.concatMapStrings (n:
     lib.optionalString (net.lans.${n}.ipv6.mode == "disabled") ''
       iifname ${q "br-${n}"} meta nfproto ipv6 drop
+    '') (lib.attrNames net.lans);
+
+  # Bridge isolation is L2. A host that sends to the router MAC can still
+  # be forwarded back onto the same LAN unless this drop runs first (T-0213).
+  isolationDrop = lib.concatMapStrings (n:
+    lib.optionalString net.lans.${n}.isolation ''
+      iifname ${q "br-${n}"} oifname ${q "br-${n}"} drop
     '') (lib.attrNames net.lans);
 
   lanMembers = lib.unique (lib.concatLists (lib.mapAttrsToList (_: lan: map resolve lan.members) net.lans));
@@ -327,10 +362,12 @@
       ct state invalid drop
       ${v6drop}
       ${lib.concatStringsSep "\n" igmpForward}
-      ${policies}
+      ${isolationDrop}
       ${lib.concatStringsSep "\n" forwardAccept}
       ${extraRules}
       ${fw.hooks.forwardExtra}
+      ${zoneForward}
+      ${policies}
     }
 
     chain output {

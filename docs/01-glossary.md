@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 
 Terms are listed alphabetically. Where an informal word is easy to confuse
 with the canonical one, the informal word is marked *avoid*.
@@ -216,4 +216,6 @@ with an optional AT control channel. udev names the netdev
 (T-0065).
 
 **Zone** — A firewall zone grouping interfaces with identical trust level
-(`wan`, `lan`, `guest`, `iot`, `mgmt`). Rules are written between zones.
+(`wan`, `lan`, `guest`, `iot`, `mgmt`, or a LAN name such as `home`).
+Rules are written between zones. A LAN whose zone is its own name is a
+separate zone. `wan` and `mgmt` are reserved and are not LAN zone names.

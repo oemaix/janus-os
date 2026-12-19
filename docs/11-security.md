@@ -166,7 +166,8 @@ not document two first-class paths.
 * RA-guard and DHCP-server-guard on LAN bridges (drop RAs/DHCP offers from
   LAN hosts) to prevent rogue routers.
 * Guest/IoT LAN: bridge port isolation, no inter-zone forwarding, only
-  DHCP/DNS/ICMP to the router.
+  DHCP/DNS/ICMP to the router. Isolation also drops a forwarded packet
+  that arrives on that LAN bridge and leaves on it (T-0213).
 * Plaintext DNS from LAN redirected to the router; DoT blocked by default;
   known-DoH endpoints blockable (policy) so devices cannot bypass split DNS.
 * Engine egress marked and routed to avoid loops; interception fails closed:

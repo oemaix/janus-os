@@ -18,15 +18,37 @@ Phase 1 checks:
   boots. `extlinux.conf` and `cmdline.txt` name `init=`.
 * `checks.x86_64-linux.vm-x86_64-net` — a second guest on the LAN takes a
   DHCPv4 lease, reaches the host through NAT, resolves `vm.test`, and
-  sees SSH open on the LAN and closed on the WAN.
+  sees SSH open on the LAN and closed on the WAN. The router installs
+  `from <wan-address> lookup 100`, looks up an on-link neighbour from
+  the WAN address, and expects the connected route on `eth0`.
 
 CI runs the eval checks and the options document
 (`.github/workflows/eval.yml`). The VM check builds a system image.
 
 `limine-bios` runs the image builder's Limine scripts on a GPT disk with
 FAT32, checks that QEMU BIOS loads the kernel file, and checks that OVMF
-loads that same disk through `EFI/BOOT/BOOTX64.EFI`. `eval-router` checks the generated nftables masquerade, the DHCP client,
-dnsmasq, OpenSSH, and vnstat. `eval-web` checks the maintenance page model, the TLS listener, and the
+loads that same disk through `EFI/BOOT/BOOTX64.EFI`. `eval-router` checks the generated nftables masquerade, the LAN
+forward accept, the DHCP client, dnsmasq, OpenSSH, and vnstat.
+`eval-zone-forward` checks `lan.forward` `reject` and `drop`, two
+LANs that share the `lan` zone, a household LAN named `home` in that
+zone, a LAN whose zone is its own name, an extra rule before the zone
+default, isolation before that default, a port-forward accept before
+an extra `wan → lan` drop, a port-forward accept limited to the WAN
+interface, a `guest → lan` drop that still sits after that accept, and
+`nft -c` on the generated table.
+A syntax error fails that parse. The Nix sandbox may then refuse
+netlink (T-0220).
+Setting `zones.lan.forward` keeps `wan` and `mgmt`. `lan.input`
+defaults to `drop`. `eval-lan-zone-wan` and `eval-lan-zone-mgmt`
+reject those LAN zone names. `eval-print-home-zone` rejects
+`share.zones = [ "home" ]` after the household LAN sets `zone = "lan"`.
+Those three checks also require the assertion text.
+`eval-wan-policy` checks that the WAN
+table gets the connected IPv4 and IPv6 prefixes, installs a from-address
+rule for a global IPv6 address, leaves an address outside `2000::/3`
+off that rule, drops a prefix or a from-address rule
+this script installed on the previous pass, and drops those prefixes,
+those rules, and the WAN-table default when the WAN interface is gone. `eval-web` checks the maintenance page model, the TLS listener, and the
 runtime pause. `eval-hmi` checks the panel model, the
 Waveshare binding, and `janus reset --state` without `--yes`. It compiles
 the panel and the SPI overlay for the machine running the check. `eval-boot-slot` checks that a Raspberry Pi `config.txt` follows slot B

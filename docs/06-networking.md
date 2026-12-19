@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-20 |
 
 ## 1. Substrate
 
@@ -105,6 +105,11 @@ Semantics:
   table. DHCP and PPPoE install no default for this role.
 * Every WAN gets its own routing table (`table = 100 + n`) with a rule
   `from <wan-address> lookup <table>` so replies leave the way they came.
+  The rule is installed for each IPv4 address and each global IPv6
+  address (`2000::/3`). That table holds the connected prefix of the
+  WAN, IPv4 and IPv6, so a reply to an on-link neighbour leaves on the
+  WAN interface.
+  Link-local IPv6 stays on the local table.
 * PPPoE runs as `pppd` in a systemd unit; interface name is
   `ppp-<name>`. The unit keeps `nodefaultroute`, so pppd does not install
   a metric-0 route. For `default` and `backup`, `janus-wan-policy` installs
@@ -125,6 +130,16 @@ Semantics:
   run, so a job queued behind the target does not get the 15s repeat.
   The same timer copies a DHCP or static default into the WAN table. A
   lease that arrives after the first pass is copied on the next pass.
+  Every pass also copies each `proto kernel scope link` IPv4 prefix and
+  each `proto kernel` IPv6 prefix of that WAN into the table, and drops
+  a prefix this timer copied on the previous pass after the lease moved.
+  `default` and `224.0.0.0/4` stay. A from-address rule whose address
+  left is removed on that pass. A missing WAN interface drops the
+  prefixes this timer copied, the from-address rules of the previous
+  pass, and the default this timer kept in that WAN table (T-0219,
+  T-0222). For `default` and `backup`, the
+  same pass copies the IPv6 default into the WAN table. PPPoE installs
+  that IPv6 default only while a global IPv6 address is present.
   The peer sets `lcp-echo-interval` and `lcp-echo-failure` unless that
   option is null. Unset, they are 10 and 5. Five missed echoes close
   the session, the IPv4 address leaves, and the next policy pass
@@ -197,7 +212,10 @@ janus.network.lans.<name> = {
   ipv6     = { mode = "disabled"|"ula-only"|"delegated";
                ula = "fd00:..."|"auto"; ra = { managed; other; rdnss = "router"; };
                dhcpv6 = { enable; }; subnetId = 1; };
-  zone     = "lan";              # firewall zone (default = lan name)
+  zone     = "lan";              # firewall zone. Default is the LAN name.
+                                 # The household LAN sets "lan" so it joins
+                                 # the lan zone, lan → wan, and lan.forward.
+                                 # wan and mgmt are reserved (FR-FW-001).
   proxy    = { mode, rules, defaultTarget, exceptions };  # unset inherits; D-0042
   dns      = { ... };           # same shape as janus.dns; unset inherits
   nat      = { enable = true; hairpin = true; };
@@ -227,7 +245,10 @@ The waiter is started without `--any`.
 inherit the router values. A set rule list replaces them. `dns` inherits
 `janus.dns` the same way. `dns.recursive = false` answers hosts and leases
 only. `isolation` is bridge port isolation inside one LAN. It is not the
-firewall rule between zones (D-0039, D-0042). A Wi-Fi access point is
+firewall rule between zones (D-0039, D-0042). The forward chain also
+drops a packet that arrives on that LAN bridge and leaves on it, so a
+host that sends to the router MAC does not reach another host on the
+same isolated LAN (T-0213). A Wi-Fi access point is
 not enslaved by networkd, so isolation on that port is the access-point
 start script (*10* §4.4, §4.7). With isolation off, that script sets
 the bridge-port flag `hairpin on` after `hostapd` has set `ap_isolate=1`
@@ -271,14 +292,17 @@ janus.firewall.portForwards.<name> = {
 ```
 
 generates DNAT in `prerouting`, the accept rule in `forward`, and, if
-`hairpin`, the SNAT for LAN-origin hits.
+`hairpin`, the SNAT for LAN-origin hits. The accept matches the same
+WAN interfaces as the DNAT and the same `sourceAllow`. A packet from
+another zone to that internal host and port follows the zone policies
+(FR-FW-002, FR-FW-004, T-0221).
 
 ## 8. Firewall (zone model)
 
 ```
 janus.firewall = {
   zones = { wan = { interfaces = auto(all WANs); input = "drop"; forward = "drop"; };
-            lan = { interfaces = auto(LANs with zone=lan); input = "accept"; forward = "accept"; };
+            lan = { interfaces = auto(LANs with zone=lan); input = "drop"; forward = "accept"; };
             guest = { ... input = "drop" (except dhcp/dns); forward = "drop"; };
             mgmt = { interfaces = [ "tailscale0" ]; input = "ssh"; }; };
   policies = [ { from = "lan";   to = "wan"; action = "accept"; }
@@ -306,6 +330,33 @@ Internet without reaching `lan`. A zone with no policy to `wan`, such as
 `wan → *` stays drop. Assigning `policies` replaces this default list, so
 a written list that should keep the owner's Internet includes the
 `lan → wan` row.
+
+`zones.<name>.input` is the default for traffic to the router on that
+zone's interfaces. `lan` defaults to `input = "drop"`, so LAN-to-router
+traffic is the configured services: SSH, DNS, DHCP, ICMP, and any
+other service whose zones name `lan` (FR-FW-002, T-0216).
+`zones.<name>.forward` is the default for traffic that arrives on one
+of those interfaces and leaves on one of those interfaces. `lan`
+defaults to `forward = "accept"`, so a packet the router forwards back
+onto the same LAN is accepted. `drop` and `reject` are rendered the
+same way. Zone-to-zone traffic still needs a policy. Two LANs stay two
+zones unless they share a zone name. The household LAN sets
+`zone = "lan"`. A LAN whose zone is its own name gets that zone with
+`forward = "drop"` until the operator sets it. `wan` and `mgmt` are
+reserved zone names: a LAN that sets either fails evaluation
+(FR-FW-001, T-0217). Assigning one `zones.<name>` field keeps `wan`,
+`lan`, and `mgmt`, and keeps the other fields of that zone (T-0211).
+Each LAN zone name that is not one of those three is created with
+`input = "drop"` and `forward = "drop"`.
+
+The forward chain runs port-forward accepts before extra `rules` and
+`hooks.forwardExtra`, so an extra drop cannot close a port forward
+(FR-FW-004, T-0215). Those accepts match the WAN interfaces of that
+forward. A `guest → lan` drop still closes a guest packet to the
+forwarded host and port (T-0221). Extra rules and `forwardExtra` then
+run before the zone forward default and the policies, so a rule can
+accept or drop intra-zone traffic that the default would otherwise
+decide, and can override a policy (T-0212).
 
 A service may set `protocol` to `tcp` or `udp`. Unset keeps that
 service's historical protocol. A service may set `confine = true`. The

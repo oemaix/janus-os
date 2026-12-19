@@ -758,6 +758,13 @@ in {
         ])
         cfg.lans.${n}.members)
       lanNames
+      ++ lib.concatMap (n: [
+        {
+          assertion = !(lib.elem cfg.lans.${n}.zone ["wan" "mgmt"]);
+          message = "janus.network.lans.${n}.zone '${cfg.lans.${n}.zone}' is reserved. wan is the WAN zone and mgmt is the management zone (FR-FW-001).";
+        }
+      ])
+      lanNames
       ++ lib.concatMap ({
         a,
         b,

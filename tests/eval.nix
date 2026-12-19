@@ -36,6 +36,34 @@
       fi
       echo ok > "$out"
     '';
+  # A failed assertion is the reason these checks exist. tryEval only
+  # sees that evaluation failed (T-0133).
+  failMsg = name: needle: modules: let
+    os = mk modules;
+    threw = !(bad modules).success;
+    msgs = map (a: a.message) (lib.filter (a: !a.assertion) os.config.assertions);
+    hit = lib.any (m: lib.hasInfix needle m) msgs;
+  in
+    pkgs.runCommand name {} ''
+      if [ "${
+        if threw
+        then "yes"
+        else "no"
+      }" != yes ]; then
+        echo "expected evaluation to fail" >&2
+        exit 1
+      fi
+      if [ "${
+        if hit
+        then "yes"
+        else "no"
+      }" != yes ]; then
+        echo "evaluation failed without the expected assertion" >&2
+        printf '%s\n' ${lib.escapeShellArgs msgs} >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
   key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyForJanusEval janus-eval";
   # The unit's ExecStart is the board package set's script. Reading .text
   # and dropping its store context keeps an x86_64 check from building
@@ -197,6 +225,15 @@ in {
       EOF
       grep -q masquerade rules.nft
       grep -q 192.168.10.0/24 rules.nft
+      grep -q 'iifname { "br-lan" } oifname { "br-lan" } accept' rules.nft
+      grep -q 'iifname { "eth0" } oifname { "eth0" } drop' rules.nft
+      grep -q 'iifname { "br-lan" } oifname { "eth0" } accept' rules.nft
+      test ${lib.escapeShellArg os.config.janus.firewall.zones.lan.input} = drop
+      if grep -q 'iifname { "br-lan" } accept' rules.nft; then
+        echo "lan input drop still accepted every LAN packet to the router" >&2
+        exit 1
+      fi
+      grep -q 'tcp dport 22' rules.nft
       test ${lib.escapeShellArg dhcp} = ipv4
       echo ${lib.escapeShellArg range} | grep -q 192.168.10.100
       echo ${lib.escapeShellArg range} | grep -q 'set:janus-lan,'
@@ -224,6 +261,261 @@ in {
       } = yes
       echo ok > "$out"
     '';
+  eval-zone-forward = let
+    lan = {
+      members = ["lan"];
+      address = "192.168.10.1";
+      prefixLength = 24;
+    };
+    wan = {
+      uplink = "wan";
+      mode = "dhcp";
+    };
+    reject = mk [
+      base
+      {
+        janus.network.wans.main = wan;
+        janus.network.lans.lan = lan;
+        janus.firewall.zones.lan.forward = "reject";
+      }
+    ];
+    drop = mk [
+      base
+      {
+        janus.network.wans.main = wan;
+        janus.network.lans.lan = lan;
+        janus.firewall.zones.lan.forward = "drop";
+      }
+    ];
+    two = mk [
+      base
+      {
+        janus.network.ports.lan2 = {device = "eth2";};
+        janus.network.lans.lan = lan // {zone = "lan";};
+        janus.network.lans.lab = {
+          members = ["lan2"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+          zone = "lan";
+        };
+      }
+    ];
+    home = mk [
+      base
+      {
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+          zone = "lan";
+        };
+      }
+    ];
+    named = mk [
+      base
+      {
+        janus.network.wans.main = {
+          uplink = "wan";
+          mode = "dhcp";
+        };
+        janus.network.lans.home = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+      }
+    ];
+    extra = mk [
+      base
+      {
+        janus.network.wans.main = wan;
+        janus.network.lans.lan = lan;
+        janus.firewall.rules = [
+          {
+            name = "no-hairpin";
+            from = "lan";
+            to = "lan";
+            action = "drop";
+          }
+          {
+            name = "drop-wan-lan";
+            from = "wan";
+            to = "lan";
+            action = "drop";
+          }
+          {
+            name = "drop-lan-wan";
+            from = "lan";
+            to = "wan";
+            action = "drop";
+          }
+        ];
+        janus.firewall.portForwards.nas = {
+          protocol = "tcp";
+          externalPort = 443;
+          to = {
+            host = "192.168.10.20";
+            port = 443;
+          };
+        };
+      }
+    ];
+    isolated = mk [
+      base
+      {
+        janus.network.lans.lan = lan // {isolation = true;};
+      }
+    ];
+    guest = mk [
+      base
+      {
+        janus.network.ports.lan2 = {device = "eth2";};
+        janus.network.wans.main = wan;
+        janus.network.lans.lan = lan // {zone = "lan";};
+        janus.network.lans.guest = {
+          members = ["lan2"];
+          address = "192.168.20.1";
+          prefixLength = 24;
+          zone = "guest";
+        };
+        janus.firewall.policies = [
+          {
+            from = "lan";
+            to = "wan";
+            action = "accept";
+          }
+          {
+            from = "guest";
+            to = "wan";
+            action = "accept";
+          }
+          {
+            from = "guest";
+            to = "lan";
+            action = "drop";
+          }
+        ];
+        janus.firewall.portForwards.nas = {
+          protocol = "tcp";
+          externalPort = 443;
+          to = {
+            host = "192.168.10.20";
+            port = 443;
+          };
+          sourceAllow = ["203.0.113.0/24"];
+        };
+      }
+    ];
+    lineOf = file: needle: ''
+      grep -n ${lib.escapeShellArg needle} ${file} | head -1 | cut -d: -f1
+    '';
+  in
+    pkgs.runCommand "eval-zone-forward" {
+      nativeBuildInputs = [pkgs.nftables];
+    } ''
+      printf '%s\n' ${lib.escapeShellArg reject.config.networking.nftables.tables.janus.content} > reject.nft
+      printf '%s\n' ${lib.escapeShellArg drop.config.networking.nftables.tables.janus.content} > drop.nft
+      printf '%s\n' ${lib.escapeShellArg two.config.networking.nftables.tables.janus.content} > two.nft
+      printf '%s\n' ${lib.escapeShellArg home.config.networking.nftables.tables.janus.content} > home.nft
+      printf '%s\n' ${lib.escapeShellArg named.config.networking.nftables.tables.janus.content} > named.nft
+      printf '%s\n' ${lib.escapeShellArg extra.config.networking.nftables.tables.janus.content} > extra.nft
+      printf '%s\n' ${lib.escapeShellArg isolated.config.networking.nftables.tables.janus.content} > isolated.nft
+      printf '%s\n' ${lib.escapeShellArg guest.config.networking.nftables.tables.janus.content} > guest.nft
+      test ${lib.escapeShellArg (lib.concatStringsSep "," (lib.attrNames reject.config.janus.firewall.zones))} = lan,mgmt,wan
+      test ${lib.escapeShellArg reject.config.janus.firewall.zones.lan.input} = drop
+      if grep -q 'iifname { "br-lan" } accept' reject.nft; then
+        echo "lan input drop still accepted every LAN packet to the router" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "br-lan" } oifname { "br-lan" } reject' reject.nft
+      grep -q 'iifname { "br-lan" } oifname { "eth0" } accept' reject.nft
+      grep -q 'iifname { "eth0" } oifname { "eth0" } drop' reject.nft
+      if grep -q 'iifname { "br-lan" } oifname { "br-lan" } accept' reject.nft; then
+        echo "lan forward reject still accepted" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "br-lan" } oifname { "br-lan" } drop' drop.nft
+      if grep -q 'iifname { "br-lan" } oifname { "br-lan" } accept' drop.nft; then
+        echo "lan forward drop still accepted" >&2
+        exit 1
+      fi
+      grep -q 'iifname { "br-lab", "br-lan" } oifname { "br-lab", "br-lan" } accept' two.nft
+      grep -q 'iifname { "br-home" } oifname { "br-home" } accept' home.nft
+      grep -q 'iifname { "br-home" } oifname { "eth0" } accept' home.nft
+      test ${lib.escapeShellArg (lib.concatStringsSep "," (lib.attrNames named.config.janus.firewall.zones))} = home,lan,mgmt,wan
+      grep -q 'iifname { "br-home" } oifname { "br-home" } drop' named.nft
+      if grep -q 'iifname { "br-home" } oifname { "eth0" } accept' named.nft; then
+        echo "a LAN whose zone is its name used the lan to wan policy" >&2
+        exit 1
+      fi
+      extra_drop=$(${lineOf "extra.nft" "comment \"no-hairpin\""})
+      zone_accept=$(${lineOf "extra.nft" "iifname { \"br-lan\" } oifname { \"br-lan\" } accept"})
+      test "$extra_drop" -lt "$zone_accept"
+      fwd=$(${lineOf "extra.nft" "iifname \"eth0\" ip daddr 192.168.10.20 tcp dport 443 accept"})
+      wan_drop=$(${lineOf "extra.nft" "comment \"drop-wan-lan\""})
+      lan_drop=$(${lineOf "extra.nft" "comment \"drop-lan-wan\""})
+      policy=$(${lineOf "extra.nft" "iifname { \"br-lan\" } oifname { \"eth0\" } accept"})
+      test "$fwd" -lt "$wan_drop"
+      test "$lan_drop" -lt "$policy"
+      if grep -q '^[[:space:]]*ip daddr 192.168.10.20 tcp dport 443 accept' extra.nft; then
+        echo "port-forward accept was not limited to the WAN" >&2
+        exit 1
+      fi
+      grep -q 'iifname "eth0" ip saddr { 203.0.113.0/24 } ip daddr 192.168.10.20 tcp dport 443 accept' guest.nft
+      grep -q 'iifname { "br-guest" } oifname { "br-lan" } drop' guest.nft
+      guest_fwd=$(${lineOf "guest.nft" "iifname \"eth0\" ip saddr { 203.0.113.0/24 } ip daddr 192.168.10.20 tcp dport 443 accept"})
+      guest_drop=$(${lineOf "guest.nft" "iifname { \"br-guest\" } oifname { \"br-lan\" } drop"})
+      test "$guest_fwd" -lt "$guest_drop"
+      iso=$(${lineOf "isolated.nft" "iifname \"br-lan\" oifname \"br-lan\" drop"})
+      iso_accept=$(${lineOf "isolated.nft" "iifname { \"br-lan\" } oifname { \"br-lan\" } accept"})
+      test "$iso" -lt "$iso_accept"
+      {
+        echo 'table inet janus {'
+        cat extra.nft
+        echo '}'
+      } > table.nft
+      # nft -c parses the file, then opens netlink. The Nix sandbox
+      # refuses that socket (T-0220). A syntax error is printed first.
+      set +e
+      nft_out=$(nft -c -f table.nft 2>&1)
+      nft_status=$?
+      set -e
+      if printf '%s\n' "$nft_out" | grep -q 'syntax error'; then
+        printf '%s\n' "$nft_out" >&2
+        exit 1
+      fi
+      if [ "$nft_status" -ne 0 ] && ! printf '%s\n' "$nft_out" | grep -q 'Operation not permitted'; then
+        printf '%s\n' "$nft_out" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-lan-zone-wan = failMsg "eval-lan-zone-wan" "is reserved" [
+    base
+    {
+      janus.network.lans.home = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+        zone = "wan";
+      };
+    }
+  ];
+  eval-lan-zone-mgmt = failMsg "eval-lan-zone-mgmt" "is reserved" [
+    base
+    {
+      janus.network.lans.home = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+        zone = "mgmt";
+      };
+    }
+  ];
   eval-vlan = let
     os = mk [
       base
@@ -4419,6 +4711,9 @@ in {
       test ${lib.escapeShellArg (toString os.config.networking.wireguard.interfaces.wg-uplink.fwMark)} = 74
       echo ${lib.escapeShellArg ifaces} | grep -q tailscale0
       echo ${lib.escapeShellArg ifaces} | grep -q wg-uplink
+      test ${lib.escapeShellArg (lib.concatStringsSep "," (lib.attrNames os.config.janus.firewall.zones))} = lan,mgmt,wan
+      test ${lib.escapeShellArg os.config.janus.firewall.zones.mgmt.input} = ssh
+      test ${lib.escapeShellArg os.config.janus.firewall.zones.lan.input} = drop
       echo ok > "$out"
     '';
   eval-tailscale-key = fail "eval-tailscale-key" [
@@ -4467,21 +4762,69 @@ in {
           if [ -n "''${JANUS_IP_NOADDR:-}" ]; then
             exit 0
           fi
+          if [ -n "''${JANUS_IP_ONEADDR:-}" ]; then
+            printf '%s\n' "2: eth0 inet 10.0.0.2/24 scope global"
+            exit 0
+          fi
           printf '%s\n' "2: eth0 inet 10.0.0.2/24 scope global" "2: eth0 inet 10.0.0.3/24 scope global"
           ;;
         "-6 -o addr")
-          ;;
-        "-4 route show")
-          if [ -n "''${JANUS_IP_ONLINK:-}" ]; then
-            printf '%s\n' "default dev eth0 scope link"
-          else
-            printf '%s\n' "default via 10.0.0.1 dev eth0"
+          if [ -n "''${JANUS_IP_ULA:-}" ]; then
+            printf '%s\n' "2: eth0 inet6 fd00::2/64 scope global" "2: eth0 inet6 fe80::1/64 scope link"
+          elif [ -n "''${JANUS_IP_NOTGUA:-}" ]; then
+            printf '%s\n' "2: eth0 inet6 2::1/64 scope global" "2: eth0 inet6 200::1/64 scope global" "2: eth0 inet6 3::1/64 scope global" "2: eth0 inet6 fe80::1/64 scope link"
+          elif [ -n "''${JANUS_IP_V6:-}" ]; then
+            printf '%s\n' "2: eth0 inet6 2001:db8::2/64 scope global" "2: eth0 inet6 fe80::1/64 scope link"
           fi
           ;;
-        "rule del from")
+        "-6 route show")
+          case " $* " in
+            *" proto kernel "*)
+              if [ -n "''${JANUS_IP_V6:-}" ]; then
+                printf '%s\n' "2001:db8::/64 dev eth0 proto kernel metric 256 pref medium"
+              fi
+              ;;
+            *" default "*)
+              if [ -n "''${JANUS_IP_V6:-}" ]; then
+                printf '%s\n' "default via fe80::1 dev eth0"
+              fi
+              ;;
+          esac
+          ;;
+        "-4 route show")
+          case " $* " in
+            *" proto kernel scope link "*)
+              if [ -n "''${JANUS_IP_NOADDR:-}" ]; then
+                exit 0
+              fi
+              if [ -n "''${JANUS_IP_PREFIX:-}" ]; then
+                printf '%s\n' "$JANUS_IP_PREFIX proto kernel scope link src 10.0.0.2"
+              else
+                printf '%s\n' "10.0.0.0/24 proto kernel scope link src 10.0.0.2"
+              fi
+              ;;
+            *" table "*)
+              if [ -n "''${JANUS_IP_STALE:-}" ]; then
+                printf '%s\n' "10.0.0.0/24 dev eth0" "192.168.9.0/24 dev eth0" "default via 10.0.0.1 dev eth0" "224.0.0.0/4 dev eth0 scope link"
+              elif [ -n "''${JANUS_IP_PREFIX:-}" ]; then
+                printf '%s\n' "10.0.0.0/24 dev eth0" "$JANUS_IP_PREFIX dev eth0" "default via 10.0.0.1 dev eth0"
+              else
+                printf '%s\n' "10.0.0.0/24 dev eth0" "default via 10.0.0.1 dev eth0" "224.0.0.0/4 dev eth0 scope link"
+              fi
+              ;;
+            *)
+              if [ -n "''${JANUS_IP_ONLINK:-}" ]; then
+                printf '%s\n' "default dev eth0 scope link"
+              else
+                printf '%s\n' "default via 10.0.0.1 dev eth0"
+              fi
+              ;;
+          esac
+          ;;
+        "rule del from" | "-6 rule del")
           exit 1
           ;;
-        "rule add from" | "route replace default")
+        "rule add from" | "route replace default" | "route replace "* | "route del "* | "-6 rule add" | "-6 route replace" | "-6 route del")
           ;;
         *)
           echo "unexpected ip: $*" >&2
@@ -4515,8 +4858,8 @@ in {
         echo "dhcp policy installs a metric route" >&2
         exit 1
       fi
-      if grep -q 'route del default' ${script}; then
-        echo "dhcp policy deletes a default route" >&2
+      if grep '/bin/ip route del default' ${script} | grep -v ' table '; then
+        echo "dhcp policy deletes an IPv4 default route outside the WAN table" >&2
         exit 1
       fi
       if grep -E '(^|[^/[:alnum:]])ip -4' ${script}; then
@@ -4553,7 +4896,37 @@ in {
       test "$adds" = 2
       grep -q 'rule add from 10.0.0.2 ' "$JANUS_IP_LOG"
       grep -q 'rule add from 10.0.0.3 ' "$JANUS_IP_LOG"
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_ONEADDR=1 "$root/policy"
+      grep -q 'rule add from 10.0.0.2 ' "$JANUS_IP_LOG"
+      grep -q 'rule del from 10.0.0.3 ' "$JANUS_IP_LOG"
+      if grep -q 'rule add from 10.0.0.3 ' "$JANUS_IP_LOG"; then
+        echo "a departed WAN address kept its from-address rule" >&2
+        exit 1
+      fi
+      unset JANUS_IP_ONEADDR
+      "$root/policy"
       grep -q 'route replace default via 10.0.0.1 ' "$JANUS_IP_LOG"
+      grep -q 'route replace 10.0.0.0/24 dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q 'proto kernel scope link' ${script}
+      grep -q 'grep -qxF' ${script}
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_STALE=1 "$root/policy"
+      grep -q 'route replace 10.0.0.0/24 dev eth0 table ' "$JANUS_IP_LOG"
+      if grep -q 'route del 192.168.9.0/24' "$JANUS_IP_LOG"; then
+        echo "a WAN table route this script did not copy was removed" >&2
+        exit 1
+      fi
+      if grep -q '^route del default' "$JANUS_IP_LOG" || grep -q 'route del 224.0.0.0/4' "$JANUS_IP_LOG"; then
+        echo "a default or multicast route was removed from the WAN table" >&2
+        exit 1
+      fi
+      unset JANUS_IP_STALE
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_PREFIX=192.168.9.0/24 "$root/policy"
+      grep -q 'route replace 192.168.9.0/24 dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q 'route del 10.0.0.0/24 dev eth0 table ' "$JANUS_IP_LOG"
+      unset JANUS_IP_PREFIX
       grep -qx '1.1.1.1' "$root/run/wan/main/dns"
       grep -qx '9.9.9.9' "$root/run/wan/main/dns"
       rm -f "$root/leases/9"
@@ -4585,10 +4958,51 @@ in {
         exit 1
       fi
       unset JANUS_IP_ONLINK
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_V6=1 "$root/policy"
+      grep -q -- '-6 rule add from 2001:db8::2 ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route replace 2001:db8::/64 dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route replace default via fe80::1 dev eth0 table ' "$JANUS_IP_LOG"
+      if grep -q -- '-6 rule add from fe80::1 ' "$JANUS_IP_LOG"; then
+        echo "a link-local WAN address took a from-address rule" >&2
+        exit 1
+      fi
+      unset JANUS_IP_V6
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_ULA=1 "$root/policy"
+      if grep -q -- '-6 rule add from fd00::2 ' "$JANUS_IP_LOG"; then
+        echo "a unique-local WAN address took a from-address rule" >&2
+        exit 1
+      fi
+      grep -q -- '-6 rule del from 2001:db8::2 ' "$JANUS_IP_LOG"
+      unset JANUS_IP_ULA
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_V6=1 "$root/policy"
+      grep -q -- '-6 rule add from 2001:db8::2 ' "$JANUS_IP_LOG"
+      unset JANUS_IP_V6
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_NOTGUA=1 "$root/policy"
+      if grep -q -- '-6 rule add from 2::1 ' "$JANUS_IP_LOG" || grep -q -- '-6 rule add from 200::1 ' "$JANUS_IP_LOG" || grep -q -- '-6 rule add from 3::1 ' "$JANUS_IP_LOG"; then
+        echo "an IPv6 address outside 2000::/3 took a from-address rule" >&2
+        exit 1
+      fi
+      grep -q -- '-6 rule del from 2001:db8::2 ' "$JANUS_IP_LOG"
+      unset JANUS_IP_NOTGUA
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_V6=1 "$root/policy"
+      grep -q -- '-6 rule add from 2001:db8::2 ' "$JANUS_IP_LOG"
       printf '1\n' > "$root/run/wan/main/up-since"
+      : > "$JANUS_IP_LOG"
       rm -rf "$root/sys/class/net/eth0"
       "$root/policy"
       test ! -e "$root/run/wan/main/up-since"
+      grep -q 'route del 10.0.0.0/24 dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q 'route del default dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route del default dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q 'rule del from 10.0.0.2 ' "$JANUS_IP_LOG"
+      grep -q 'rule del from 10.0.0.3 ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route del 2001:db8::/64 dev eth0 table ' "$JANUS_IP_LOG"
+      grep -q -- '-6 rule del from 2001:db8::2 ' "$JANUS_IP_LOG"
       grep -qx '1.1.1.1' "$root/run/wan/main/dns"
       filter='[.. | objects | .DNS? | arrays | .[]? | objects | .AddressString // empty | select(length > 0)] | reduce .[] as $s ([]; if index($s) then . else . + [$s] end) | join(" ")'
       grep -F -q "$filter" ${script}
@@ -4658,16 +5072,38 @@ in {
           printf '%s\n' "2: ppp-wan inet 100.64.0.2 peer 100.64.0.1/32 scope global"
           ;;
         "-6 -o addr")
-          if [ -n "''${JANUS_IP_V6:-}" ]; then
+          if [ -n "''${JANUS_IP_NOTGUA:-}" ]; then
+            printf '%s\n' "2: ppp-wan inet6 2::1/64 scope global"
+          elif [ -n "''${JANUS_IP_V6:-}" ]; then
             printf '%s\n' "2: ppp-wan inet6 2001:db8::1/64 scope global"
           fi
           ;;
-        "-4 route show")
+        "-6 route show")
+          case " $* " in
+            *" proto kernel "*)
+              if [ -n "''${JANUS_IP_V6:-}" ]; then
+                printf '%s\n' "2001:db8::/64 dev ppp-wan proto kernel metric 256 pref medium"
+              fi
+              ;;
+          esac
           ;;
-        "rule del from")
+        "-4 route show")
+          case " $* " in
+            *" proto kernel scope link "*)
+              if [ -n "''${JANUS_IP_NOADDR:-}" ]; then
+                exit 0
+              fi
+              printf '%s\n' "100.64.0.1 proto kernel scope link src 100.64.0.2"
+              ;;
+            *" table "*)
+              printf '%s\n' "100.64.0.1 dev ppp-wan" "default dev ppp-wan" "224.0.0.0/4 dev ppp-wan scope link"
+              ;;
+          esac
+          ;;
+        "rule del from" | "-6 rule del")
           exit 1
           ;;
-        "rule add from" | "route replace default" | "route del default")
+        "rule add from" | "route replace default" | "route del default" | "route replace "* | "route del "* | "-6 rule add" | "-6 route replace" | "-6 route del")
           ;;
         *)
           echo "unexpected ip: $*" >&2
@@ -4708,8 +5144,12 @@ in {
       grep -q 'route replace default dev "$iface" table "$table"' ${script}
       grep -q 'route del default dev "$iface" metric 100' ${script}
       grep -q 'route del default dev "$iface" metric 50' ${script}
-      if grep -q 'route show default' ${script} || grep -q 'route show default' ${scriptOf backup}; then
+      if grep -q '/bin/ip -4 route show default' ${script} || grep -q '/bin/ip -4 route show default' ${scriptOf backup}; then
         echo "pppoe policy copies a leftover default" >&2
+        exit 1
+      fi
+      if grep -q '/bin/ip -6 route show default' ${script} || grep -q '/bin/ip -6 route show default' ${scriptOf backup}; then
+        echo "pppoe policy copies a leftover IPv6 default" >&2
         exit 1
       fi
       grep -q 'metric 1100' ${scriptOf backup}
@@ -4747,10 +5187,11 @@ in {
       "$root/policy"
       test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "pppoe default was installed with via" >&2
         exit 1
       fi
+      grep -q 'route replace 100.64.0.1 dev ppp-wan table 100' "$JANUS_IP_LOG"
       : > "$JANUS_IP_LOG"
       "$root/policy"
       test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
@@ -4760,7 +5201,7 @@ in {
       "$root/policy"
       test "$(grep -c '^route replace default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q 'route del' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      if grep -q '^route del default' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "an addressed down pppoe session lost its default" >&2
         exit 1
       fi
@@ -4769,7 +5210,7 @@ in {
       test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      if grep -q '^route replace default' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "a down pppoe session kept its default" >&2
         exit 1
       fi
@@ -4779,7 +5220,7 @@ in {
       test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      if grep -q '^route replace default' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "operstate up without an address installed a default" >&2
         exit 1
       fi
@@ -4789,17 +5230,33 @@ in {
       test "$(grep -c '^route del default dev ppp-wan metric 100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      grep -q -- '-6 rule add from 2001:db8::1 ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route replace 2001:db8::/64 dev ppp-wan table 100' "$JANUS_IP_LOG"
+      grep -q -- '-6 route replace default dev ppp-wan table 100' "$JANUS_IP_LOG"
+      if grep -q '^route replace default' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "pppoe with only ipv6 installed an ipv4 default" >&2
         exit 1
       fi
-      unset JANUS_IP_NOADDR
       unset JANUS_IP_V6
+      : > "$JANUS_IP_LOG"
+      JANUS_IP_NOADDR=1 JANUS_IP_NOTGUA=1 "$root/policy"
+      if grep -q -- '-6 rule add from 2::1 ' "$JANUS_IP_LOG"; then
+        echo "an IPv6 address outside 2000::/3 took a from-address rule" >&2
+        exit 1
+      fi
+      grep -q -- '-6 rule del from 2001:db8::1 ' "$JANUS_IP_LOG"
+      grep -q -- '-6 route del default dev ppp-wan table 100' "$JANUS_IP_LOG"
+      if grep -q -- '-6 route replace default dev ppp-wan table 100' "$JANUS_IP_LOG"; then
+        echo "pppoe treated an address outside 2000::/3 as a global IPv6 address" >&2
+        exit 1
+      fi
+      unset JANUS_IP_NOADDR
+      unset JANUS_IP_NOTGUA
       : > "$JANUS_IP_LOG"
       "$root/backup"
       test "$(grep -c '^route replace default dev ppp-wan metric 1100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
-      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show' "$JANUS_IP_LOG"; then
+      if grep -q ' via ' "$JANUS_IP_LOG" || grep -q 'route show default' "$JANUS_IP_LOG"; then
         echo "backup pppoe copied a default" >&2
         exit 1
       fi
@@ -4807,18 +5264,22 @@ in {
       JANUS_IP_NOADDR=1 "$root/backup"
       test "$(grep -c '^route del default dev ppp-wan metric 1100$' "$JANUS_IP_LOG")" = 1
       test "$(grep -c '^route del default dev ppp-wan metric 50$' "$JANUS_IP_LOG")" = 1
-      if grep -q 'route replace' "$JANUS_IP_LOG"; then
+      if grep -q '^route replace default' "$JANUS_IP_LOG"; then
         echo "backup pppoe without an address installed a default" >&2
         exit 1
       fi
       unset JANUS_IP_NOADDR
+      "$root/policy"
       : > "$JANUS_IP_LOG"
       rm -rf "$root/sys/class/net/ppp-wan"
       "$root/policy"
-      if grep -q 'route ' "$JANUS_IP_LOG"; then
+      if grep -q 'route replace' "$JANUS_IP_LOG"; then
         echo "a missing pppoe device was given a route" >&2
         exit 1
       fi
+      grep -q 'route del 100.64.0.1 dev ppp-wan table 100' "$JANUS_IP_LOG"
+      grep -q 'route del default dev ppp-wan table 100' "$JANUS_IP_LOG"
+      grep -q 'rule del from 100.64.0.2 ' "$JANUS_IP_LOG"
       mkdir -p "$root/sys/class/net/ppp-wan"
       printf 'unknown\n' > "$root/sys/class/net/ppp-wan/operstate"
       : > "$JANUS_IP_LOG"
@@ -4827,10 +5288,11 @@ in {
       test "$(grep -c '^route replace default dev ppp-wan table 100$' "$JANUS_IP_LOG")" = 1
       : > "$JANUS_IP_LOG"
       "$root/iptv"
-      if grep -q 'route replace' "$JANUS_IP_LOG" || grep -q 'route del' "$JANUS_IP_LOG"; then
+      if grep -q '^route replace default' "$JANUS_IP_LOG" || grep -q '^route del default' "$JANUS_IP_LOG"; then
         echo "iptv pppoe installed a default" >&2
         exit 1
       fi
+      grep -q 'route replace 100.64.0.1 dev ppp-wan table 100' "$JANUS_IP_LOG"
       echo ok > "$out"
     '';
   eval-backup-health = let
@@ -6248,10 +6710,11 @@ in {
         exit 1
       fi
       drop=$(grep -n 'tcp dport 9100 drop' opened.nft | head -1 | cut -d: -f1)
-      lan=$(grep -n 'iifname { "br-lan" } accept' opened.nft | head -1 | cut -d: -f1)
       test -n "$drop"
-      test -n "$lan"
-      test "$drop" -lt "$lan"
+      if grep -q 'iifname { "br-lan" } accept' opened.nft; then
+        echo "lan input drop still accepted every LAN packet to the router" >&2
+        exit 1
+      fi
       dir=$TMPDIR/metrics
       mkdir -p "$dir/subs"
       printf '%s\n' '2026-01-02T03:04:05Z' > "$dir/subs/main.stamp"
@@ -13971,6 +14434,26 @@ in {
       };
     }
   ];
+  eval-print-home-zone = failMsg "eval-print-home-zone" "names a zone this firewall does not define" [
+    base
+    {
+      janus.network.lans.home = {
+        members = ["lan"];
+        address = "192.168.10.1";
+        prefixLength = 24;
+        zone = "lan";
+      };
+      janus.hardware.peripherals.study = {
+        class = "printer";
+        model = "brother-hl-l2400dw";
+      };
+      janus.print = {
+        enable = true;
+        share.zones = ["home"];
+        printers.study.peripheral = "study";
+      };
+    }
+  ];
   eval-print-bad-zone = fail "eval-print-bad-zone" [
     base
     {
@@ -14362,6 +14845,7 @@ in {
       test ${lib.concatStringsSep "," os.config.janus.firewall.services.print-mdns.zones} = home
       test ${os.config.janus.firewall.zones.home.input} = drop
       test ${yesno (os.config.janus.firewall.zones.home.interfaces == [])} = yes
+      test ${lib.escapeShellArg (lib.concatStringsSep "," (lib.attrNames os.config.janus.firewall.zones))} = guest,home,iot,lan,mgmt,wan
       test ${lib.concatStringsSep "," os.config.services.avahi.settings.server.allow-interfaces} = lo,br-home
       test ${yesno (os.config.services.resolved.settings.Resolve.MulticastDNS == false)} = yes
       echo ok > "$out"

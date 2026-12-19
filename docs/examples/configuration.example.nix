@@ -264,6 +264,7 @@
       members = ["lan"];
       address = "192.168.10.1";
       prefixLength = 24;
+      zone = "lan"; # household LAN joins the lan zone (docs/06 §5, §8)
       domain = "home.lan";
       dhcp = {
         rangeStart = "192.168.10.100";
@@ -547,13 +548,13 @@
 
   ############################################################################
   # Print server. The options are in the tree. Off in a 1.0 image (D-0093).
-  # share.zones defaults to every LAN except guest, iot, and wan.
+  # share.zones defaults to every LAN zone except guest, iot, and wan.
   # A one-port box whose only jack is the WAN sets share.zones = [ "wan" ].
   ############################################################################
   /*
   janus.print = {
     enable = true;
-    # share.zones = [ "home" ];
+    # share.zones = [ "lan" ];
     printers.study = {
       peripheral = "study";
       description = "书房";

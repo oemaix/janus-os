@@ -890,9 +890,6 @@ in {
       protocol = "udp";
       confine = true;
     };
-    janus.firewall.zones = lib.genAttrs (lib.filter (z: lib.elem z lanZones) shareZones) (_: {
-      interfaces = lib.mkDefault [];
-    });
 
     # CUPS and ipp-usb publish on 5353 through Avahi. resolved stays off that port (T-0035).
     services.avahi = {
