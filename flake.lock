@@ -3,11 +3,11 @@
     "iran-sing-box-rules": {
       "flake": false,
       "locked": {
-        "lastModified": 1797591015,
-        "narHash": "sha256-CKV4jf2gUB47wMXpQ5nbtRky3/sxCaRie9DMwMCGeZw=",
+        "lastModified": 1797855794,
+        "narHash": "sha256-5IyVKjE6FN5b0/wR95Q2Wpu+Qc6wusmcpLk0Lm3lnKE=",
         "owner": "Chocolate4U",
         "repo": "Iran-sing-box-rules",
-        "rev": "b12a972cf23e4dbde39a6e071a14bdcb21a60960",
+        "rev": "b3fc1236f6ad32b7d4096cd6c67311c4dc24a3ed",
         "type": "github"
       },
       "original": {
@@ -207,11 +207,11 @@
     "sing-geosite": {
       "flake": false,
       "locked": {
-        "lastModified": 1797568854,
-        "narHash": "sha256-4TfXCu+bfRT/bATcuOC5i3+Ldw0rxVGs+ZVTcGhT8+I=",
+        "lastModified": 1797828431,
+        "narHash": "sha256-SPbYk2aNP25s7xF83UQ+zXsZLHw6pPi0iTF7Pe/RQQo=",
         "owner": "SagerNet",
         "repo": "sing-geosite",
-        "rev": "e84d8dfb9b64a0163b939ad941d003449e069c05",
+        "rev": "e544a9dda8539174c1d2682c331bdea1352d5ad3",
         "type": "github"
       },
       "original": {
@@ -225,7 +225,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-3tnokWgMpCJzgDjLTxp3rRVTA/9L2E63TiNFPDUVKUU=",
+        "narHash": "sha256-N7rtFb7JdrEcTNeZWdrnD0/ARYEMHsUlAWrqK7bWXAs=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz"
       },
@@ -238,7 +238,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-rbqH0lK9upMCC9je1s3AOU1aQRLy3b5vwWCP0KXPyzw=",
+        "narHash": "sha256-3kwCNguF2p54xqrd9bilDhvfe76L+nC+NJfGMoL5ugI=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_arm32.tar.gz"
       },
@@ -251,7 +251,7 @@
       "flake": false,
       "locked": {
         "lastModified": 946684800,
-        "narHash": "sha256-XbkH4/FrY7tAeBdKf3rifQq/mWZ35MK/spxQK7MMABU=",
+        "narHash": "sha256-zNNMQmQcDQU/3YHXOuNTqTtaGAuUqoY27jPVGFQRGfc=",
         "type": "tarball",
         "url": "https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz"
       },
