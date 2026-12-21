@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-20 |
+| Last updated | 2026-12-21 |
 
 ## 1. Scope
 
@@ -88,6 +88,7 @@ uses `direct` (ADR-0029).
 | A node whose gRPC mode is `multi` | xray. sing-box 1.14 has no mode field (ADR-0035). |
 | A DNS cache size other than 4096, or a written TTL other than 60 | sing-box. xray 26 has neither knob. Another value fails evaluation. The defaults are accepted and left to xray's own cache. |
 | A blocked name answered by a DNS reject | sing-box. xray 26 has no reject code. The lookup is sent to a closed port on the router, and the client receives the failure. |
+| A fake-IP that stays bound to its name across an engine restart | sing-box. The cache file stores the table. xray 26 keeps FakeDNS in memory, so a restart drops the mapping. A client that still holds the old address does not reach the original name until it looks the name up again. Evaluation does not fail for that gap (D-0104). |
 | Nodes written for xray, with every LAN on one DNS policy | xray |
 
 Address, port, and protocol rules may still differ per LAN on xray, because
@@ -219,7 +220,7 @@ provider's node name, before `<subscription>/` is prepended.
 5. Runtime renderer (Janet, using the same label and rule definitions exported
    from Nix as JSON) regenerates the engine config into
    `/var/lib/janus/engine/config.json`.
-6. `systemctl reload` engine. On failure: restore previous files, reload, log.
+6. `systemctl restart` engine. On failure: restore previous files, restart, log.
 
 The engine config therefore lives in two places: the store copy (from the
 build snapshot) used for first boot / recovery, and the runtime copy. The
@@ -503,6 +504,25 @@ sees the following connection and maps the address back to the name. A
 `bypass` LAN is not intercepted, so it does not get that mapping, a
 fake-IP, or an address from the remote resolver.
 
+On sing-box that mapping stays with the name across an engine restart,
+a probe restart, a subscription refresh, and a geodata refresh, for as
+long as a LAN client may still connect to the address. The render sets
+`experimental.cache_file.store_fakeip` (D-0102). The table lives in
+`/var/lib/janus/engine/cache.db` on the state partition.
+`janus-build deploy --preserve-state` copies that file, and
+`janus restore` puts it back, activates the restored set, and starts or
+restarts the engine (D-0103, *09* §8.1, *14* §6).
+After a restart, a connection to a previously issued fake-IP reaches the
+original name. An address with no stored mapping that is still inside
+the current range fails the connection. It is not given to a new name
+while the table is kept. A change of `janus.dns.fakeIp.v4Range` or
+`v6Range` clears the stored table, including a change whose new range
+still contains an address a client holds. That address may then be
+given to a new name. An old fake-IP that is outside the new range is
+dialed as a real destination. The rewritten DNS TTL does not retire an
+address a client has already stored. xray 26 has no such store (§2.1,
+D-0104).
+
 ```
 query from a LAN
  ├─ recursive = false              → hosts and static leases only
@@ -562,7 +582,7 @@ router should keep.
   otherwise downloaded on the router.
 * Runtime refresh (`janus.proxy.geodata.refresh = "weekly"`) re-downloads
   those locked commits via the tunnel, verifies the download is non-empty,
-  replaces the live file only then, and reloads the engine. It repairs a
+  replaces the live file only then, and restarts the engine. It repairs a
   damaged copy. It does not follow the `rule-set` branch. A newer list is
   the lock bump above, then a rebuild. A failed download leaves the
   previous file in place.

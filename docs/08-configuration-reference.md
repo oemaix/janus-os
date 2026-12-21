@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-20 |
+| Last updated | 2026-12-21 |
 
 This document defines the **shape and semantics** of the `janus.*` option
 tree. The final, exhaustive reference (every option with type, default,
@@ -65,7 +65,7 @@ is `janus bluetooth` and the maintenance page (D-0059).
 
 | Option | Type | Default | Contract |
 |---|---|---|---|
-| `enable` | bool | `false` | Connect playback device (FR-SVC-001, D-0056). `true` needs `janus.audio.enable`, `janus.audio.playback.output`, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. It starts Soloist and, when playback needs a local device, system-wide PipeWire. BlueZ follows `janus.audio`, not this switch (D-0061). |
+| `enable` | bool | `false` | Connect playback device (FR-SVC-001, D-0056). `true` needs `janus.audio.enable`, `janus.audio.playback.output`, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. It starts Soloist and, when playback needs a local device, system-wide PipeWire. The Soloist program loads PipeWire and Pulse at playback time (D-0105, T-0233). BlueZ follows `janus.audio`, not this switch (D-0061). |
 | `apiKeySecret` | null or string | unset | sops name. One line, `value:`, in `sopsFile`. Plaintext only in `/run/secrets`. Required when `enable` is true (FR-SEC-012). |
 | `sopsFile` | null or path | unset | sops document for `apiKeySecret`. The secret is installed only when `enable` is true. |
 | `name` | null or string | the host name | Spotify Connect name. |
@@ -573,6 +573,10 @@ encryption `prefer`, fake-IP `auto`, `ipv6Answers = "strip-for-proxied"`,
 `interceptPlaintext = true`, `blockDoT = true`. `ru` and `ir` replace the
 domestic fields (*21*). `ir` has no built-in domestic resolver. An empty
 list fails evaluation when the proxy is on or a LAN exists.
+On sing-box the render stores the fake-IP table in
+`/var/lib/janus/engine/cache.db` (D-0102). That file is in the
+preserve-state set (*09* §8.1, D-0103). xray 26 keeps FakeDNS in memory
+(D-0104).
 
 `bootstrap` is a list of IP addresses for DoH and DoT hostnames (D-0040).
 Unset, it follows the region: `cn` is `223.5.5.5` and `223.6.6.6`, `ru` is
@@ -752,7 +756,7 @@ export`. `janus-build fleet pull` writes leases into
 * `janus.hardware.heartbeat.enable` defaults to false. True fails on a board without this 40-pin header (`nanopi-r4s`, `yanyu-stx-r19f`, `intel-nuc-d54250wyk`, `x86_64-test`). `pin` is `7`, `11`, `12`, `13`, `15`, or `16`. Any other value fails the type. With `enable` true, a pin that board does not wire as a GPIO fails evaluation. Le Potato pin 11 is that case. On the Khadas VIM1, pins 7, 11, and 12 are not GPIOs, so the default pin 7 fails. Pins 13, 15, and 16 are GPIOs (*10* §3.8, D-0075, T-0178).
 * A `wwan` peripheral whose USB ID is not on the allowlist fails evaluation.
 * `janus.audio.enable` defaults to false. Playback and recording are read only then. `embedded`, `usb`, and `hdmi` need a non-blank node and `kernelProfile` `standard` or `matched`. `compact` rejects them. `hdmi` does not need `janus.video.enable` (Q-0084). `recording.input = bluetooth` fails while HFP and HSP stay off. `matched` includes the selected embedded, USB, or HDMI driver only when `enable` is true.
-* `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. `wan` is legal when `zones` names it, and it is not the default (D-0094). UDP 5353 and the live Connect TCP port follow those zones (T-0231). A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
+* `janus.soloist.enable` needs `janus.audio.enable`, a playback device, the API-key secret and its sops file, at least one zone, and a board architecture of `x86_64`, `aarch64`, or `armv7l`. `wan` is legal when `zones` names it, and it is not the default (D-0094). UDP 5353 and the live Connect TCP port follow those zones (T-0231). The installed Soloist program loads PipeWire and Pulse at playback time (D-0105, T-0233). A false setting skips these checks and does not install the secret. BlueZ starts from `janus.audio` bluetooth, without Soloist (D-0061).
 * `janus.edge.api.enable` defaults to false. True needs exactly one of `tokenSecret` and `tokenFile`, a non-empty zone list, and no `wan`. `janus.edge.speech.asr.enable` and `janus.edge.speech.tts.enable` fail while it is false. Recognition fails on the Zero 2 W, the Pi 1, the Pi 2, the Pi 3, Le Potato, the VisionFive 2, the Bestv R3300-L, the Jiesai S65, the Intel NUC D54250WYK, and the Khadas VIM1. Synthesis fails on the Zero 2 W, the Pi 1, the VisionFive 2, and the Intel NUC D54250WYK. The Pi 2, the Pi 3, Le Potato, the Bestv R3300-L, the Jiesai S65, and the Khadas VIM1 may enable synthesis only. The Toybrick TB-RK3399ProD may enable either. The lab unit leaves 4 GiB usable, and the profile does not name that SKU. `tts.voice` is a locked Piper id. `asr.language` is unset or a language id of the locked `base` model (D-0062).
 * A Wi-Fi role outside the peripheral profile fails evaluation (D-0063). Without `concurrent`, one peripheral is an access point or a station WAN. With `concurrent`, it may be both (D-0066). A `mode = "wifi"` WAN names a profile that lists `sta`, and each network has one WPA2 passphrase. `0bda:8176` and `0bda:8179` are stations on `rtl8xxxu`. `0bda:818b`, `0bda:f179`, and `0bda:b711` are an access point or a station, 2.4 GHz WPA2 HT20. `channel = "auto"` is 6. The image loads `rtl8xxxu`. `0bda:8176` blacklists `rtl8192cu` (D-0070). `0bda:b711` is RTL8188GU. The configuration names that id. A cold plug is `0bda:1a2b`. Naming `1a2b` fails evaluation. Declaring `b711` ejects it and retries a failed eject without holding networkd (D-0074, T-0055).
 * `janus.debug` warns when a switch is on. A `kernelLogLevel` outside 0–7 fails the type. None of them fails evaluation for being on.

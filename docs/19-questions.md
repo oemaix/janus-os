@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-20 |
+| Last updated | 2026-12-21 |
 
 These answers explain a choice that already binds somewhere else. The
 cited ADR, requirement, or section is that place. This list does not
@@ -120,3 +120,5 @@ Each question is `Q-nnnn`. The number is assigned once and is not reused.
 | Q-0104 | Why wait up to 60 seconds for the state partuuid, and why is that wait not a Pi 1 special case? | Five seconds ended before `mmc_block` and udev published the node on the first Pi 1 boot, and the same poll runs on every board. The later waits after the table is published, when the node disappears, when the label is rewritten, and when slot links appear use that same cap. Sixty seconds is the wait while the node is absent. After the table is published, and for the slot links, consecutive sightings can take a little longer. Sixty seconds covers that measured delay with margin and stays under 90 seconds. The loop ends as soon as the node exists, so a fast board does not sit out the cap. A missing disk still fails the boot after that wait. See D-0049, *05* §2, and T-0207. |
 | Q-0105 | Why does the engine answer DNS while `janus.proxy.enable` is false? | DHCP option 6 names the router. FR-DNS-001 requires that advertised resolver, and FR-DNS-009 requires the selected engine to implement DNS. Traffic interception stays off until the proxy is enabled. See D-0101. |
 | Q-0106 | Why does the firewall follow the live Soloist TCP port? | Soloist 2.0.0.40 has no option that pins the Connect port. The SRV record names the port chosen at start. A fixed firewall port misses the next start. A wide ephemeral range is a broader grant than that listener. See D-0094 and T-0231. |
+| Q-0107 | Why does a fake-IP have to survive an engine restart? | A LAN client keeps the address after the DNS TTL, and some clients keep it across their own reboot. The probe restarts the engine when the rendered config changes. If the table starts again at the beginning of the range, that client reaches a different name. See *07* §7.3, FR-DNS-005, D-0102, and T-0232. |
+| Q-0108 | Why is the Soloist binary wrapped? | The official build loads PipeWire and Pulse with `dlopen`. Those libraries are on the image and not on the default loader path. `autoPatchelf` only rewrites `NEEDED`. See FR-SVC-001, D-0105, and T-0233. |

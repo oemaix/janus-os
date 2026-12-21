@@ -1,10 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Spotify Soloist. src is a flake input, one archive per architecture.
 # The narHash lives in flake.lock. nix flake update moves it (T-0010).
+# The binary dlopens PipeWire and Pulse later. autoPatchelf only rewrites
+# libraries already in NEEDED, so the wrapper names those directories
+# (T-0233).
 {
   lib,
   stdenv,
   autoPatchelfHook,
+  makeWrapper,
+  pipewire,
+  libpulseaudio,
   src,
 }: let
   notes = builtins.readFile "${src}/CHANGELOG.md";
@@ -25,10 +31,11 @@ in
     dontBuild = true;
     dontStrip = true;
 
-    nativeBuildInputs = [autoPatchelfHook];
+    nativeBuildInputs = [autoPatchelfHook makeWrapper];
     # libatomic, and on aarch64 libgcc_s, come from this output.
     # libm, libpthread, libdl, librt, and libc come with the dynamic linker.
-    buildInputs = [stdenv.cc.cc.lib];
+    # pipewire and libpulseaudio are runtime loads, not NEEDED entries.
+    buildInputs = [stdenv.cc.cc.lib pipewire libpulseaudio];
 
     installPhase = ''
       runHook preInstall
@@ -36,6 +43,15 @@ in
       install -Dm644 ${src}/THIRD_PARTY_LICENSES.txt "$out/share/doc/soloist/THIRD_PARTY_LICENSES.txt"
       install -Dm644 ${src}/CHANGELOG.md "$out/share/doc/soloist/CHANGELOG.md"
       runHook postInstall
+    '';
+
+    # wrapProgram moves the ELF to .soloist-wrapped. autoPatchelf still
+    # patches that file.
+    postFixup = ''
+      wrapProgram "$out/bin/soloist" \
+        --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [pipewire libpulseaudio]} \
+        --set-default SPA_PLUGIN_DIR ${pipewire}/lib/spa-0.2 \
+        --set-default PIPEWIRE_MODULE_DIR ${pipewire}/lib/pipewire-0.3
     '';
 
     passthru.system = stdenv.hostPlatform.system;

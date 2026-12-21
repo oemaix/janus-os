@@ -138,14 +138,26 @@ merged_overrides() {
   '
 }
 
+dhcp_hosts_helper() {
+  printf '%s\n' "${JANUS_DHCP_HOSTS:-/etc/janus/bin/janus-dhcp-hosts}"
+}
+
 reload_dhcp() {
-  if [ ! -x /etc/janus/bin/janus-dhcp-hosts ]; then
+  helper=$(dhcp_hosts_helper)
+  if [ ! -x "$helper" ]; then
     echo "janus: this image has no DHCP host file." >&2
     return 1
   fi
-  /etc/janus/bin/janus-dhcp-hosts
+  # Callers test this function in `if !`. errexit is then off inside the
+  # function, so a helper failure must return here or the reload below
+  # can still succeed and hide it.
+  if ! "$helper"; then
+    return 1
+  fi
   if systemctl is-active --quiet dnsmasq; then
-    systemctl reload dnsmasq
+    if ! systemctl reload dnsmasq; then
+      return 1
+    fi
   fi
 }
 
@@ -354,6 +366,130 @@ print_wans() {
   return 0
 }
 
+# Same restart path as `janus secrets install-age-key`. Restore of the
+# age key after boot has to decrypt again, or the first-boot sops
+# failure stays (T-0235).
+activate_sops_secrets() {
+  if systemctl cat sops-install-secrets.service >/dev/null 2>&1; then
+    systemctl restart sops-install-secrets.service
+    failed=$(systemctl list-units --failed --no-legend --plain --type=service)
+    printf '%s\n' "$failed" | while read -r unit _extra; do
+      case "$unit" in
+        janus-pppoe-*.service)
+          systemctl restart "$unit" || true
+          ;;
+        janus-wireguard-secret-*.service)
+          if systemctl restart "$unit"; then
+            iface=${unit#janus-wireguard-secret-}
+            iface=wg-${iface%.service}
+            if command -v networkctl >/dev/null 2>&1; then
+              # One device. Reload only when that device is not there yet.
+              networkctl reconfigure "$iface" || networkctl reload || true
+            fi
+          fi
+          ;;
+        janus-hostapd-*.service)
+          secret_unit=janus-wifi-secret-${unit#janus-hostapd-}
+          if systemctl cat "$secret_unit" >/dev/null 2>&1; then
+            systemctl restart "$secret_unit" || true
+          fi
+          systemctl restart "$unit" || true
+          ;;
+      esac
+    done
+    case "$failed" in
+      *janus-tailscale-auth.service*|*tailscaled.service*)
+        systemctl restart janus-tailscale-auth.service || true
+        systemctl restart tailscaled.service || true
+        ;;
+    esac
+    # The listener is janus-web-tls and it stops when janus-web restarts, so the page unit comes last.
+    # The passphrase oneshot stays failed when the file was empty, even if the page unit never started.
+    case "$failed" in
+      *janus-web-secret.service*|*janus-web.service*|*janus-web-tls.service*)
+        if systemctl cat janus-web-secret.service >/dev/null 2>&1; then
+          systemctl restart janus-web-secret.service || true
+        fi
+        systemctl restart janus-web.service || true
+        systemctl restart janus-web-tls.service || true
+        ;;
+    esac
+    case "$failed" in
+      *janus-http-secret.service*|*janus-http.service*|*janus-http-tls.service*)
+        if systemctl cat janus-http-secret.service >/dev/null 2>&1; then
+          systemctl restart janus-http-secret.service || true
+        fi
+        systemctl restart janus-http.service || true
+        systemctl restart janus-http-tls.service || true
+        ;;
+    esac
+  fi
+}
+
+# Documented restore is after boot (*09* §8.1). First boot already
+# generated host keys, bound machine-id, and rendered the engine.
+# tar extract replaces the machine-id inode. Prepare is RemainAfterExit,
+# so an engine restart alone keeps the boot-time render (T-0235).
+activate_restored_state() {
+  # Tests extract under JANUS_RESTORE_ROOT. Activation then needs
+  # JANUS_RESTORE_ACTIVATE=1 and a fake systemctl.
+  if [ -n "${JANUS_RESTORE_ROOT:-}" ] && [ "${JANUS_RESTORE_ACTIVATE:-}" != 1 ]; then
+    return 0
+  fi
+  if mountpoint -q /etc/machine-id 2>/dev/null; then
+    umount /etc/machine-id
+    mount --bind /var/lib/janus/etc/machine-id /etc/machine-id
+  fi
+  if ! systemctl list-units >/dev/null 2>&1; then
+    return 0
+  fi
+  activate_sops_secrets
+  # First boot already wrote the image leases. Restored overrides.json
+  # is not read again until the helper rewrites the host file and
+  # dnsmasq reloads. A helper or reload failure must not skip prepare,
+  # the engine, and sshd (T-0236).
+  dhcp_failed=0
+  dhcp_helper=$(dhcp_hosts_helper)
+  if [ -x "$dhcp_helper" ]; then
+    if ! reload_dhcp; then
+      echo "janus restore: DHCP hosts were not reloaded." >&2
+      dhcp_failed=1
+    fi
+  fi
+  # A running hostapd keeps the passphrase it started with. sops only
+  # restarts a failed unit, so a restored wifi-* file needs this restart.
+  secrets_dir=${JANUS_SECRETS_DIR:-/var/lib/janus/secrets}
+  for secret in "$secrets_dir"/wifi-*; do
+    if [ ! -f "$secret" ]; then
+      continue
+    fi
+    ap=${secret##*/}
+    ap=${ap#wifi-}
+    if systemctl cat "janus-hostapd-${ap}.service" >/dev/null 2>&1; then
+      systemctl restart "janus-hostapd-${ap}.service" || true
+    fi
+  done
+  if systemctl cat janus-engine-prepare.service >/dev/null 2>&1; then
+    systemctl restart janus-engine-prepare.service
+  fi
+  # The engine reads cache.db at start. selection.json is not loaded.
+  if systemctl cat janus-engine.service >/dev/null 2>&1; then
+    if systemctl is-active --quiet janus-engine.service; then
+      systemctl restart janus-engine.service
+    else
+      systemctl start janus-engine.service
+    fi
+  fi
+  # sshd already loaded the first-boot host keys. Restart last so an
+  # SSH restore finishes the steps above before the session drops.
+  if systemctl is-active --quiet sshd.service; then
+    systemctl restart sshd.service || true
+  fi
+  if [ "$dhcp_failed" = 1 ]; then
+    return 1
+  fi
+}
+
 case "$cmd" in
   deploy|fleet)
     echo "janus ${cmd} runs on the build host as janus-build. See docs/16-build-host-cli.md." >&2
@@ -477,7 +613,17 @@ case "$cmd" in
           echo "janus restore: rejected ${member}" >&2
           exit 2
           ;;
-        var/lib/janus/secrets/age.key | var/lib/janus/secrets/wifi-* | var/lib/janus/overrides.json | var/lib/janus/engine/selection.json)
+        # Backup members, and the preserve-state set in docs/09 §8.1.
+        # cache.db is the sing-box fake-IP table (T-0234).
+        var/lib/janus/etc | var/lib/janus/etc/ | var/lib/janus/etc/*)
+          ;;
+        var/lib/janus/secrets | var/lib/janus/secrets/ | var/lib/janus/secrets/*)
+          ;;
+        var/lib/janus/subscriptions | var/lib/janus/subscriptions/ | var/lib/janus/subscriptions/*)
+          ;;
+        var/lib/janus/geodata | var/lib/janus/geodata/ | var/lib/janus/geodata/*)
+          ;;
+        var/lib/janus/overrides.json | var/lib/janus/engine/selection.json | var/lib/janus/engine/cache.db)
           ;;
         var/lib/vnstat | var/lib/vnstat/ | var/lib/vnstat/*)
           ;;
@@ -487,8 +633,15 @@ case "$cmd" in
           ;;
       esac
     done < "$list"
-    tar -C / -xf "$archive"
+    # JANUS_RESTORE_ROOT overrides the extract root in tests. On the
+    # router it is /.
+    restore_root=${JANUS_RESTORE_ROOT:-/}
+    if [ -n "${JANUS_RESTORE_ROOT:-}" ]; then
+      mkdir -p "$restore_root"
+    fi
+    tar -C "$restore_root" -xf "$archive"
     rm -f "$archive" "$list"
+    activate_restored_state
     ;;
   status)
     power_bin=""
@@ -683,60 +836,7 @@ case "$cmd" in
         install -d -m 0700 "$secrets_dir"
         install -m 0600 "$work" "${secrets_dir}/age.key"
         rm -f "$work"
-        if systemctl cat sops-install-secrets.service >/dev/null 2>&1; then
-          systemctl restart sops-install-secrets.service
-          failed=$(systemctl list-units --failed --no-legend --plain --type=service)
-          printf '%s\n' "$failed" | while read -r unit _extra; do
-            case "$unit" in
-              janus-pppoe-*.service)
-                systemctl restart "$unit" || true
-                ;;
-              janus-wireguard-secret-*.service)
-                if systemctl restart "$unit"; then
-                  iface=${unit#janus-wireguard-secret-}
-                  iface=wg-${iface%.service}
-                  if command -v networkctl >/dev/null 2>&1; then
-                    # One device. Reload only when that device is not there yet.
-                    networkctl reconfigure "$iface" || networkctl reload || true
-                  fi
-                fi
-                ;;
-              janus-hostapd-*.service)
-                secret_unit=janus-wifi-secret-${unit#janus-hostapd-}
-                if systemctl cat "$secret_unit" >/dev/null 2>&1; then
-                  systemctl restart "$secret_unit" || true
-                fi
-                systemctl restart "$unit" || true
-                ;;
-            esac
-          done
-          case "$failed" in
-            *janus-tailscale-auth.service*|*tailscaled.service*)
-              systemctl restart janus-tailscale-auth.service || true
-              systemctl restart tailscaled.service || true
-              ;;
-          esac
-          # The listener is janus-web-tls and it stops when janus-web restarts, so the page unit comes last.
-          # The passphrase oneshot stays failed when the file was empty, even if the page unit never started.
-          case "$failed" in
-            *janus-web-secret.service*|*janus-web.service*|*janus-web-tls.service*)
-              if systemctl cat janus-web-secret.service >/dev/null 2>&1; then
-                systemctl restart janus-web-secret.service || true
-              fi
-              systemctl restart janus-web.service || true
-              systemctl restart janus-web-tls.service || true
-              ;;
-          esac
-          case "$failed" in
-            *janus-http-secret.service*|*janus-http.service*|*janus-http-tls.service*)
-              if systemctl cat janus-http-secret.service >/dev/null 2>&1; then
-                systemctl restart janus-http-secret.service || true
-              fi
-              systemctl restart janus-http.service || true
-              systemctl restart janus-http-tls.service || true
-              ;;
-          esac
-        fi
+        activate_sops_secrets
         ;;
       put)
         name=${2:-}

@@ -2017,6 +2017,7 @@ in {
     } ''
       sing-box check -c ${engine}
       jq -e 'any(.dns.servers[]; .type == "fakeip")' ${engine} >/dev/null
+      jq -e '.experimental.cache_file.enabled == true and .experimental.cache_file.store_fakeip == true and .experimental.cache_file.path == "/var/lib/janus/engine/cache.db"' ${engine} >/dev/null
       jq -e 'any(.outbounds[]; .type == "vless" and .server == "203.0.113.10" and .tls.enabled == true)' ${engine} >/dev/null
       jq -e 'any(.outbounds[]; .type == "trojan" and .server == "203.0.113.20" and .tls.enabled == true and .tls.server_name == "203.0.113.20")' ${engine} >/dev/null
       jq -e 'any(.route.rule_set[]; .type == "remote" and .format == "binary")' ${engine} >/dev/null
@@ -2149,6 +2150,392 @@ in {
         echo "geo refresh deletes the live rule set" >&2
         exit 1
       fi
+      echo ok > "$out"
+    '';
+  # A LAN client keeps a fake-IP after the rewritten TTL. The probe
+  # restarts the engine when the rendered config changes (T-0232).
+  eval-fakeip-persist = let
+    os = mk [
+      base
+      {
+        janus.network.lans.lan = {
+          members = ["lan"];
+          address = "192.168.10.1";
+          prefixLength = 24;
+        };
+        janus.security.allowInlineSecrets = true;
+        janus.proxy = {
+          enable = true;
+          nodes.demo = {
+            protocol = "trojan";
+            server = "203.0.113.10";
+            port = 443;
+            trojan.password = "janus-build-check";
+          };
+        };
+      }
+    ];
+    engine = os.config.system.build.janusEngineConfig;
+  in
+    pkgs.runCommand "eval-fakeip-persist" {
+      nativeBuildInputs = [pkgs.sing-box pkgs.jq pkgs.curl pkgs.python3 pkgs.gnugrep pkgs.coreutils];
+    } ''
+      set -eu
+      jq -e '.experimental.cache_file.enabled == true and .experimental.cache_file.store_fakeip == true' ${engine} >/dev/null
+      jq --arg db "$PWD/cache.db" '
+        .log.level = "info"
+        | .experimental.cache_file.path = $db
+        | .experimental.clash_api.external_controller = "127.0.0.1:19090"
+        | .inbounds = [{
+            type: "mixed",
+            tag: "mixed-in",
+            listen: "127.0.0.1",
+            listen_port: 11080
+          }]
+        | .dns.servers = [
+            {type: "hosts", tag: "hosts", predefined: {
+              "held.example": "127.0.0.1",
+              "other.example": "127.0.0.1",
+              "fresh.example": "127.0.0.1"
+            }},
+            {type: "fakeip", tag: "fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18"}
+          ]
+        | .dns.rules = [{
+            domain: ["held.example", "other.example", "fresh.example"],
+            action: "route",
+            server: "fakeip"
+          }]
+        | .dns.final = "hosts"
+        | .dns.strategy = "prefer_ipv4"
+        | .outbounds = [{type: "direct", tag: "direct"}]
+        | .route = {
+            rules: [{action: "sniff"}],
+            default_domain_resolver: "hosts",
+            final: "direct"
+          }
+      ' ${engine} > persist.json
+      sing-box check -c persist.json
+      answer() {
+        curl -fsS --max-time 2 -G 'http://127.0.0.1:19090/dns/query' \
+          --data-urlencode "name=$1" --data-urlencode "type=$2" \
+          | jq -r '.Answer[0].data // empty'
+      }
+      # /version does not allocate a fake-IP. Querying a name here would
+      # hide a restart that starts the allocator again at the first address.
+      wait_api() {
+        log=$1
+        i=0
+        while [ "$i" -lt 40 ]; do
+          i=$((i + 1))
+          if curl -fsS --max-time 1 'http://127.0.0.1:19090/version' >/dev/null 2>&1; then
+            return 0
+          fi
+          sleep 0.2
+        done
+        echo "clash API did not start" >&2
+        cat "$log" >&2 || true
+        return 1
+      }
+      web=$(mktemp -d)
+      printf '%s\n' held-ok > "$web/index.html"
+      python3 -m http.server 18080 --bind 127.0.0.1 --directory "$web" > http.log 2>&1 &
+      http=$!
+      sing-box run -c persist.json > run.log 2>&1 &
+      pid=$!
+      trap 'kill "$pid" "$http" 2>/dev/null || true' EXIT
+      wait_api run.log
+      held=$(answer held.example A)
+      other=$(answer other.example A)
+      held6=$(answer held.example AAAA)
+      other6=$(answer other.example AAAA)
+      case "$held" in
+        198.18.*) ;;
+        *) echo "held.example was not a fake-IP: $held" >&2; exit 1 ;;
+      esac
+      case "$other" in
+        198.18.*) ;;
+        *) echo "other.example was not a fake-IP: $other" >&2; exit 1 ;;
+      esac
+      if [ "$held" = "$other" ]; then
+        echo "two names received the same fake-IP" >&2
+        exit 1
+      fi
+      case "$held6" in
+        fc00:*) ;;
+        *) echo "held.example was not an IPv6 fake-IP: $held6" >&2; exit 1 ;;
+      esac
+      case "$other6" in
+        fc00:*) ;;
+        *) echo "other.example was not an IPv6 fake-IP: $other6" >&2; exit 1 ;;
+      esac
+      if [ "$held6" = "$other6" ]; then
+        echo "two names received the same IPv6 fake-IP" >&2
+        exit 1
+      fi
+      if curl -fsS --max-time 3 --socks5 127.0.0.1:11080 "http://198.18.9.9:18080/" >/dev/null 2>unmap.err; then
+        echo "an unmapped fake-IP completed a connection" >&2
+        exit 1
+      fi
+      if ! grep -q "missing fakeip record" run.log; then
+        echo "an unmapped fake-IP did not fail as a missing mapping" >&2
+        cat run.log >&2 || true
+        cat unmap.err >&2 || true
+        exit 1
+      fi
+      kill "$pid"
+      wait "$pid" 2>/dev/null || true
+      trap 'kill "$http" 2>/dev/null || true' EXIT
+      sleep 0.3
+      sing-box run -c persist.json > run2.log 2>&1 &
+      pid=$!
+      trap 'kill "$pid" "$http" 2>/dev/null || true' EXIT
+      wait_api run2.log
+      # A new name is the first allocation after the restart. It must not
+      # receive an address a client may still hold.
+      fresh=$(answer fresh.example A)
+      held2=$(answer held.example A)
+      fresh6=$(answer fresh.example AAAA)
+      held6b=$(answer held.example AAAA)
+      if [ "$fresh" = "$held" ] || [ "$fresh" = "$other" ]; then
+        echo "fresh.example received a fake-IP that a client may still hold: $fresh" >&2
+        exit 1
+      fi
+      if [ "$held2" != "$held" ]; then
+        echo "held.example moved from $held to $held2 across the restart" >&2
+        exit 1
+      fi
+      if [ "$fresh6" = "$held6" ] || [ "$fresh6" = "$other6" ]; then
+        echo "fresh.example received an IPv6 fake-IP that a client may still hold: $fresh6" >&2
+        exit 1
+      fi
+      if [ "$held6b" != "$held6" ]; then
+        echo "held.example moved from $held6 to $held6b across the restart" >&2
+        exit 1
+      fi
+      if ! curl -fsS --max-time 5 --socks5 127.0.0.1:11080 "http://$held:18080/" | grep -q held-ok; then
+        echo "a connection to the fake-IP from before the restart did not reach held.example" >&2
+        cat run2.log >&2 || true
+        cat http.log >&2 || true
+        exit 1
+      fi
+      sleep 0.3
+      if ! grep -q "outbound connection to held.example:18080" run2.log; then
+        echo "the engine did not map the held fake-IP back to held.example" >&2
+        cat run2.log >&2 || true
+        exit 1
+      fi
+      if grep -q "outbound connection to fresh.example:18080" run2.log; then
+        echo "the held fake-IP was given to fresh.example" >&2
+        cat run2.log >&2 || true
+        exit 1
+      fi
+      kill "$pid"
+      wait "$pid" 2>/dev/null || true
+      trap 'kill "$http" 2>/dev/null || true' EXIT
+      sleep 0.3
+      # A range change clears the stored table, even when the new range
+      # still contains the old address (T-0232). Query a new name first
+      # so a reused first address cannot hide that clear.
+      jq '.dns.servers |= map(if .type == "fakeip" then .inet4_range = "198.18.0.0/16" else . end)' \
+        persist.json > range.json
+      sing-box check -c range.json
+      sing-box run -c range.json > run3.log 2>&1 &
+      pid=$!
+      trap 'kill "$pid" "$http" 2>/dev/null || true' EXIT
+      wait_api run3.log
+      fresh3=$(answer fresh.example A)
+      held3=$(answer held.example A)
+      if [ "$fresh3" != "$held" ]; then
+        echo "after a range change the first address was $fresh3, not the old $held" >&2
+        cat run3.log >&2 || true
+        exit 1
+      fi
+      if [ "$held3" = "$held" ]; then
+        echo "held.example kept $held after a range change" >&2
+        exit 1
+      fi
+      echo ok > "$out"
+    '';
+  eval-preserve-state = let
+    system = pkgs.stdenv.hostPlatform.system;
+  in
+    pkgs.runCommand "eval-preserve-state" {
+      nativeBuildInputs = [pkgs.gnugrep pkgs.gnutar pkgs.coreutils pkgs.gawk];
+    } ''
+      set -eu
+      build=${self.packages.${system}.janus-build}
+      januspkg=${self.packages.${system}.janus-cli}
+      grep -R -F -q 'var/lib/janus/engine/cache.db' "$build"
+      grep -R -F -q 'var/lib/janus/engine/selection.json' "$build"
+      grep -R -F -q 'var/lib/janus/engine/cache.db' "$januspkg"
+      grep -R -F -q 'var/lib/janus/etc/*' "$januspkg"
+      grep -R -F -q 'var/lib/janus/secrets/*' "$januspkg"
+      grep -R -F -q 'var/lib/janus/subscriptions/*' "$januspkg"
+      grep -R -F -q 'var/lib/janus/geodata/*' "$januspkg"
+      grep -R -F -q 'systemctl restart janus-engine-prepare.service' "$januspkg"
+      grep -R -F -q 'systemctl restart janus-engine.service' "$januspkg"
+      grep -R -F -q 'systemctl start janus-engine.service' "$januspkg"
+      grep -R -F -q 'systemctl restart sops-install-secrets.service' "$januspkg"
+      grep -R -F -q 'systemctl restart sshd.service' "$januspkg"
+      grep -R -F -q 'mount --bind /var/lib/janus/etc/machine-id /etc/machine-id' "$januspkg"
+      grep -R -F -q 'systemctl reload dnsmasq' "$januspkg"
+      grep -R -F -q 'janus-hostapd-''${ap}.service' "$januspkg"
+      grep -R -F -q 'janus restore: DHCP hosts were not reloaded.' "$januspkg"
+      janus=${self.packages.${system}.janus-cli}/bin/janus
+      # A member outside the allowlist is rejected before extract.
+      mkdir -p "$TMPDIR/bad/etc"
+      printf '%s\n' no > "$TMPDIR/bad/etc/passwd"
+      tar -C "$TMPDIR/bad" -cf "$TMPDIR/bad.tar" etc/passwd
+      set +e
+      "$janus" restore --yes < "$TMPDIR/bad.tar" > "$TMPDIR/restore.out" 2> "$TMPDIR/restore.err"
+      status=$?
+      set -e
+      test "$status" = 2
+      grep -q 'rejected etc/passwd' "$TMPDIR/restore.err"
+      # Feed a preserve-state archive through restore. The sandbox cannot
+      # write /, so extract lands under JANUS_RESTORE_ROOT.
+      src=$TMPDIR/preserve
+      mkdir -p "$src/var/lib/janus/etc/ssh" "$src/var/lib/janus/secrets" \
+        "$src/var/lib/janus/subscriptions" "$src/var/lib/janus/geodata" \
+        "$src/var/lib/janus/engine"
+      printf '%s\n' restored-id > "$src/var/lib/janus/etc/machine-id"
+      printf '%s\n' host-key > "$src/var/lib/janus/etc/ssh/ssh_host_ed25519_key"
+      printf '%s\n' AGE-SECRET-KEY-1restore > "$src/var/lib/janus/secrets/age.key"
+      printf '%s\n' restored-pass > "$src/var/lib/janus/secrets/wifi-home"
+      printf '%s\n' '{}' > "$src/var/lib/janus/subscriptions/home.json"
+      printf '%s\n' geo > "$src/var/lib/janus/geodata/geoip.dat"
+      printf '%s\n' '{}' > "$src/var/lib/janus/overrides.json"
+      printf '%s\n' sel > "$src/var/lib/janus/engine/selection.json"
+      printf '%s\n' cache > "$src/var/lib/janus/engine/cache.db"
+      tar -C "$src" -cf "$TMPDIR/preserve.tar" \
+        var/lib/janus/etc var/lib/janus/secrets var/lib/janus/subscriptions \
+        var/lib/janus/geodata var/lib/janus/overrides.json \
+        var/lib/janus/engine/selection.json var/lib/janus/engine/cache.db
+      JANUS_RESTORE_ROOT=$TMPDIR/root "$janus" restore --yes < "$TMPDIR/preserve.tar"
+      test "$(cat "$TMPDIR/root/var/lib/janus/engine/cache.db")" = cache
+      test "$(cat "$TMPDIR/root/var/lib/janus/secrets/age.key")" = AGE-SECRET-KEY-1restore
+      test "$(cat "$TMPDIR/root/var/lib/janus/etc/ssh/ssh_host_ed25519_key")" = host-key
+      test "$(cat "$TMPDIR/root/var/lib/janus/etc/machine-id")" = restored-id
+      test -f "$TMPDIR/root/var/lib/janus/subscriptions/home.json"
+      test -f "$TMPDIR/root/var/lib/janus/geodata/geoip.dat"
+      test -f "$TMPDIR/root/var/lib/janus/overrides.json"
+      test -f "$TMPDIR/root/var/lib/janus/secrets/wifi-home"
+      # After extract, restore activates secrets, DHCP, hostapd, prepare,
+      # the engine, and sshd. The installed CLI runs with errexit.
+      mkdir -p "$TMPDIR/act/bin"
+      {
+        printf '%s\n' 'set -o errexit' 'set -o nounset' 'set -o pipefail'
+        cat ${../pkgs/janus.sh}
+      } > "$TMPDIR/act/janus"
+      chmod +x "$TMPDIR/act/janus"
+      cat > "$TMPDIR/act/bin/systemctl" << 'EOF'
+      #!/bin/sh
+      printf '%s\n' "$*" >> "$JANUS_LOG"
+      if [ "$1" = list-units ]; then
+        printf '%s\n' 'janus-engine-prepare.service loaded failed'
+        exit 0
+      fi
+      if [ "$1" = cat ]; then
+        exit 0
+      fi
+      if [ "$1" = is-active ]; then
+        case "$*" in
+          *sshd.service*) exit 0 ;;
+          *dnsmasq*) exit 0 ;;
+          *janus-engine.service*)
+            if [ "$JANUS_ENGINE_ACTIVE" = 1 ]; then
+              exit 0
+            fi
+            exit 1
+            ;;
+        esac
+        exit 1
+      fi
+      exit 0
+      EOF
+      cat > "$TMPDIR/act/bin/mountpoint" << 'EOF'
+      #!/bin/sh
+      printf 'mountpoint %s\n' "$*" >> "$JANUS_LOG"
+      if [ "$1" = -q ] && [ "$2" = /etc/machine-id ]; then
+        exit 0
+      fi
+      exit 1
+      EOF
+      cat > "$TMPDIR/act/bin/umount" << 'EOF'
+      #!/bin/sh
+      printf 'umount %s\n' "$*" >> "$JANUS_LOG"
+      exit 0
+      EOF
+      cat > "$TMPDIR/act/bin/mount" << 'EOF'
+      #!/bin/sh
+      printf 'mount %s\n' "$*" >> "$JANUS_LOG"
+      exit 0
+      EOF
+      cat > "$TMPDIR/act/dhcp-hosts" << 'EOF'
+      #!/bin/sh
+      printf '%s\n' dhcp-hosts >> "$JANUS_LOG"
+      exit 0
+      EOF
+      chmod +x "$TMPDIR/act/bin/systemctl" "$TMPDIR/act/bin/mountpoint" \
+        "$TMPDIR/act/bin/umount" "$TMPDIR/act/bin/mount" "$TMPDIR/act/dhcp-hosts"
+      JANUS_RESTORE_ROOT=$TMPDIR/act-root JANUS_RESTORE_ACTIVATE=1 \
+        JANUS_SECRETS_DIR=$TMPDIR/act-root/var/lib/janus/secrets \
+        JANUS_DHCP_HOSTS=$TMPDIR/act/dhcp-hosts \
+        JANUS_LOG=$TMPDIR/act/log PATH="$TMPDIR/act/bin:$PATH" \
+        bash "$TMPDIR/act/janus" restore --yes < "$TMPDIR/preserve.tar"
+      awk '
+        $1 == "umount" && $2 == "/etc/machine-id" { umount = NR }
+        $1 == "mount" && $2 == "--bind" { bind = NR }
+        $1 == "restart" && $2 == "sops-install-secrets.service" { sops = NR }
+        $1 == "dhcp-hosts" { dhcp = NR }
+        $1 == "reload" && $2 == "dnsmasq" { reload = NR }
+        $1 == "restart" && $2 == "janus-hostapd-home.service" { ap = NR }
+        $1 == "restart" && $2 == "janus-engine-prepare.service" { prep = NR }
+        $1 == "start" && $2 == "janus-engine.service" { eng = NR }
+        $1 == "restart" && $2 == "sshd.service" { sshd = NR }
+        END {
+          if (!(umount && bind && sops && dhcp && reload && ap && prep && eng && sshd &&
+                umount < bind && bind < sops && sops < dhcp && dhcp < reload &&
+                reload < ap && ap < prep && prep < eng && eng < sshd)) exit 1
+        }
+      ' "$TMPDIR/act/log"
+      # A running engine is restarted, not started again.
+      JANUS_RESTORE_ROOT=$TMPDIR/act-root-restart JANUS_RESTORE_ACTIVATE=1 \
+        JANUS_SECRETS_DIR=$TMPDIR/act-root-restart/var/lib/janus/secrets \
+        JANUS_DHCP_HOSTS=$TMPDIR/act/dhcp-hosts JANUS_ENGINE_ACTIVE=1 \
+        JANUS_LOG=$TMPDIR/act/log-restart PATH="$TMPDIR/act/bin:$PATH" \
+        bash "$TMPDIR/act/janus" restore --yes < "$TMPDIR/preserve.tar"
+      grep -q '^restart janus-engine.service$' "$TMPDIR/act/log-restart"
+      if grep -q '^start janus-engine.service$' "$TMPDIR/act/log-restart"; then
+        echo "restore started an engine that was already running" >&2
+        exit 1
+      fi
+      # A DHCP helper failure still finishes prepare, the engine, and sshd.
+      cat > "$TMPDIR/act/dhcp-hosts-fail" << 'EOF'
+      #!/bin/sh
+      printf '%s\n' dhcp-hosts-fail >> "$JANUS_LOG"
+      exit 1
+      EOF
+      chmod +x "$TMPDIR/act/dhcp-hosts-fail"
+      set +e
+      JANUS_RESTORE_ROOT=$TMPDIR/act-root-fail JANUS_RESTORE_ACTIVATE=1 \
+        JANUS_SECRETS_DIR=$TMPDIR/act-root-fail/var/lib/janus/secrets \
+        JANUS_DHCP_HOSTS=$TMPDIR/act/dhcp-hosts-fail \
+        JANUS_LOG=$TMPDIR/act/log-fail PATH="$TMPDIR/act/bin:$PATH" \
+        bash "$TMPDIR/act/janus" restore --yes < "$TMPDIR/preserve.tar" \
+        > "$TMPDIR/act/fail.out" 2> "$TMPDIR/act/fail.err"
+      fail_status=$?
+      set -e
+      test "$fail_status" = 1
+      grep -q 'DHCP hosts were not reloaded' "$TMPDIR/act/fail.err"
+      awk '
+        $1 == "restart" && $2 == "janus-engine-prepare.service" { prep = NR }
+        $1 == "start" && $2 == "janus-engine.service" { eng = NR }
+        $1 == "restart" && $2 == "sshd.service" { sshd = NR }
+        END {
+          if (!(prep && eng && sshd && prep < eng && eng < sshd)) exit 1
+        }
+      ' "$TMPDIR/act/log-fail"
       echo ok > "$out"
     '';
   eval-proxy-lans = let
@@ -2582,6 +2969,7 @@ in {
       jq -e 'any(.routing.rules[]; .port == "80,443" and .outboundTag == "direct")' ${engine} >/dev/null
       jq -e '.dns.queryStrategy == "UseIP"' ${engine} >/dev/null
       jq -e 'any(.dns.servers[]; .address == "fakedns" and .queryStrategy == "UseIPv4")' ${engine} >/dev/null
+      jq -e '.fakedns | length == 2 and all(.[]; has("ipPool") and has("poolSize") and (has("store") | not))' ${engine} >/dev/null
       jq -e 'any(.inbounds[]; .tag == "dns-lan-lan" and .listen == "192.168.10.1" and .port == 53)' ${engine} >/dev/null
       jq -e 'all(.dns.servers[]; .clientIp == null)' ${engine} >/dev/null
       jq -e '.dns.disableCache != true' ${engine} >/dev/null
@@ -8382,7 +8770,7 @@ in {
     reload = lib.concatStringsSep " " (lib.toList os.config.systemd.services.nftables.serviceConfig.ExecReload);
   in
     pkgs.runCommand "eval-soloist-on" {
-      nativeBuildInputs = [pkgs.jq];
+      nativeBuildInputs = [pkgs.jq pkgs.python3 pkgs.coreutils];
     } ''
       set -eu
       printf '%s\n' ${lib.escapeShellArg text} > soloist.json
@@ -8440,6 +8828,47 @@ in {
       test ${pkg.passthru.system} = x86_64-linux
       test -x ${pkg}/bin/soloist
       ${pkg}/bin/soloist --version
+      # The official binary dlopens PipeWire and Pulse. The wrapper
+      # names those directories (T-0233).
+      test -e ${pkg}/bin/.soloist-wrapped
+      grep -F -q LD_LIBRARY_PATH ${pkg}/bin/soloist
+      grep -F -q ${lib.escapeShellArg "${lib.getLib pkgs.pipewire}/lib"} ${pkg}/bin/soloist
+      grep -F -q ${lib.escapeShellArg "${lib.getLib pkgs.libpulseaudio}/lib"} ${pkg}/bin/soloist
+      grep -F -q ${lib.escapeShellArg "${pkgs.pipewire}/lib/spa-0.2"} ${pkg}/bin/soloist
+      grep -F -q ${lib.escapeShellArg "${pkgs.pipewire}/lib/pipewire-0.3"} ${pkg}/bin/soloist
+      python3 - << 'PY'
+      import ctypes
+      for name in ("libpipewire-0.3.so.0", "libpulse.so.0"):
+          try:
+              ctypes.CDLL(name)
+          except OSError:
+              print(name, "is not on the default loader path")
+          else:
+              raise SystemExit(name + " loaded without the wrapper path")
+      PY
+      # The wrapper prefixes the library path. Load the same names the
+      # way the wrapped binary does.
+      LD_LIBRARY_PATH=${lib.escapeShellArg (lib.makeLibraryPath [pkgs.pipewire pkgs.libpulseaudio])} python3 - << 'PY'
+      import ctypes
+      ctypes.CDLL("libpipewire-0.3.so.0")
+      ctypes.CDLL("libpulse.so.0")
+      PY
+      # Soloist loads those libraries at playback. --version and a start
+      # without a Spotify session do not. This start still has to get
+      # past the loader with the wrapper in place.
+      mkdir -p "$TMPDIR/soloist-data" "$TMPDIR/soloist-cache"
+      set +e
+      timeout 2 ${pkg}/bin/soloist -n eval-check \
+        -D "$TMPDIR/soloist-data" -C "$TMPDIR/soloist-cache" -k dummy \
+        > "$TMPDIR/soloist-start.out" 2> "$TMPDIR/soloist-start.err"
+      start_status=$?
+      set -e
+      if grep -q 'cannot open shared object file' "$TMPDIR/soloist-start.err"; then
+        echo "Soloist missed a runtime library" >&2
+        cat "$TMPDIR/soloist-start.err" >&2
+        exit 1
+      fi
+      test "$start_status" = 124 -o "$start_status" = 1
       echo ok > "$out"
     '';
   eval-soloist-secret = fail "eval-soloist-secret" [
@@ -9237,6 +9666,12 @@ in {
     pkgs.runCommand "eval-soloist-arm32" {} ''
       test ${pkg.passthru.system} = armv7l-linux
       test -x ${pkg}/bin/soloist
+      # The measured pause is on rpi2. The wrapper names the runtime
+      # libraries there as well (T-0233).
+      test -e ${pkg}/bin/.soloist-wrapped
+      grep -F -q LD_LIBRARY_PATH ${pkg}/bin/soloist
+      grep -F -q spa-0.2 ${pkg}/bin/soloist
+      grep -F -q pipewire-0.3 ${pkg}/bin/soloist
       echo ok > "$out"
     '';
   eval-soloist-zones = fail "eval-soloist-zones" [

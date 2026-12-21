@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-21 |
 
 ## 1. Personas
 
@@ -84,7 +84,7 @@ requirements it drives (see *03 — Requirements*).
 * **Flow:** Configure two subscriptions with names and refresh intervals.
   At build time, the build host fetches the node lists and embeds a snapshot
   in the image. At runtime, a timer refreshes the lists through the current
-  tunnel and reloads the Engine. A failed refresh keeps the last good
+  tunnel and restarts the Engine. A failed refresh keeps the last good
   list, and the router stays up on it (NFR-009). Nodes from subscriptions
   are read-only in the configuration.
 * **Drives:** FR-PRX-001..008, NFR-009

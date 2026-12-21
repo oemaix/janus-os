@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-20 |
+| Last updated | 2026-12-21 |
 
 A row here is a choice that binds implementation and is not an ADR. The
 cited requirement or design section is the text that binds. An accepted
@@ -115,6 +115,10 @@ Undecided rows are open. Implementation does not invent an answer for them.
 | D-0099 | A port-forward accept matches the same WAN interfaces as the DNAT and the same `sourceAllow`. A packet from another zone to that internal host and port follows the zone policies. | *06* §7, *06* §8, *08* §5, FR-FW-002, FR-FW-004, T-0221 |
 | D-0100 | `services.dns.zones` defaults to the unique zones of the LANs named by `listen.lans`. When that list is empty, the default stays `["lan"]`. A LAN is told to use the router only when `listen.lans` includes it and its zone is in `services.dns.zones`, or that list contains `"*"`. `"*"` is not the default, because it would open port 53 on the WAN. | *06* §6, *06* §8, *07* §7.2, *08* §5, *08* §7, FR-DNS-001, T-0226 |
 | D-0101 | The selected engine answers LAN DNS when `janus.proxy.enable` is true or a LAN exists. Traffic interception, table 2022, and subscription refresh stay on `janus.proxy.enable`. With the proxy off, every LAN DNS view is `bypass`, so fake-IP stays off. | *07* §7, *08* §6, *13*, FR-DNS-001, FR-DNS-009, T-0227 |
+| D-0102 | On sing-box the render sets `experimental.cache_file.store_fakeip`. The fake-IP table lives in `/var/lib/janus/engine/cache.db`. A mapping then survives an engine restart, a probe restart, a subscription refresh, and a geodata refresh. | *07* §7.3, *08* §7, FR-DNS-005, T-0232 |
+| D-0103 | `janus-build deploy --preserve-state` copies `/var/lib/janus/engine/cache.db` with the rest of the *09* §8.1 set. `janus restore` accepts that set and a `janus backup` archive. After extract, restore remounts `machine-id` when that bind is present, restarts `sops-install-secrets` and the failed secret units, reloads DHCP hosts when that helper is present, restarts each `janus-hostapd-<name>` whose `wifi-<name>` secret is present, re-renders through `janus-engine-prepare`, starts or restarts `janus-engine` so the restored fake-IP table is loaded, and restarts `sshd` when that unit is running. A DHCP reload failure is reported after those later steps, and restore then exits 1. `janus backup` does not copy `cache.db`. | *05* §5, *09* §8.1, *12* §7, *14* §6, *16* §3, FR-DNS-005, T-0234, T-0235, T-0236 |
+| D-0104 | xray 26 keeps FakeDNS in memory. A restart drops the mapping. Evaluation does not fail for that gap. The operator who needs a mapping across a restart stays on sing-box. This is one of the engine gaps in *07* §2.1. ADR-0006 still fails evaluation for a feature the selected engine cannot express when that feature is a configuration choice. | *07* §2.1, *07* §7.3, FR-DNS-005, FR-DNS-010 |
+| D-0105 | The Soloist binary is wrapped with the PipeWire and Pulse library directories, `SPA_PLUGIN_DIR`, and `PIPEWIRE_MODULE_DIR`. `autoPatchelf` only rewrites `NEEDED`, and Soloist loads those libraries later. The system PipeWire socket still needs `PIPEWIRE_RUNTIME_DIR=/run` (T-0014). | *08* §1a, FR-SVC-001, T-0233 |
 ## 2. Undecided
 
 | # | Choice | Where |

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-21 |
 
 ## 1. What maintenance is
 
@@ -181,7 +181,7 @@ All subcommands are also usable non-interactively (JSON output with
 
 | Timer | Default | Purpose |
 |-------|---------|---------|
-| `janus-proxy-refresh-<name>` | per subscription (`6h`) | Fetch, validate, reload. The template unit is `janus-proxy-refresh@.service`. A subscription with `enable = false` has no timer (D-0044). |
+| `janus-proxy-refresh-<name>` | per subscription (`6h`) | Fetch, validate, restart the engine. The template unit is `janus-proxy-refresh@.service`. A subscription with `enable = false` has no timer (D-0044). |
 | `janus-geodata-refresh` | weekly | Re-fetches the geo commits locked in this Janus revision (*07* §8). A newer list is a rebuild after `janus-build update`. The schedule may be a five-field cron whose day-of-week is a list, such as `0 4 * * 2,4,6` (D-0044). |
 | `janus-reboot` | off | Maintenance reboot (`janus.system.reboot.schedule`). `monthly` is 04:00 on the 1st, `yearly` is 04:00 on 1 January, or a five-field cron whose day-of-week is `*`. The service only reboots. `janus.system.reboot.fsck` runs `janus-reboot-fsck` first, which requests a full state check on that boot only (D-0049). |
 | `janus-wan-policy` | 10 s after boot, then 15 s | WAN DNS and reply-path routes. Installs the PPPoE default while `ppp-<name>` has an IPv4 address, copies a DHCP or static default into the WAN table on a later pass when the first pass missed the lease, copies the connected IPv4 and IPv6 prefixes of that WAN into the same table, installs `from <wan-address> lookup <table>` for each IPv4 address and each global IPv6 address, drops a prefix or a from-address rule from the previous pass after the lease moved, and drops those prefixes, those rules, and the WAN-table default of that interface when the WAN interface is gone (*06* §4). |
@@ -201,7 +201,7 @@ after that boot.
 |---------|----------|
 | Subscription fetch fails | keep last good data; warning in `janus status`; retry with backoff |
 | Refresh yields < `minimumNodes` or invalid data | rejected; previous kept |
-| Engine crash | systemd restart with backoff; proxied traffic stays dropped until the engine is back (ADR-0016). `failMode = "open"` is the override that lets it leave via the WAN |
+| Engine crash | systemd restart with backoff; proxied traffic stays dropped until the engine is back (ADR-0016). `failMode = "open"` is the override that lets it leave via the WAN. On sing-box the fake-IP table comes back from the cache file, so a LAN client that still holds an address reaches the same name (*07* §7.3). |
 | WAN down | health check marks it; backup WAN promoted if configured; DNS keeps answering from cache |
 | State partition corrupted | `fsck.f2fs -a` every boot; a full check only when the maintenance reboot sets `janus.system.reboot.fsck`. That unit stops after 30 minutes, including the partuuid waits, which end as soon as the node exists. Hitting the cap fails the boot and does not reformat. If unrecoverable, reformat and reseed (logged, HMI notice). A slow check or a missing block device is not corruption. Status 4 or 255 is checked again before that. A failed grow does not skip the check (D-0049). |
 | Time far off at boot (no RTC) | engine waits for NTP up to 90 s, then starts anyway. The wait helper is `lib/systemd/systemd-time-wait-sync`. A missing helper fails prepare. REALITY/TLS may fail until time syncs |
@@ -219,7 +219,11 @@ after that boot.
    warnings with the new option path).
 2. `janus-build build <host>`, then `janus-build deploy --preserve-state`
    (re-flash) or `janus-build deploy` (closure push, P2).
-3. After boot, `janus status` and `janus version` confirm; if the new
+3. After a reflash, `janus restore` of the preserve-state archive puts
+   the state set back, including the fake-IP table, and activates the
+   restored secrets, DHCP hosts, Wi-Fi access points, render, and host
+   keys (*09* §8.1, T-0235). After
+   boot, `janus status` and `janus version` confirm; if the new
    generation fails to boot, the previous one is offered once (closure push
    path) or re-flash the previous image (re-flash path).
 
@@ -240,9 +244,17 @@ What is actually worth archiving is whatever a rebuild cannot recreate:
 | Subscription cache, Geo cache, logs | optional | A refresh or a new boot replaces them. Useful when the WAN is down and the cache is the last good data. |
 | DHCP dynamic leases | omitted | They come back from clients. Static leases are configuration or overrides. |
 | SSH host keys | optional | Restoring them avoids a host-key warning after a reflash. |
+| Fake-IP table | omitted | `janus backup` does not copy `/var/lib/janus/engine/cache.db`. A reflash keeps that table through `janus-build deploy --preserve-state` (*09* §8.1, D-0103). |
 
-`janus restore < file` writes the archive back and reloads services. The
-board does not back itself up to the git remote.
+`janus restore < file` writes the archive back. Restore then remounts
+`machine-id` when that bind is present, restarts secret install, reloads
+DHCP hosts when that helper is present, restarts each access point whose
+`wifi-<name>` secret is present, re-renders the engine configuration, and
+starts or restarts the engine so a restored fake-IP table is loaded. It
+restarts `sshd` when that unit is running, so restored host keys are used.
+A DHCP reload failure is reported after those later steps, and restore
+then exits 1 (T-0236). The board does not back itself up to the git
+remote.
 
 ## 8. Monitoring integration
 

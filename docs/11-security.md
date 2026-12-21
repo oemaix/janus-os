@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-20 |
+| Last updated | 2026-12-21 |
 
 ## 1. Assets
 
@@ -38,7 +38,7 @@
 
 * The store is trusted (it is the image). The state partition is
   *untrusted data*: everything read from it is schema-validated (subscription
-  JSON, Geo data sizes/formats, selection files).
+  JSON, Geo data sizes/formats). `selection.json` is stored and is not loaded.
 * Zones define network trust. Nothing listens on `wan` by default.
 
 ## 4. Controls
@@ -94,7 +94,8 @@
   because that step reads secret files, then the engine reads the result.
   The engine waits up to 90 s for time sync and then starts anyway.
 * `janus-persist-etc` and `janus-deploy-rollback` are not sandboxed.
-  They bind-mount state into `/etc` and remount `/boot` or `/nix`.
+  `janus-persist-etc` bind-mounts `machine-id` into `/etc`.
+  `janus-deploy-rollback` remounts `/boot` or `/nix`.
 * No telemetry: engines' and tools' reporting features are compiled out or
   disabled (FR-SEC-011); NTP and Geo/subscription refresh are the only
   router-initiated outbound connections besides user tunnels.

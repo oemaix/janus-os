@@ -1619,7 +1619,14 @@
       :auto_detect_interface true}
     :experimental @{
       :clash_api @{:external_controller "127.0.0.1:9090"}
-      :cache_file @{:enabled true :path "/var/lib/janus/engine/cache.db"}}})
+      # store_fakeip keeps a LAN client's address bound to the name
+      # across an engine restart. The default is false, and the
+      # allocator then starts again at the beginning of the range
+      # (T-0232).
+      :cache_file @{
+        :enabled true
+        :path "/var/lib/janus/engine/cache.db"
+        :store_fakeip true}}})
 
 (defn xray-stream [node]
   (def tls (at node :tls))

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-21 |
 
 ## 1. Principles
 
@@ -331,10 +331,14 @@ this set to the build host:
 * `/var/lib/janus/geodata`
 * `/var/lib/janus/overrides.json`
 * `/var/lib/janus/engine/selection.json`
+* `/var/lib/janus/engine/cache.db`
 
 The operator flashes the image. After the board boots, `janus restore`
-of that archive puts the set back (*14* §6). A flash without that copy
-starts from an empty state partition.
+of that archive puts the set back, decrypts the restored secrets,
+reloads DHCP hosts, restarts the Wi-Fi access points whose passphrase
+files were restored, re-renders the engine, and restarts SSH (*14* §6,
+D-0103, T-0235). A flash without that copy starts from an empty state
+partition.
 
 ### 8.2 Remote closure deployment (P2)
 

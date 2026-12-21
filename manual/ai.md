@@ -130,7 +130,9 @@ Read this file before answering a question about using Janus OS.
   it will proxy. `dns.recursive = false` is hosts and leases only. A
   bypass LAN that sets fake-IP on, or sets `remote.resolvers`, fails
   evaluation. Fake-IP is for a name that LAN will proxy, including the
-  default target when that target is a group (D-0037). `ipv6Answers`
+  default target when that target is a selector (D-0037). On sing-box that
+  mapping survives an engine restart. xray 26 keeps FakeDNS in memory.
+  `ipv6Answers`
   defaults to `strip-for-proxied` (D-0038). `janus.dns.bootstrap` is an
   optional list of IP literals; unset, the region preset supplies it and
   nothing is resolved at build time (D-0040). `janus dns check` probes
@@ -365,7 +367,8 @@ Read this file before answering a question about using Janus OS.
   `janus.audio.enable`, a playback device, `apiKeySecret`, `sopsFile`, and
   a board architecture of `x86_64`, `aarch64`, or `armv7l`. True installs
   the locked build and starts Soloist and system-wide PipeWire when
-  playback needs a local device. D-0061 starts PipeWire and BlueZ when
+  playback needs a local device. The Soloist program loads PipeWire
+  and Pulse at playback time. D-0061 starts PipeWire and BlueZ when
   playback or recording is `bluetooth`, without Soloist.
   `name` is the Connect name and defaults to the host name. `bluetooth`
   is an A2DP source with AVRCP. HFP and HSP stay off. It needs a

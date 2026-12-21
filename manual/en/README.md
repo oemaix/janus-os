@@ -27,7 +27,7 @@ With `janus.access.web.enable` and a
 passphrase file, the image serves a maintenance page on port 8443. On the board, `janus deploy` exits 2
 and names `janus-build`. A Waveshare 1.3" OLED HAT on a Raspberry Pi
 Zero 2 W, a Raspberry Pi 3, or a Raspberry Pi 4 shows status. From the
-panel you can refresh the proxy, select a node, reboot, or wipe state.
+panel you can refresh the proxy, reboot, or wipe state.
 A mcuzone UPS on that
 board can power it off while the cell is discharging. The Zero 2 W
 onboard Wi-Fi is a 2.4 GHz WPA2 access point: set `match.onboard = true`
@@ -228,11 +228,13 @@ rebuild, not a hot override.
 
 Each LAN inherits `janus.proxy.mode`, the rule list, and `janus.dns`. It
 overrides any of them. A set rule list replaces the inherited one. Nodes
-and groups stay shared. `bypass` is not sent into the tunnel: every
+and labels stay shared. `bypass` is not sent into the tunnel: every
 recursive name uses the domestic encrypted resolvers. `rule-based` follows
 that LAN's rules. `proxy-all` tunnels everything except its exceptions. A
 name that LAN will proxy gets a fake-IP, including a name that matches no
-rule and follows a default target that is a group. A direct name uses the
+rule and follows a default target that is a selector. On sing-box that
+address stays with the name across an engine restart. xray 26 keeps
+FakeDNS in memory, so a restart drops that mapping. A direct name uses the
 domestic resolver. `ipv6Answers` defaults to `strip-for-proxied`: a proxied
 name does not get a globally routable IPv6 address. An address in the
 fake-IP IPv6 range is not a leak. `dns.recursive = false` answers only
@@ -269,6 +271,7 @@ Stay on sing-box when:
 - You use Hysteria2, TUIC, a node with `tls.insecure`, or a Shadowsocks
   plugin.
 - The DNS cache must differ from 4096 entries and a 60-second TTL.
+- A fake-IP must stay with its name across an engine restart.
 
 Use xray when:
 
@@ -307,8 +310,10 @@ are Sunday.
 
 Reflash `janus-<host>.img` when the partition layout changes.
 `janus-build deploy --preserve-state <host>` copies the state set to the
-build machine first. It does not flash. After the new image boots,
-`janus restore` puts that archive back.
+build machine first, including the fake-IP table. It does not flash.
+After the new image boots, `janus restore` puts that archive back and
+starts the restored secrets, DHCP leases, Wi-Fi access points, engine
+render, and SSH host keys.
 
 `janus-build deploy <host>` copies a new system closure and updates the
 boot entry, then reboots. When the board is up, run
@@ -434,8 +439,9 @@ janus.hardware.peripherals.panel = {
 };
 ```
 
-The joystick changes page and row. The centre press confirms a tunnel
-node. KEY1 runs `janus proxy refresh`. Holding KEY3 for three seconds
+The joystick changes page and row. The centre press opens the focused
+page. On the tunnel page it does not choose a node. KEY1 runs
+`janus proxy refresh`. Holding KEY3 for three seconds
 runs `janus reboot`. `hmi.keys.KEY1`, `hmi.keys.KEY2`, and `hmi.keys.KEY3`
 may be `refresh`, `reboot-hold`, `factory-reset`, or `unbound`.
 `factory-reset` runs `janus reset --state --yes`, which wipes the state

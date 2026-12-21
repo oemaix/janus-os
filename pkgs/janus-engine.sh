@@ -630,8 +630,8 @@ geodata_refresh() {
     die "render after geo refresh failed"
   fi
   if ! systemctl restart janus-engine.service; then
-    printf '%s\n' "engine did not reload after geo refresh" > /var/lib/janus/geodata/refresh.error
-    die "engine did not reload after geo refresh"
+    printf '%s\n' "engine did not restart after geo refresh" > /var/lib/janus/geodata/refresh.error
+    die "engine did not restart after geo refresh"
   fi
   date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/janus/geodata/refresh.stamp
   rm -f /var/lib/janus/geodata/refresh.error
@@ -756,7 +756,7 @@ refresh_one() {
       publish_cfg "${cfg}.prev" "$cfg"
     fi
     systemctl restart janus-engine.service || true
-    fail_sub "engine did not reload ${name}"
+    fail_sub "engine did not restart ${name}"
   fi
   date -u +%Y-%m-%dT%H:%M:%SZ > "/var/lib/janus/subscriptions/${name}.stamp"
   rm -f "/var/lib/janus/subscriptions/${name}.error"

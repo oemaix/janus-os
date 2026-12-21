@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-21 |
 
 ## 1. Architectural drivers
 
@@ -72,7 +72,7 @@
 | Firewall / NAT | nftables | Single ruleset generated from zones, rules, forwards, tproxy/tun redirection. |
 | Proxy engine | sing-box (default) or Xray | `janus-engine` runs as `janus-engine` with `CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE`, and `CAP_NET_RAW`. A root oneshot renders the configuration, because that step reads secret files. TUN or TPROXY inbound. |
 | DNS | Engine's DNS server (sing-box: built-in; Xray: built-in) exposed on LAN; optional local forwarder for hosts/static leases | Avoids a second resolver daemon where possible. |
-| Data refresh | `janus-refresh-subscriptions.timer`, `janus-refresh-geodata.timer` | Fetch via engine SOCKS inbound, validate, atomic rename, `systemctl reload`. |
+| Data refresh | `janus-proxy-refresh-<name>`, `janus-geodata-refresh` | Fetch via engine SOCKS inbound, validate, atomic rename, `systemctl restart`. The subscription template is `janus-proxy-refresh@.service`. |
 | Monitoring | nftables named counters; `vnstat` for history; optional `softflowd` (IPFIX); optional `prometheus-node-exporter` | Data under `/var/lib/janus/monitoring`. |
 | Remote access | Tailscale. Optional WireGuard to a user endpoint | `tailscale0` (and any `wg` interface) joins the `mgmt` zone. SSH only, unless routes or an exit node are set. |
 | Management | OpenSSH; `janus` CLI (shell + Janet) | CLI is the operator UI. |
@@ -162,9 +162,9 @@ evaluation.
    when `janus.system.reboot.fsck` is set. That unit stops after 30 minutes,
    including the partuuid waits (D-0049). Mounts tmpfs `/run`,
    `/tmp`; sets up `/etc`
-   overlay (lower = store-generated `/etc`, upper = tmpfs, with selected
-   paths bind-mounted from `/var/lib/janus/etc` e.g. `machine-id`, SSH
-   host keys).
+   overlay (lower = store-generated `/etc`, upper = tmpfs). `machine-id`
+   is bind-mounted from `/var/lib/janus/etc`. SSH host keys stay under
+   `/var/lib/janus/etc/ssh`, and sshd reads that path (*11* §4.3).
 3. Seed check: if `/var/lib/janus` is empty or fails validation, copy the
    embedded snapshot (subscriptions, Geo data) from the store.
 4. networkd brings up ports, bridges, VLANs, WANs; PPPoE units start.
@@ -193,12 +193,14 @@ marked so it is never re-intercepted.
 ### 5.3 Subscription refresh
 
 ```
-timer → janus-refresh: for each subscription:
+timer → janus-proxy-refresh-<name>:
    fetch via engine SOCKS (or direct if policy says so) with timeout
    → normalize (Janet) → validate schema & minimum node count
    → write tmp → fsync → rename into /var/lib/janus/subscriptions/<name>.json
-→ if any changed: re-render engine config (runtime renderer, Janet)
-→ systemctl reload engine → verify health → else roll back file and log
+→ re-render engine config (runtime renderer, Janet)
+→ systemctl restart janus-engine
+→ on restart failure: restore the previous subscription file and engine
+   config, try the restart again, and log
 ```
 
 ### 5.4 Configuration change

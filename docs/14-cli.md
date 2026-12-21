@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-05 |
+| Last updated | 2026-12-21 |
 
 This is the contract for the on-router `janus` command. Implementation
 follows this file. The user manual will later show the same commands with
@@ -26,7 +26,7 @@ janus --usage
   `--help`, and exits `2`.
 * `--json` prints one JSON object on stdout and keeps logs on stderr.
   Exit code `0` is success. `2` is a usage or validation error. `1` is a
-  runtime failure (refresh failed, engine did not reload).
+  runtime failure (refresh failed, engine did not restart).
 * The command refuses to evaluate Nix, to run `nixos-rebuild`, and to
   talk to a git remote (FR-OPS-001, FR-OPS-010).
 * A request outside the hot-override allowlist exits `2` and names the
@@ -117,7 +117,7 @@ The age key is created on the build host by `janus-build secret keygen <host>` (
 | Command | Effect |
 |---------|--------|
 | `janus backup` | Archive to stdout per FR-OPS-011 |
-| `janus restore` | Read an archive on stdin. Requires `--yes`. |
+| `janus restore` | Read an archive on stdin. Requires `--yes`. Accepts a `janus backup` archive and the preserve-state set in *09* §8.1, including `cache.db`. After extract, remounts `machine-id` when that bind is present, restarts `sops-install-secrets` and the failed secret units, reloads DHCP hosts when that helper is present, restarts each `janus-hostapd-<name>` whose `wifi-<name>` secret is present, re-renders through `janus-engine-prepare`, starts or restarts `janus-engine`, and restarts `sshd` when that unit is running. A DHCP reload failure is reported after those later steps, and restore then exits 1 (T-0236). |
 
 ## 7. Maintenance page
 
