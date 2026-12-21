@@ -3,7 +3,10 @@
 # The narHash lives in flake.lock. nix flake update moves it (T-0010).
 # The binary dlopens PipeWire and Pulse later. autoPatchelf only rewrites
 # libraries already in NEEDED, so the wrapper names those directories
-# (T-0233).
+# (T-0233). Soloist enables native PipeWire only when client.conf is in
+# PIPEWIRE_CONFIG_DIR, /usr/share/pipewire, or /etc/pipewire. NixOS
+# leaves those standard paths empty, so the wrapper names the package
+# directory (T-0240).
 {
   lib,
   stdenv,
@@ -51,7 +54,8 @@ in
       wrapProgram "$out/bin/soloist" \
         --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [pipewire libpulseaudio]} \
         --set-default SPA_PLUGIN_DIR ${pipewire}/lib/spa-0.2 \
-        --set-default PIPEWIRE_MODULE_DIR ${pipewire}/lib/pipewire-0.3
+        --set-default PIPEWIRE_MODULE_DIR ${pipewire}/lib/pipewire-0.3 \
+        --set-default PIPEWIRE_CONFIG_DIR ${pipewire}/share/pipewire
     '';
 
     passthru.system = stdenv.hostPlatform.system;

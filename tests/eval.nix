@@ -8848,6 +8848,11 @@ in {
       grep -F -q ${lib.escapeShellArg "${lib.getLib pkgs.libpulseaudio}/lib"} ${pkg}/bin/soloist
       grep -F -q ${lib.escapeShellArg "${pkgs.pipewire}/lib/spa-0.2"} ${pkg}/bin/soloist
       grep -F -q ${lib.escapeShellArg "${pkgs.pipewire}/lib/pipewire-0.3"} ${pkg}/bin/soloist
+      # Soloist skips native PipeWire unless client.conf is visible (T-0240).
+      # Read the directory the wrapper actually exports, then open that file.
+      confdir=$(sed -n "s/^export PIPEWIRE_CONFIG_DIR=.*'\(.*\)'}$/\1/p" ${pkg}/bin/soloist)
+      test -n "$confdir"
+      test -r "$confdir/client.conf"
       python3 - << 'PY'
       import ctypes
       for name in ("libpipewire-0.3.so.0", "libpulse.so.0"):
@@ -9709,6 +9714,11 @@ in {
       grep -F -q LD_LIBRARY_PATH ${pkg}/bin/soloist
       grep -F -q spa-0.2 ${pkg}/bin/soloist
       grep -F -q pipewire-0.3 ${pkg}/bin/soloist
+      grep -F -q PIPEWIRE_CONFIG_DIR ${pkg}/bin/soloist
+      # Same client.conf check as eval-soloist-on, from the armv7l wrapper (T-0240).
+      confdir=$(sed -n "s/^export PIPEWIRE_CONFIG_DIR=.*'\(.*\)'}$/\1/p" ${pkg}/bin/soloist)
+      test -n "$confdir"
+      test -r "$confdir/client.conf"
       echo ok > "$out"
     '';
   eval-soloist-zones = fail "eval-soloist-zones" [

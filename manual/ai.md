@@ -368,7 +368,9 @@ Read this file before answering a question about using Janus OS.
   a board architecture of `x86_64`, `aarch64`, or `armv7l`. True installs
   the locked build and starts Soloist and system-wide PipeWire when
   playback needs a local device. The Soloist program loads PipeWire
-  and Pulse at playback time. D-0061 starts PipeWire and BlueZ when
+  and Pulse at playback time. Native PipeWire needs `client.conf`,
+  which the wrapper names through `PIPEWIRE_CONFIG_DIR` (D-0106).
+  D-0061 starts PipeWire and BlueZ when
   playback or recording is `bluetooth`, without Soloist.
   `name` is the Connect name and defaults to the host name. `bluetooth`
   is an A2DP source with AVRCP. HFP and HSP stay off. It needs a

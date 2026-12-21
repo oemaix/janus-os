@@ -278,7 +278,7 @@ in {
         {
           SOLOIST_NAME = connectName;
           SOLOIST_KEY_FILE = "/run/soloist/api-key";
-          # System socket is /run/pipewire-0. T-0014.
+          # System socket is /run/pipewire/pipewire-0. T-0014.
           PIPEWIRE_RUNTIME_DIR = "/run";
         }
         // lib.optionalAttrs (nodeSet && !bluetooth) {

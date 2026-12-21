@@ -5,7 +5,7 @@
 # that address only, after the scan is up, and stops it before connect.
 # pair by name uses devices seen in this scan, not the BlueZ cache (T-0015).
 # wpctl looks for the
-# system socket in PIPEWIRE_RUNTIME_DIR, which is /run/pipewire-0 (T-0014).
+# system socket under PIPEWIRE_RUNTIME_DIR, which is /run/pipewire/pipewire-0 (T-0014).
 set -eu
 set -o pipefail
 
