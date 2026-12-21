@@ -8,7 +8,7 @@ An accepted ADR is the record. It is not copied into *18*.
 |-----|-------|--------|
 | [0001](0001-nixos-flakes-base.md) | NixOS stable with flakes as the base system | Accepted |
 | [0002](0002-image-based-immutable-deployment.md) | Image-based, immutable deployment; no on-device builds | Accepted; groups in the definition are refined by 0028 |
-| [0003](0003-one-partition-per-filesystem-f2fs.md) | One partition per file system, f2fs, read-only root and store | Accepted; `erofs` and `squashfs` fail evaluation (D-0035); `machine-id` is the bind from `/var/lib/janus/etc`, and SSH host keys stay on that path (*11* §4.3) |
+| [0003](0003-one-partition-per-filesystem-f2fs.md) | One partition per file system, f2fs, read-only root and store | Accepted; `erofs` and `squashfs` fail evaluation (D-0035); `machine-id` is the bind from `/var/lib/janus/etc`, and SSH host keys stay on that path (*11* §4.3); the `/etc` overlay is refined by ADR-0039 |
 | [0004](0004-networkd-nftables-not-networkmanager.md) | systemd-networkd + nftables instead of NetworkManager | Accepted |
 | [0005](0005-janus-option-namespace.md) | Router-style `janus.*` option layer lowering to NixOS | Accepted |
 | [0006](0006-engine-abstraction-sing-box-default.md) | Engine-neutral proxy model; sing-box default, Xray optional | Accepted; labels refine the group model (0027); subscription protocols the engine cannot speak are refined by 0029 |
@@ -44,3 +44,4 @@ An accepted ADR is the record. It is not copied into *18*.
 | [0036](0036-sing-box-quic-header-and-key.md) | sing-box has no QUIC header or key | Accepted; refines 0031 |
 | [0037](0037-xhttp-mode-and-extra.md) | XHTTP mode and extra | Accepted; refines 0035 |
 | [0038](0038-ericsson-mbm-dial.md) | Ericsson MBM dials before DHCP | Accepted; refines 0015; a set SIM PIN is entered before the dial (*10* §4.14). The held ACM tty keeps HUPCL so the last close drops DTR (T-0125). |
+| [0039](0039-etc-overlay-immutable.md) | `/etc` overlay has no writable upper | Accepted; refines 0003 |

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-21 |
 
 This file is a quick reference for the lab bench. Read it before
 treating a board profile, or a finished item in *13*, as something the
@@ -82,7 +82,7 @@ offer that role.
 | ➖ | Soloist (music play) | not tested. Play on the board connector. |
 | ➖ | Set-top and Kodi (video play) | not tested. The image can start Kodi on a generated local file, bars and a tone. This bench has not seen it. A carrier stream is not configured. |
 | ➖ | LLM | not tested. |
-| ➖ | Print server | not tested. The allowlist is *10* §4.15 (D-0093). No page has been printed. The Epson ME 30 is not a row (Q-0099). |
+| ⚠️ | Print server | partial. 2026-12-20, `rpi1`: a declared P1007 enumerated as `03f0:4817`, the CUPS USB backend saw it, the queue stayed unbound, and Avahi exited because `ConfigurationDirectory` wrote to read-only `/etc`. No page has been printed. The allowlist is *10* §4.15 (D-0093). The Epson ME 30 is not a row (Q-0099). |
 | ✅ | Power cut | works. Repeated cuts in the lab. |
 | ✅ | Ethernet WAN and LAN, DHCP, NAT, firewall | works on the boards that boot Janus. |
 | ✅ | PPPoE | works |

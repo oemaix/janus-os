@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-21 |
 
 ## 1. Terminology
 
@@ -1353,9 +1353,11 @@ or two whose rows share a USB id or a device-id text, each set one of
 those. One peripheral of that model may omit both. The queue then
 matches that row's device-id text and binds when exactly one such
 device is present. A second model on the bus remains its own queue
-(T-0190). The USB match reads that text from the device-id field.
+(T-0190). The USB match reads that text from the device-id field,
+the fourth quoted field of the CUPS discovery line (T-0237).
 A driverless match reads the service name or the `usb_MDL` value.
 A URI serial and a UUID on the same record do not count (T-0191).
+A location does not count (T-0237).
 `match.serial` is the whole serial. A character such as `|` stays
 part of that serial. `match.mac`, `match.pciSlot`,
 `match.onboard`, and `match.i2cAddress` fail evaluation. A parallel

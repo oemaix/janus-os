@@ -97,7 +97,8 @@ the switches off.
 
 The print server is in the module tree (D-0093, UC-28). `janus.print`
 publishes queues through Avahi on the share-zone interfaces and on
-loopback (T-0189). The USB device is a peripheral of class
+loopback (T-0189). The unit starts on the immutable `/etc` (T-0238).
+The USB device is a peripheral of class
 `printer`. A 1.0 image leaves the switch off. The bench has not printed
 (*24*).
 
@@ -161,10 +162,10 @@ evaluation.
    `/var` (state, rw). A full check runs only on the maintenance reboot
    when `janus.system.reboot.fsck` is set. That unit stops after 30 minutes,
    including the partuuid waits (D-0049). Mounts tmpfs `/run`,
-   `/tmp`; sets up `/etc`
-   overlay (lower = store-generated `/etc`, upper = tmpfs). `machine-id`
-   is bind-mounted from `/var/lib/janus/etc`. SSH host keys stay under
-   `/var/lib/janus/etc/ssh`, and sshd reads that path (*11* §4.3).
+   `/tmp`; sets up `/etc` as the immutable overlay
+   (lower = store-generated `/etc`, no writable upper; ADR-0039).
+   `machine-id` is bind-mounted from `/var/lib/janus/etc`. SSH host keys
+   stay under `/var/lib/janus/etc/ssh`, and sshd reads that path (*11* §4.3).
 3. Seed check: if `/var/lib/janus` is empty or fails validation, copy the
    embedded snapshot (subscriptions, Geo data) from the store.
 4. networkd brings up ports, bridges, VLANs, WANs; PPPoE units start.
@@ -268,7 +269,7 @@ janus-os/
 | Secrets | sops-nix + age, one key per router, build host encrypts only | 0014, 0022, 0023 |
 | DNS policy | Inside the proxy engine, with a leak/poison check | 0019 |
 | User repo | Local git required; remote optional; many hosts per repo | 0018, 0021 |
-| Storage | One partition per FS, f2fs, ro root/store | 0003 |
+| Storage | One partition per FS, f2fs, ro root/store; `/etc` overlay with no writable upper | 0003, 0039 |
 | Network stack | systemd-networkd + nftables (not NetworkManager) | 0004 |
 | Config surface | `janus.*` lowering to NixOS | 0005 |
 | Proxy engine | Canonical model; sing-box default, Xray optional | 0006 |

@@ -522,6 +522,22 @@ in {
         "$USB_BACKEND" 2>/dev/null || true
       }
 
+      # CUPS USB discovery is URI, make-and-model, info, device-id, location.
+      # The last quoted field is the location, which is often empty (T-0237).
+      usb_devid() {
+        rest="$1"
+        case "$rest" in
+          direct\ *) rest=''${rest#direct } ;;
+        esac
+        rest=''${rest#* }
+        rest=''${rest#*\"}
+        rest=''${rest#*\"}
+        rest=''${rest#*\"}
+        rest=''${rest#*\"}
+        rest=''${rest#*\"}
+        printf '%s\n' "''${rest%%\"*}"
+      }
+
       # mode is unloaded to skip a device id that already contains FWVER.
       # mode is loaded to require FWVER. A set port uses janus-usb://, not serial= (T-0188).
       pick_usb() {
@@ -543,6 +559,9 @@ in {
           line=$("$JANUS_USB" --id "$path" 2>/dev/null || true)
           case "$line" in
             "") return 0 ;;
+          esac
+          devid=$(usb_devid "$line")
+          case "$devid" in
             *FWVER*)
               if [ "$mode" = unloaded ]; then
                 return 0
@@ -565,13 +584,14 @@ in {
             direct\ usb://*) ;;
             *) continue ;;
           esac
+          devid=$(usb_devid "$line")
           if [ "$mode" = unloaded ]; then
-            case "$line" in
+            case "$devid" in
               *FWVER*) continue ;;
             esac
           fi
           if [ "$mode" = loaded ]; then
-            case "$line" in
+            case "$devid" in
               *FWVER*) ;;
               *) continue ;;
             esac
@@ -590,10 +610,8 @@ in {
             continue
           fi
           # No port and no serial: the device-id field carries this model's token.
-          # A serial in the URI does not (T-0190, T-0191).
+          # A serial in the URI and the location do not (T-0190, T-0191, T-0237).
           if [ -n "$token" ]; then
-            devid=''${line%\"}
-            devid=''${devid##*\"}
             case "$devid" in
               *"$token"*) match="$uri"; count=$((count + 1)) ;;
             esac
@@ -905,6 +923,9 @@ in {
         };
       };
     };
+    # NixOS Avahi sets ConfigurationDirectory=avahi/services. systemd then
+    # creates /etc/avahi/services. /etc is the immutable overlay (T-0238).
+    systemd.services.avahi-daemon.serviceConfig.ConfigurationDirectory = lib.mkForce null;
 
     users.users.cups = {
       isSystemUser = true;

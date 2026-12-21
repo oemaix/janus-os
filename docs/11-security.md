@@ -111,7 +111,8 @@
   UDP 5353 on `share.zones` only. The default list is every LAN zone
   except `guest`, `iot`, and `wan`. `wan` is open only when that list names it.
   No port forward. Avahi announces the queues only on those zones'
-  interfaces and on loopback (T-0189). The CUPS admin UI stays on
+  interfaces and on loopback (T-0189). The unit starts without writing
+  `/etc` (T-0238). The CUPS admin UI stays on
   loopback. A client on a share zone can submit an IPP job and cannot
   change a queue. The spool is `/var/lib/janus/print`. Each IPP request is at most 256 MiB. Files no process has open stay within 256 MiB. A file a job has open stays until that job finishes (T-0187).
   A `foo2xqx` fleet file

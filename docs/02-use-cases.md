@@ -404,8 +404,10 @@ requirements it drives (see *03 — Requirements*).
      device-id text, gets its own peripheral. Each sets `match.usbPath`
      or `match.serial`. A printer of a different model may omit both
      when its device-id text is different. That match reads the USB
-     device-id field, or for a driverless queue the service name or
-     `usb_MDL`, not a URI serial and not a UUID (T-0191).
+     device-id field, the fourth quoted field of the CUPS discovery
+     line (T-0237), or for a driverless queue the service name or
+     `usb_MDL`. A URI serial and a UUID do not count (T-0191).
+     A location does not count (T-0237).
      `lenovo-m7605d` shares `MDL:DCP-7080;` with `brother-dcp-7080`,
      so those two each set a match. A unit that reports a different
      string does not bind when both are omitted. A driverless model

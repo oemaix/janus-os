@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted; `erofs` and `squashfs` fail evaluation (D-0035); `machine-id` is the bind from `/var/lib/janus/etc`, and SSH host keys stay on that path (*11* §4.3) |
+| Status | Accepted; `erofs` and `squashfs` fail evaluation (D-0035); `machine-id` is the bind from `/var/lib/janus/etc`, and SSH host keys stay on that path (*11* §4.3); the `/etc` overlay is refined by ADR-0039 |
 | Date | 2026-09-15 |
 | Affects | 03 FR-STO-*, 05 |
 

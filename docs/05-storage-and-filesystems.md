@@ -24,9 +24,9 @@
 | 3 | `JANUS_NIX` | `/nix` | f2fs | ro | closure + 15 % + one 4 KiB block per file + 128 MiB, at least 2.5 GiB | Nix store and `/nix/var` (profiles, db) |
 | 4 | `JANUS_STATE` | `/var` | f2fs | rw | 512 MiB, grown to at most 4 GiB | All persistent mutable state |
 
-tmpfs mounts: `/run`, `/tmp`, `/etc` overlay upper, `/home` (no interactive
+tmpfs mounts: `/run`, `/tmp`, `/home` (no interactive
 users besides root; root's home is `/var/lib/janus/root` for SSH `known_hosts`
-etc.).
+etc.). `/etc` is the immutable overlay in §4.
 
 Notes:
 
@@ -111,7 +111,7 @@ configures:
 
 | Concern | Approach |
 |---------|----------|
-| `/etc` | `system.etc.overlay.enable = true`, `mutable = false`: `/etc` is an overlayfs of the store-generated tree with a tmpfs upper. The initrd mounts the metadata image read-only as erofs. That image is not a Janus partition. The partitions stay f2fs and vfat (T-0201). `machine-id` is bind-mounted from `/var/lib/janus/etc/`. SSH host keys are stored under `/var/lib/janus/etc/ssh/`, and sshd reads that path (*11* §4.3). |
+| `/etc` | `system.etc.overlay.enable = true`, `mutable = false`: `/etc` is an overlay of the store-generated tree with no writable upper, so a write to `/etc` fails (ADR-0039). The initrd mounts the metadata image read-only as erofs. That image is not a Janus partition. The partitions stay f2fs and vfat (T-0201). `machine-id` is bind-mounted from `/var/lib/janus/etc/`. SSH host keys are stored under `/var/lib/janus/etc/ssh/`, and sshd reads that path (*11* §4.3). A unit that sets `ConfigurationDirectory=` under `/etc` fails at start (T-0238). |
 | `/nix/var` | Read-only. Profiles and DB are frozen at image build. No `nix` daemon is running. The `nix` binary stays for boot-time activation and for `nix-store --import` during a closure deploy (*09* §8.2). `nix.enable = false` (no daemon, no channels). nixpkgs sources are not on the image, so the board does not evaluate. |
 | `/var` | Real f2fs partition. Standard NixOS `systemd-tmpfiles` rules create the tree at boot. |
 | `/root` | Symlink to `/var/lib/janus/root`. |

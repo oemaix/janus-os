@@ -15461,6 +15461,12 @@ in {
         exit 1
       fi
       test ${lib.concatStringsSep "," os.config.services.avahi.settings.server.allow-interfaces} = lo,eth0
+      test ${yesno ((os.config.systemd.services.avahi-daemon.serviceConfig.ConfigurationDirectory or null) == null)} = yes
+      printf '%s\n' ${lib.escapeShellArg os.config.systemd.units."avahi-daemon.service".text} | grep -qx 'ConfigurationDirectory='
+      if printf '%s\n' ${lib.escapeShellArg os.config.systemd.units."avahi-daemon.service".text} | grep -q 'ConfigurationDirectory=avahi'; then
+        echo "Avahi still creates /etc/avahi/services" >&2
+        exit 1
+      fi
       printf '%s\n' ${lib.escapeShellArg os.config.systemd.services.cups.preStart} > pre.start
       conf=$(sed -n 's/.*ln -sfn \(\/nix\/store[^ ]*cupsd\.conf\).*/\1/p' pre.start)
       test -n "$conf"
@@ -15685,6 +15691,55 @@ in {
         echo "raw img passed the firmware check" >&2
         exit 1
       fi
+      grep -Ev '^(ensure |load_fw )' queue.sh > fun.sh
+      sed "s|/sys/bus/usb/devices/|$PWD/sys/bus/usb/devices/|g" fun.sh > fun2.sh
+      mkdir -p sys/bus/usb/devices/1-1.3
+      printf '03f0\n' > sys/bus/usb/devices/1-1.3/idVendor
+      cat > fake-id << 'EOF'
+      #!/bin/sh
+      if [ "$1" = --id ] && [ "$2" = 1-1.3 ]; then
+        if [ -f "$PWD/fwver" ]; then
+          printf '%s\n' 'direct usb://HP/LaserJet%20P1007?serial=AAA "HP LaserJet P1007" "HP LaserJet P1007" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;FWVER:2020;" ""'
+        elif [ -f "$PWD/loc-fwver" ]; then
+          printf '%s\n' 'direct usb://HP/LaserJet%20P1007?serial=AAA "HP LaserJet P1007" "HP LaserJet P1007" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;CMD:ACL;" "FWVER"'
+        else
+          printf '%s\n' 'direct usb://HP/LaserJet%20P1007?serial=AAA "HP LaserJet P1007" "HP LaserJet P1007" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;CMD:ACL;" ""'
+        fi
+      fi
+      EOF
+      chmod +x fake-id
+      (
+        . ./fun2.sh
+        JANUS_USB=$PWD/fake-id
+        loaded=$(pick_usb "" "1-1.3" P1007 loaded || true)
+        if [ -n "$loaded" ]; then
+          echo "usbPath bound the unloaded P1007: $loaded" >&2
+          exit 1
+        fi
+        unloaded=$(pick_usb "" "1-1.3" P1007 unloaded || true)
+        case "$unloaded" in
+          janus-usb://1-1.3) ;;
+          *) echo "empty location hid the usbPath device-id: $unloaded" >&2; exit 1 ;;
+        esac
+        touch loc-fwver
+        loc=$(pick_usb "" "1-1.3" P1007 loaded || true)
+        if [ -n "$loc" ]; then
+          echo "FWVER in the location bound usbPath: $loc" >&2
+          exit 1
+        fi
+        rm -f loc-fwver
+        touch fwver
+        ready=$(pick_usb "" "1-1.3" P1007 loaded || true)
+        case "$ready" in
+          janus-usb://1-1.3) ;;
+          *) echo "usbPath missed FWVER in the fourth quoted field: $ready" >&2; exit 1 ;;
+        esac
+        gone=$(pick_usb "" "9-9.9" P1007 loaded || true)
+        if [ -n "$gone" ]; then
+          echo "a missing port bound usbPath: $gone" >&2
+          exit 1
+        fi
+      )
       echo ok > "$out"
     '';
   eval-print-unused = let
@@ -16046,22 +16101,23 @@ in {
       cat > fake-usb << 'EOF'
       #!/bin/sh
       if [ -f "$PWD/fwver" ]; then
-        p1007='direct usb://HP/P1007?serial=AAA "HP" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;FWVER:2020;"'
+        p1007='direct usb://HP/LaserJet%20P1007?serial=AAA "HP LaserJet P1007" "HP LaserJet P1007" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;FWVER:2020;" ""'
       else
-        p1007='direct usb://HP/P1007?serial=AAA "HP" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;"'
+        p1007='direct usb://HP/LaserJet%20P1007?serial=AAA "HP LaserJet P1007" "HP LaserJet P1007" "MFG:Hewlett-Packard;MDL:HP LaserJet P1007;CMD:ACL;CLS:PRINTER;DES:HP LaserJet P1007;" ""'
       fi
       printf '%s\n' "$p1007" \
-        'direct usb://Brother/HL-L2320D?serial=BBB "Brother" "MFG:Brother;MDL:HL-L2320D series;"' \
-        'direct usb://Brother/HL-L2300D?serial=CCC "Brother" "MFG:Brother;MDL:HL-L2300D series;"' \
-        'direct usb://Trap?serial=P2035 "MFG:Other;MDL:Unrelated;"' \
-        'direct usb://Other?serial=ABC "plain"' \
-        'direct usb://Other?serial=ABCDEF "plain"' \
-        'direct usb://Other?serial=A|B "plain"' \
-        'direct usb://Other?serial=A "plain"' \
-        'direct usb://Other?serial=A*B "plain"' \
-        'direct usb://Other?serial=AxB "plain"'
+        'direct usb://Brother/HL-L2320D?serial=BBB "Brother HL-L2320D" "Brother HL-L2320D" "MFG:Brother;MDL:HL-L2320D series;" ""' \
+        'direct usb://Brother/HL-L2300D?serial=CCC "Brother HL-L2300D" "Brother HL-L2300D" "MFG:Brother;MDL:HL-L2300D series;" ""' \
+        'direct usb://Trap?serial=P2035 "Trap" "Trap" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Loc?serial=LOC "Loc" "Loc" "MFG:Other;MDL:Unrelated;" "P1007"' \
+        'direct usb://Other?serial=ABC "plain" "plain" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Other?serial=ABCDEF "plain" "plain" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Other?serial=A|B "plain" "plain" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Other?serial=A "plain" "plain" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Other?serial=A*B "plain" "plain" "MFG:Other;MDL:Unrelated;" ""' \
+        'direct usb://Other?serial=AxB "plain" "plain" "MFG:Other;MDL:Unrelated;" ""'
       if [ -f "$PWD/dup" ]; then
-        printf '%s\n' 'direct usb://Brother/HL-L2320D?serial=DDD "Brother" "MFG:Brother;MDL:HL-L2320D series;"'
+        printf '%s\n' 'direct usb://Brother/HL-L2320D?serial=DDD "Brother HL-L2320D" "Brother HL-L2320D" "MFG:Brother;MDL:HL-L2320D series;" ""'
       fi
       EOF
       cat > fake-browse << 'EOF'
@@ -16107,6 +16163,19 @@ in {
           echo "P1007 loaded without FWVER: $p" >&2
           exit 1
         fi
+        u=$(pick_usb "" "" P1007 unloaded || true)
+        case "$u" in
+          *LaserJet%20P1007*) ;;
+          *) echo "empty location hid the P1007 device-id: $u" >&2; exit 1 ;;
+        esac
+        allp=$(pick_usb "" "" P1007 all || true)
+        case "$allp" in
+          *LaserJet%20P1007*) ;;
+          *) echo "location counted as a second P1007, or the device-id missed: $allp" >&2; exit 1 ;;
+        esac
+        case "$allp" in
+          *serial=LOC*) echo "token matched a location: $allp" >&2; exit 1 ;;
+        esac
         s=$(pick_usb ABC "" "" all)
         case "$s" in
           *serial=ABC) ;;
@@ -16137,7 +16206,7 @@ in {
         grep -q HL-L2320D lp.log
         touch fwver
         ensure desk usb desk A4 P /tmp/desk.ppd "" "" P1007 loaded
-        grep -q 'usb://HP/P1007' lp.log
+        grep -q 'usb://HP/LaserJet%20P1007' lp.log
         touch dup
         d=$(pick_usb "" "" "HL-L2320D series" all || true)
         if [ -n "$d" ]; then

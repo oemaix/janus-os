@@ -70,7 +70,8 @@
     # docs/10 §4.15, D-0093. A queue below must name the peripheral.
     # Two of one model, or two that share a device-id text, each set usbPath or serial.
     # A different model may omit both when its device-id text is different.
-    # The USB match is the device-id field. A driverless match is the service name or usb_MDL (T-0191).
+    # The USB match is the fourth quoted field of the CUPS discovery line (T-0237).
+    # A driverless match is the service name or usb_MDL (T-0191).
     # lenovo-m7605d shares MDL:DCP-7080; with brother-dcp-7080 (T-0190).
     # study = { class = "printer"; model = "brother-hl-l2320d"; };
     # p1007 = {
