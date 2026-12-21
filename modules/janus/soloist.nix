@@ -46,6 +46,9 @@
       '';
   # Soloist has no flag for the Connect TCP port. Read the live
   # listener and write that port into the firewall set (T-0231).
+  # wrapProgram moves the ELF to .soloist-wrapped. ss shows the
+  # 15-character comm .soloist-wrappe, so matching only "soloist"
+  # leaves the set empty (T-0239).
   soloistPort = pkgs.writeShellApplication {
     name = "janus-soloist-port";
     runtimeInputs = [pkgs.nftables pkgs.iproute2 pkgs.gawk pkgs.coreutils];
@@ -56,7 +59,7 @@
       }
       parse_ports() {
         awk '
-          $0 ~ /"soloist"/ {
+          $0 ~ /"soloist"/ || $0 ~ /"\.soloist-wrappe"/ || $0 ~ /"\.soloist-wrapped"/ {
             local = $4
             if (local ~ /^127\./ || local ~ /^\[::1\]:/ || local ~ /^::1:/) next
             n = split(local, a, ":")

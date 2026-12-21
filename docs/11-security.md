@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | Draft |
 | Version | 0.1.0 |
-| Last updated | 2026-12-21 |
+| Last updated | 2026-12-22 |
 
 ## 1. Assets
 
@@ -103,7 +103,7 @@
   live Connect TCP port on `janus.soloist.zones` only. The default list
   is `lan`. `wan` is open only when that list names it. The TCP port is
   the non-loopback listener, written into `janus_soloist_port` after
-  Soloist starts and after nftables reloads (T-0231). A loopback
+  Soloist starts and after nftables reloads (T-0231, T-0239). A loopback
   WebSocket stays closed on those zones. The helper runs as root because
   it reads that listener and writes the set. Soloist itself stays
   unprivileged.

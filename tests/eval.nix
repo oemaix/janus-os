@@ -8770,7 +8770,7 @@ in {
     reload = lib.concatStringsSep " " (lib.toList os.config.systemd.services.nftables.serviceConfig.ExecReload);
   in
     pkgs.runCommand "eval-soloist-on" {
-      nativeBuildInputs = [pkgs.jq pkgs.python3 pkgs.coreutils];
+      nativeBuildInputs = [pkgs.jq pkgs.python3 pkgs.coreutils pkgs.iproute2];
     } ''
       set -eu
       printf '%s\n' ${lib.escapeShellArg text} > soloist.json
@@ -8811,11 +8811,23 @@ in {
       fi
       test ${lib.escapeShellArg portStart} = ${lib.escapeShellArg "${helper} open"}
       printf '%s\n' ${lib.escapeShellArg reload} | grep -q 'try-restart janus-soloist-port.service'
+      # wrapProgram leaves the running name as .soloist-wrappe (T-0239).
+      grep -F -q '"soloist"' ${helper}
+      grep -F -q '.soloist-wrappe' ${helper}
+      grep -F -q '.soloist-wrapped' ${helper}
       printf '%s\n' \
         'LISTEN 0 12 0.0.0.0:53465 0.0.0.0:* users:(("soloist",pid=613,fd=23))' \
-        'LISTEN 0 12 127.0.0.1:9090 0.0.0.0:* users:(("soloist",pid=613,fd=24))' \
-        'LISTEN 0 12 [::1]:9091 [::]:* users:(("soloist",pid=613,fd=25))' \
-        'LISTEN 0 12 [::]:53465 [::]:* users:(("soloist",pid=613,fd=26))' \
+        | ${helper} ports > ports-soloist.txt
+      test "$(cat ports-soloist.txt)" = 53465
+      printf '%s\n' \
+        'LISTEN 0 12 0.0.0.0:53466 0.0.0.0:* users:((".soloist-wrapped",pid=613,fd=23))' \
+        | ${helper} ports > ports-wrapped.txt
+      test "$(cat ports-wrapped.txt)" = 53466
+      printf '%s\n' \
+        'LISTEN 0 12 0.0.0.0:53465 0.0.0.0:* users:((".soloist-wrappe",pid=613,fd=23))' \
+        'LISTEN 0 12 127.0.0.1:9090 0.0.0.0:* users:((".soloist-wrappe",pid=613,fd=24))' \
+        'LISTEN 0 12 [::1]:9091 [::]:* users:((".soloist-wrappe",pid=613,fd=25))' \
+        'LISTEN 0 12 [::]:53465 [::]:* users:((".soloist-wrappe",pid=613,fd=26))' \
         | ${helper} ports > ports.txt
       test "$(cat ports.txt)" = 53465
       printf '%s\n' ${lib.escapeShellArg pre} | grep -q '/run/soloist/api-key'
@@ -8857,6 +8869,31 @@ in {
       # without a Spotify session do not. This start still has to get
       # past the loader with the wrapper in place.
       mkdir -p "$TMPDIR/soloist-data" "$TMPDIR/soloist-cache"
+      ${pkg}/bin/soloist -n eval-check \
+        -D "$TMPDIR/soloist-data" -C "$TMPDIR/soloist-cache" -k dummy \
+        > "$TMPDIR/soloist-comm.out" 2> "$TMPDIR/soloist-comm.err" &
+      comm_pid=$!
+      live_ports=
+      i=0
+      while [ "$i" -lt 30 ]; do
+        if [ -r "/proc/$comm_pid/comm" ] && [ "$(cat /proc/$comm_pid/comm)" = .soloist-wrappe ]; then
+          ss -H -lntp > "$TMPDIR/soloist-ss.txt"
+          live_ports=$(${helper} ports < "$TMPDIR/soloist-ss.txt")
+          if [ -n "$live_ports" ]; then
+            break
+          fi
+        fi
+        i=$((i + 1))
+        sleep 1
+      done
+      test "$(cat /proc/$comm_pid/comm)" = .soloist-wrappe
+      grep -F '.soloist-wrappe' "$TMPDIR/soloist-ss.txt"
+      test -n "$live_ports"
+      for port in $live_ports; do
+        grep -F '.soloist-wrappe' "$TMPDIR/soloist-ss.txt" | grep -F ":$port"
+      done
+      kill "$comm_pid" || true
+      wait "$comm_pid" || true
       set +e
       timeout 2 ${pkg}/bin/soloist -n eval-check \
         -D "$TMPDIR/soloist-data" -C "$TMPDIR/soloist-cache" -k dummy \
